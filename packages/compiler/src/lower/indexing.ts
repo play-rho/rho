@@ -29,10 +29,11 @@ import {
   wasmOf,
 } from "../types.js";
 import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
-import { unboxedArrayElem, unboxedHelperName, guardedGroupElemMask,
+import { unboxedArrayElem, unboxedHelperName,
   I32_TYPE,
   arrayElemSuffix,
   fixArrayElementStride,
+  guardedGroupElemMask,
   irOpForCompoundAssign,
   isByteType,
   isStringType,

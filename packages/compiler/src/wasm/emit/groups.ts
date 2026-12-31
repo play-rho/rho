@@ -1,6 +1,6 @@
 // The inline value-struct array family (the group bodies) and the collection length body.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_CALL, OP_ELSE, OP_END, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_S, OP_I32_GT_S, OP_I32_GT_U, OP_I32_LOAD, OP_I32_LOAD8_U, OP_I32_LT_S, OP_I32_LT_U, OP_I32_MUL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_STORE8, OP_I32_SUB, OP_I32_WRAP_I64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_PREFIX_0FC, OP_SELECT, RT_BULK_COPY_MIN, SUB_MEMORY_COPY } from "./ops.js";
 import { BYTES_TYPE_TAG, WasmVal } from "../../types.js";
 import { ByteWriter, encodeLocals, ValType, valTypeByte } from "../encoder.js";
 import { BYTE_SLOT, F32_SLOT, F64_SLOT, HALF_SLOT, SlotWidth, V128_SLOT, WIDE_SLOT, WORD_SLOT, emitGrowBufferCapToClass, emitPackedLoadInto, emitPackedStoreFrom, emitRhoArrayNewBody, emitRhoArrayNewCapBody, emitSlotLoad, emitSlotStore, packedMemberAligned } from "./collections.js";
@@ -289,17 +289,23 @@ function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
   const n = layout.members.length;
   const hasGuarded = layout.members.some(isGuardedMember);
   // params: 0 = tag, 1..n = members, n+1 = len (n+2 = MASK when guarded);
-  // locals: ptr, len, cap, data, i, base
+  // locals: ptr, len, cap, data, i, base — one slot FURTHER when guarded,
+  // so the ptr local never overwrites the mask param: the pre-cure shape
+  // shared slot n+2 between them, the alloc's store clobbered the mask
+  // before the paint loop's guarded dup read it, and every painted element
+  // shared one un-dup'd handle (the disposal then freed the first slot's
+  // object under the others).
+  const MASK_OFF = hasGuarded ? 1 : 0;
   const LEN = n + 1;
-  const PTR = n + 2;
-  const LENL = n + 3;
-  const CAP = n + 4;
-  const DATA = n + 5;
-  const I = n + 6;
-  const BASE = n + 7;
+  const PTR = n + 2 + MASK_OFF;
+  const LENL = n + 3 + MASK_OFF;
+  const CAP = n + 4 + MASK_OFF;
+  const DATA = n + 5 + MASK_OFF;
+  const I = n + 6 + MASK_OFF;
+  const BASE = n + 7 + MASK_OFF;
   const MASKP = n + 2;
   const w = new ByteWriter();
-  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32, ...(hasGuarded ? [ValType.I32] : [])]));
   // len = n > 0 ? n : 0 (mirrors the scalar fill's clamp)
   w.byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_GET).u32(LEN).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_SELECT).byte(OP_LOCAL_SET).u32(LENL);
   // cap = len < 4 ? 4 : len
@@ -310,17 +316,14 @@ function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
   w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(PTR);
   // data = rho_raw_alloc(cap * stride)
   w.byte(OP_LOCAL_GET).u32(CAP).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_LOCAL_SET).u32(DATA);
-  // every slot paints member-wise; a zero length paints nothing
-  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(I);
-  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
-  w.byte(OP_LOCAL_GET).u32(I).byte(OP_LOCAL_GET).u32(LENL).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
-  w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
-  for (let k = 0; k < n; k++) {
-    const m = layout.members[k]!;
-    // A guarded word dups PER PAINTED element (each slot owns a reference;
-    // the caller's own value keeps its count) — under the element tag's
-    // guard, the tag read straight off the member-0 param.
-    if (m.guarded === true) {
+  // len == 0: nothing owns the caller's TRANSFERRED reference — drop its
+  // guarded words here (the heap `rho_array_fill_val_h` twin's law), under
+  // the value's own tag word.
+  if (hasGuarded) {
+    w.byte(OP_LOCAL_GET).u32(LENL).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+    for (let k = 0; k < n; k++) {
+      const m = layout.members[k]!;
+      if (m.guarded !== true) continue;
       w.byte(OP_LOCAL_GET).u32(MASKP);
       w.byte(OP_LOCAL_GET).u32(1); // the element tag word (member 0's param)
       w.byte(OP_I32_SHR_U);
@@ -329,7 +332,37 @@ function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
       w.byte(OP_IF).byte(BLOCK_VOID);
       w.byte(OP_LOCAL_GET).u32(k + 1);
       if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
+      w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+      w.byte(OP_END);
+    }
+    w.byte(OP_END);
+  }
+  // every slot paints member-wise; a zero length paints nothing
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(I);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(I).byte(OP_LOCAL_GET).u32(LENL).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(DATA).byte(OP_LOCAL_GET).u32(I).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
+  for (let k = 0; k < n; k++) {
+    const m = layout.members[k]!;
+    // A guarded word dups for every painted element EXCEPT THE FIRST: slot 0
+    // takes the caller's transferred reference itself (the heap
+    // `rho_array_fill_val_h` twin's law — the body owns one strong reference
+    // and turns it into one per slot), every later slot takes a `rho_dup`,
+    // both under the element tag's guard, the tag read straight off the
+    // member-0 param.
+    if (m.guarded === true) {
+      w.byte(OP_LOCAL_GET).u32(MASKP);
+      w.byte(OP_LOCAL_GET).u32(1); // the element tag word (member 0's param)
+      w.byte(OP_I32_SHR_U);
+      w.byte(OP_I32_CONST).s32(1);
+      w.byte(OP_I32_AND);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_LOCAL_GET).u32(I).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
+      w.byte(OP_ELSE);
+      w.byte(OP_LOCAL_GET).u32(k + 1);
+      if (m.wasm === "i64") w.byte(OP_I32_WRAP_I64);
       w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+      w.byte(OP_END);
       w.byte(OP_END);
     }
     emitGroupMemStore(w, BASE, k + 1, m, groupLayoutAligned(layout, m));
@@ -349,22 +382,30 @@ function emitGroupArrayFillValBody(layout: GroupArrayLayout): Uint8Array {
 function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver: boolean): Uint8Array {
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32]));
-  // param: 0 = a, 1 = idx, 2 = mask (guarded family); local: 2 = base
+  // param: 0 = a, 1 = idx, 2 = mask (guarded family); the base lives in the
+  // body's own declared local (params.length = 3) whenever the layout carries
+  // a guarded member — reusing the mask param's slot (the pre-cure shape)
+  // let the base's store overwrite the mask word, and every guard test then
+  // shifted the BASE POINTER (8-aligned, bit 0 = 0) instead of the mask: the
+  // guarded dup never fired. A plain layout keeps the old reuse (the mask
+  // word is dead there; the emission stays byte-identical).
   const MASK = 2;
+  const hasGuarded = layout.members.some(isGuardedMember);
+  const BASE = hasGuarded ? 3 : 2;
   const tagOffset = layout.members[0]?.offset ?? 0;
   if (checked) {
     emitBoundsCheck(w, 1, 0, "staged");
   }
-  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(layout.stride).byte(OP_I32_MUL).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(BASE);
   for (const m of layout.members) {
     // The guarded dup rides BEFORE the member's result load: the bump needs
     // the base address local, which stays intact across the block.
     if (m.guarded === true) {
       emitElementGuardedDup(w, MASK, tagOffset, m, () => {
-        w.byte(OP_LOCAL_GET).u32(2);
+        w.byte(OP_LOCAL_GET).u32(BASE);
       });
     }
-    emitGroupMemLoad(w, 2, m, groupLayoutAligned(layout, m));
+    emitGroupMemLoad(w, BASE, m, groupLayoutAligned(layout, m));
   }
   if (dropReceiver) {
     // The owned-call law: the caller transferred a reference it gave up (the
@@ -382,8 +423,16 @@ function emitGroupArrayGetBody(layout: GroupArrayLayout, checked: boolean, dropR
 function emitGroupArraySetBody(layout: GroupArrayLayout, checked: boolean, dropReceiver = true): Uint8Array {
   const n = layout.members.length;
   // params: 0 = a, 1 = idx, 2..2+n = members, 2+n = mask (guarded family);
-  // local: 2+n = base
-  const BASE = n + 2;
+  // the base lives in the body's own declared local (params.length = n+3)
+  // whenever the layout carries a guarded member — reusing the mask param's
+  // slot (the pre-cure shape) let the base's store overwrite the mask word
+  // BEFORE the release pass read it, and every guard test then shifted the
+  // BASE POINTER (8-aligned, bit 0 = 0) instead of the mask: the guarded
+  // release never fired and every overwritten handle leaked. A plain layout
+  // keeps the old reuse (the mask word is dead there; the emission stays
+  // byte-identical).
+  const hasGuarded = layout.members.some(isGuardedMember);
+  const BASE = hasGuarded ? n + 3 : n + 2;
   const MASK = n + 2;
   const tagOffset = layout.members[0]?.offset ?? 0;
   const w = new ByteWriter();

@@ -1273,3 +1273,161 @@ describe("inline enums: the guarded slot's word spells i64", () => {
     assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// The guarded group array's disposal law: a GROWABLE Array[GuardedEnum]'s
+// buffer dies with every element's handle word released exactly once —
+// through the bracket literal (whose element type is INFERRED, so the mint
+// cannot wait for the `Array[T]` type-expression choke point), through the
+// set spellings' overwrite releases (the trailing mask word the bodies read
+// under the OLD element tag), through the get spellings' dup (the read owns
+// a fresh count), and through the fill constructor (the caller's
+// transferred reference paints slot 0, every later slot dups). The uncured
+// tree answered every one of these faces with live objects left behind —
+// or, worse, with the read handing out an unowned copy the first overwrite
+// freed. The negative face rides the type law: a guarded element refuses
+// the repeat literal `[v; N]` (the fixed array's runtime-index families
+// move member words raw) exactly as the `[T; N]` type slot refuses it.
+// ---------------------------------------------------------------------------
+
+describe("inline enums: the guarded group array's disposal law", () => {
+  const FIXTURE = `
+    struct S3 { name: string, n: i32 }
+    impl Drop for S3 {
+      fn drop(mut self) { println("S3-DROP " + self.name); }
+    }
+    enum Opt { Some(S3), None }
+  `;
+
+  /** Compile the fixture's main, run it, and answer the run's facts. */
+  async function runFixture(body: string): Promise<{ value: number; stdout: string; live: number }> {
+    const result = compile(`${FIXTURE}\n${body}`);
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics)}`);
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    let stdout = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      stdout += t;
+    });
+    const value = (instance.exports["main"] as () => number)();
+    return { value, stdout, live: (instance.exports["__rho_live_objects"] as () => number)() };
+  }
+
+  it("the un-annotated bracket literal mints the guarded shape and dies leak-free without reading", async () => {
+    // The mint's own face: the literal's element type is INFERRED from the
+    // first element, so no `Array[T]` type expression ever resolves — the
+    // checker must mint the guarded array tag beside the literal's element
+    // gate. Without it the array allocated under the plain scalar tag, the
+    // disposal walk's guarded arm was dead code for it, and the payload
+    // survived the buffer's death (`live` = 1, no hook). The mint is
+    // visible in the module's shape rows; the run holds the leak law.
+    const result = check(`${FIXTURE}\n fn main() -> i32 { let s = S3 { name: "lit", n: 9 }; let arr = [Opt.Some(s), Opt.None]; return 0; }`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const ir = lowerModule(result);
+    const shapes = ir.guardedGroupArrays ?? [];
+    assert.equal(shapes.length, 1, "the literal's element type mints the guarded shape");
+    assert.equal(shapes[0]!.stride, 8, "the element rides one tag word plus one handle word");
+    assert.deepEqual(shapes[0]!.guardMembers, [{ offset: 4, mask: 1, wide: false }], "Some (variant 0) is the guarded variant");
+    const { live, stdout } = await runFixture(
+      `fn main() -> i32 { let s = S3 { name: "lit", n: 9 }; let arr = [Opt.Some(s), Opt.None]; return 0; }`,
+    );
+    assert.equal(stdout, "S3-DROP lit\n", "the hook fires exactly once, at the buffer's death");
+    assert.equal(live, 0);
+  });
+
+  it("the growable array's overwrite releases the old element's handle — sugar and set method alike", async () => {
+    // The set spellings' trailing word is the element's variant MASK (the
+    // plain family's no-op heap flag rides the same slot): the body
+    // releases the OLD element's handle word under the OLD element tag
+    // before any store. The uncured tree passed the heap flag (0 for a
+    // guarded inline enum) and both releases died — every overwritten
+    // handle leaked. Both spellings release here: a's hook at the first
+    // overwrite, b's at the second, c's at the buffer's death.
+    const { live, stdout } = await runFixture(
+      `fn main() -> i32 {
+         let mut arr: Array[Opt] = Array.new();
+         arr.push(Opt.Some(S3 { name: "a", n: 1 }));
+         arr.push(Opt.Some(S3 { name: "b", n: 2 }));
+         arr[0] = Opt.None;
+         arr[1] = Opt.Some(S3 { name: "c", n: 3 });
+         arr.set(0, Opt.None);
+         return 0;
+       }`,
+    );
+    assert.equal(stdout, "S3-DROP a\nS3-DROP b\nS3-DROP c\n", "every overwritten and surviving handle releases exactly once");
+    assert.equal(live, 0);
+  });
+
+  it("the indexed read dups the handle: the read survives the slot's overwrite and the churn", async () => {
+    // The get spellings' dup face: the read owns a fresh count, so the
+    // slot's later release must NOT free the read value. The churn
+    // allocates same-class blocks after the overwrite — a missing dup
+    // would leave `v` pointing at the freed block the churn reused, and
+    // the re-read would answer the churned payload, not 5.
+    const { value, stdout, live } = await runFixture(
+      `fn main() -> i32 {
+         let mut arr: Array[Opt] = Array.new();
+         arr.push(Opt.Some(S3 { name: "a", n: 5 }));
+         let v = arr[0];
+         arr[0] = Opt.None;
+         let mut junk: Array[Opt] = Array.new();
+         junk.push(Opt.Some(S3 { name: "q", n: 90 }));
+         junk.push(Opt.Some(S3 { name: "r", n: 91 }));
+         let mut acc = 0;
+         match v { Opt.Some(s) => { acc = s.n; } Opt.None => { acc = 0; } }
+         if acc == 5 { acc } else { println("WRONG"); 0 - 1 }
+       }`,
+    );
+    assert.equal(value, 5, "the read answers its own value after the overwrite and the churn");
+    assert.ok(stdout.includes("S3-DROP a\n"), "the overwritten slot's handle releases");
+    assert.equal(live, 0);
+  });
+
+  it("the fill constructor paints the transferred reference once and dups the rest", async () => {
+    // `Array.new(count, value)`'s group law: the caller transfers ONE
+    // reference, slot 0 takes it, every later slot takes a `rho_dup` under
+    // the element tag's guard — the heap `rho_array_fill_val_h` twin's
+    // law. The pre-cure body's guarded dup never fired (the fill's ptr
+    // local shared the mask param's slot), so every slot shared the one
+    // count and the disposal freed the first slot's object under the
+    // others. Both spellings hold the law: the hook fires once, at the
+    // buffer's death.
+    const annotated = await runFixture(
+      `fn main() -> i32 {
+         let v = Opt.Some(S3 { name: "f", n: 1 });
+         let arr: Array[Opt] = Array.new(3, v);
+         return 0;
+       }`,
+    );
+    assert.equal(annotated.stdout, "S3-DROP f\n", "the hook fires exactly once, at the buffer's death");
+    assert.equal(annotated.live, 0);
+    // The un-annotated spelling derives its element type from the fill
+    // value — the mint rides the derived-element gate, not a type slot.
+    const derived = await runFixture(
+      `fn main() -> i32 {
+         let v = Opt.Some(S3 { name: "g", n: 1 });
+         let arr = Array.new(3, v);
+         return 0;
+       }`,
+    );
+    assert.equal(derived.stdout, "S3-DROP g\n");
+    assert.equal(derived.live, 0);
+  });
+
+  it("refuses the repeat literal's guarded element with the type slot's own refusal", () => {
+    // The negative face: `[v; N]` builds a FIXED array whose runtime-index
+    // families move member words raw — no guard dup on a read, no guard
+    // release on an overwrite — so a guarded element refuses there exactly
+    // as the `[T; N]` type-expression slot refuses it (E0219). The
+    // value-struct twin stays lawful: a plain group's words need no guard.
+    const guarded = check(`${FIXTURE}\n fn main() -> i32 { let v = Opt.Some(S3 { name: "r", n: 1 }); let arr = [v; 3]; return 0; }`);
+    assert.equal(guarded.ok, false, "the repeat literal must refuse a guarded element");
+    const err = guarded.diagnostics.find((d) => d.severity === "error" && d.code === "E0219");
+    assert.ok(err !== undefined, `expected E0219, got: ${JSON.stringify(guarded.diagnostics)}`);
+    assert.match(err!.message, /tag-guarded lifecycle/);
+    const valueStruct = check(`
+      value struct P { n: i32 }
+      fn main() -> i32 { let v = P { n: 3 }; let arr = [v; 3]; return arr[2].n; }
+    `);
+    assert.equal(valueStruct.ok, true, JSON.stringify(valueStruct.diagnostics));
+  });
+});
