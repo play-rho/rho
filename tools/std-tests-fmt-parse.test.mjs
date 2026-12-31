@@ -895,18 +895,19 @@ gatedDescribe("std/math", () => {
       // fmod: |x| < |y| passes through signed; the result's sign follows the
       // dividend regardless of the divisor's sign; 1e308 wraps to a small +2.
       "2.0", "-2.0", "0.0", "-0.0", "2.0", "-2.0", "2.0",
-      // The scalar-integer family (since 1.3): abs/min/max/clamp over the
-      // widths, the f64 clamp's float corners, and the method-sugar seam.
+      // The scalar family (since 1.3): abs at both widths, the generic
+      // min/max/clamp walked at i32, i64 and f64 (the wide and float rows
+      // through the one Cmp bound), and the method-sugar seam.
       "7", "7", "0", // abs: magnitude, zero
       "-2147483648", // abs(i32 MIN) wraps to itself — the negative corner
-      "-9223372036854775808", "3000000000", // abs, the i64 member: MIN corner, wide magnitude
+      "-9223372036854775808", "3000000000", // abs, the i64 spelling: MIN corner, wide magnitude
       "3", "3", "-4", // min: first-arg wins ties, negatives
       "9", "9", "5", // max: mirrored, tie answers the first argument
-      "-3000000000", "5", "7", // min/max, the i64 members: the wide twins, wide tie
+      "-3000000000", "5", "7", // min/max at the i64 instantiation: the wide rows, wide tie
       "0", "0", "255", "255", "200", // clamp: under, both edges, over, inside
       "2", "5", "-2", // inverted ranges answer by the same two tests in order
-      "0", "3000000000", // clamp, the i64 member: under, wide inside
-      "-0.5", "1.0", "-1.0", "nan", "-0.0", "-1.0", "1.0", // clamp, the f64 member: NaN passes, -0 passes, ±inf clamp
+      "0", "3000000000", // clamp at the i64 instantiation: under, wide inside
+      "-0.5", "1.0", "-1.0", "nan", "-0.0", "-1.0", "1.0", // clamp at the f64 instantiation: NaN passes, -0 passes, ±inf clamp
       "12", "-5", "2", "-5", // the sugar seam: x.abs(), x.clamp, i32 max/min
       // round (since 1.3): exact halves AWAY from zero, the sub-half
       // 0.49999999999999994 corner toward zero, the builtin nearest()'s
