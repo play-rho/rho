@@ -489,6 +489,18 @@ fn main() -> i32 {
   // The Cmp contract is cmp(self, other: T) -> i32; another return type is
   // rejected by the ordinary trait-completeness check.
   ["op/cmp-return-non-i32-reject", 'struct V {\n  n: i32\n}\nimpl Cmp for V {\n  fn cmp(self, other: V) -> bool {\n    return true;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  // std/math's scalar trio (min/max/clamp, the one T: Cmp walk per name):
+  // the positive face rides the std package end to end — the bare i32
+  // literals default the parameter, the suffix spellings instantiate it,
+  // the tie answers the first argument, char orders by code point.
+  ["op/math-scalar-generic-widths", "STDDEP import \"std/math\";\nfn main() -> i64 {\n  let wide = math.max(-3000000000i64, 5i64);\n  let mut acc: i64 = wide;\n  acc += math.min(3, 9) * 10;\n  acc += math.max(3, 9) * 100;\n  acc += math.clamp(-4, 0, 255);\n  acc += math.clamp(300i64, 0i64, 255i64) * 1000;\n  acc += math.min(2.5f32, 1.5f32) as i64 * 10000;\n  acc += math.min('m', 'a') as i32 as i64 * 100000;\n  acc += math.max(7i64, 7i64) * 1000000;\n  acc\n}\n", "", 16965935n],
+  // ...and the negative faces. The bound refuses the types the ordering law does
+  // not reach — bool and string carry no Cmp on any spelling — and a
+  // struct whose field the structural walk cannot order refuses too; each
+  // refusal names the trait, the bound parameter and the generic.
+  ["op/math-min-bool-reject", "STDDEP import \"std/math\";\nfn main() -> i32 {\n  let a = math.min(true, false);\n  return a as i32;\n}\n", "COMPILE-REJECT 'bool' does not implement 'Cmp' (bound of parameter 'T' in 'math.min')", 0],
+  ["op/math-max-string-reject", "STDDEP import \"std/math\";\nfn main() -> i32 {\n  let b = math.max(\"x\", \"y\");\n  return b.len();\n}\n", "COMPILE-REJECT 'string' does not implement 'Cmp' (bound of parameter 'T' in 'math.max')", 0],
+  ["op/math-clamp-unorderable-struct-reject", "STDDEP import \"std/math\";\nstruct S {\n  name: string,\n}\nfn main() -> i32 {\n  let c = math.clamp(S { name: \"a\" }, S { name: \"b\" }, S { name: \"c\" });\n  return c.name.len();\n}\n", "COMPILE-REJECT 'S' does not implement 'Cmp' (bound of parameter 'T' in 'math.clamp')", 0],
 
   // ---- Compound assignment on overloaded operator types: x += y lowers ----
   // ---- to the trait call with the result stored back (same RC law as   ----
