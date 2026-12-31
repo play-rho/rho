@@ -2879,11 +2879,13 @@ export class RcVerifier {
    * frame-end drop expects, exactly the shape the inserter's always-copy
    * guarded law minted. A row already CONSUMED keeps "consumed" and still
    * refuses (a call-moved row the emitter zeroed; a second allocation of
-   * the same consumed row). The residual the single state cannot name: a
-   * second allocation naming an ALLOCATION-MOVED row would also pass — no
-   * known producer (the language's own move checker refuses user-level
-   * double moves and temps are single-use), and the borrowed state's read
-   * acceptance is the model's existing law for borrowed receiver views.
+   * the same consumed row). The residual the single state cannot name — a
+   * second allocation naming an ALLOCATION-MOVED row would also pass — is
+   * an ACCEPTED hole: no known producer exists (the language's own move
+   * checker refuses user-level double moves and temps are single-use), and
+   * the borrowed state's read acceptance is the model's existing law for
+   * borrowed receiver views; the crafted-IR pin in rc-alloc-group-move.test.ts
+   * holds the acceptance visible on the tree so a finer model re-derives it.
    */
   private consumeAllocatedGroup(index: number): void {
     if (this.isGuardedGroupSlot(index)) {
