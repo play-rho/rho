@@ -990,6 +990,64 @@ export function groupReachesGuardedEnum(type: RhoType, seen: Set<RhoType>): bool
 }
 
 /**
+ * Whether this payload type's FLAT MEMBER FORM is cyclic — the member walk
+ * re-enters a group already on the path (directly or through other value
+ * structs, tuples, fixed arrays or inline enums), or reaches the enum being
+ * laid out (`selfTypeId`), so the flattened member list has no finite
+ * spelling: each level's width needs the next level's. The enum keeps the
+ * boxed layout — the one repr a recursive payload has (the boxed pointer
+ * breaks the cycle exactly the way a heap payload's handle word does).
+ *
+ * The self-type identity answers BEFORE any isHeap read: `isHeap` on an
+ * enum payload reads that def's CURRENT inline stamp, and the def being
+ * laid out carries its previous phase's stamp (undefined on the first
+ * layout — the payload then reads as a heap pointer and the handle path
+ * would capture it; true after the declaration pass stamps inline — the
+ * walk would then descend and refuse). The stamp-dependent answer flips
+ * the def between layouts — the declaration pass stamps guarded-inline
+ * with a self-handle slot, the final sweep re-qualifies and deletes the
+ * flag, and every consumer keyed on the final state (the drop walks, the
+ * RC families) registers against a def whose runtime values were built
+ * under the other spelling. The identity check answers the same at every
+ * layout of the same def.
+ *
+ * Heap payloads never descend (they ride pointer handles, one word each —
+ * their own def's stamp is final by the time the container lays out); the
+ * walk answers over value structs, tuples, fixed arrays and inline enums'
+ * variant payloads — the same graph the flatten would follow — and never
+ * reads the member caches, whose in-progress windows would otherwise
+ * answer the degraded width the qualification must not trust (the poisoned
+ * first walk is exactly what let a self-payload enum stamp inline).
+ */
+function flatFormIsCyclic(payload: RhoType, selfTypeId: number, onPath: Set<object>): boolean {
+  if (payload.kind === "enum") {
+    // The layout's own def: the flat form of a self payload is unbounded
+    // whatever the def's current stamp says.
+    if (payload.def.typeId === selfTypeId) return true;
+    if (onPath.has(payload.def)) return true;
+    if (isHeap(payload)) return false; // a boxed enum: one pointer word
+    onPath.add(payload.def);
+    const cyclic = payload.def.variants.some((v) =>
+      (v.payloads ?? []).some((p) => flatFormIsCyclic(p, selfTypeId, onPath)),
+    );
+    onPath.delete(payload.def);
+    return cyclic;
+  }
+  if (payload.kind === "struct" && payload.def.value === true) {
+    if (onPath.has(payload.def)) return true;
+    onPath.add(payload.def);
+    const elem = payload.def.fixArray?.elem;
+    const cyclic =
+      elem !== undefined
+        ? flatFormIsCyclic(elem, selfTypeId, onPath)
+        : payload.def.fields.some((f) => flatFormIsCyclic(f.type, selfTypeId, onPath));
+    onPath.delete(payload.def);
+    return cyclic;
+  }
+  return false;
+}
+
+/**
  * Whether an enum definition QUALIFIES for the inline layout: every variant
  * payload is a non-heap type (scalars; value structs and tuples; inline
  * enums; a SIMD vector value — the 16-byte slot the field layout carries),
@@ -998,11 +1056,16 @@ export function groupReachesGuardedEnum(type: RhoType, seen: Set<RhoType>): bool
  * with a vector word by EVERY variant that reaches it (the slot words are
  * variant-independent; the copy law's width cast is bit-preserving among
  * the 4/8-byte scalars only, so a v128 position cannot share with a scalar
- * one — a mixed spelling boxes instead). Payload-less enums qualify
- * trivially. This is the pure type question —
- * `layoutEnumVariants` stamps the answer onto the def's `inline` flag, and
- * the checker consults it over the same resolved payload lists to decide
- * whether the enum-payload refusal applies at all.
+ * one — a mixed spelling boxes instead). A payload whose flat member form
+ * is cyclic refuses FIRST, before the stamp-dependent heap read — no finite
+ * flat spelling exists, and the flatten's in-progress window would
+ * otherwise answer a truncated width the layout then splits on (the ctor
+ * writing the payload's full member count over a member span the read side
+ * sized from the truncated answer). Payload-less enums qualify trivially.
+ * This is the pure type question — `layoutEnumVariants` stamps the answer
+ * onto the def's `inline` flag, and the checker consults it over the same
+ * resolved payload lists to decide whether the enum-payload refusal applies
+ * at all.
  */
 /**
  * Whether the SPELLING is one of the machinery's Option/Result instances:
@@ -1017,59 +1080,11 @@ export function forceBoxedIfGuarded(name: string): boolean {
   return name === "Option" || name === "Result" || name.startsWith("Option[") || name.startsWith("Result[");
 }
 
-/**
- * Whether the enum's payload flattening TERMINATES: a value-group payload
- * whose flat walk re-meets the enum being qualified (directly or through
- * intermediate value groups) has an infinite member list — the recursive
- * spine cannot spell as a flat group of wasm locals — so the enum keeps the
- * boxed layout, whose slot holds a pointer to the spine's heap record
- * instead of the spine's own words. The qualification's self-payload
- * re-entry hides behind the member walk's in-progress stub without this
- * check (the cyclic walk answers [] and the slot under-counts its words),
- * so a recursive enum would ride the inline layout with a slot one word
- * short and the deep payload's storage would vanish. The walk recurses through value groups
- * only (a heap group's slot is one pointer word — terminal), keeps the
- * active path for cycle detection, and a shared visited set so a diamond
- * payload (the same non-recursive group under two slots) stays legal.
- */
-function flatPayloadTerminates(
-  type: RhoType,
-  selfDef: EnumDef | undefined,
-  active: Set<RhoType>,
-  visited: Set<RhoType>,
-): boolean {
-  if (type.kind === "enum" && type.def === selfDef) return false;
-  if (active.has(type)) return false;
-  if (visited.has(type)) return true;
-  visited.add(type);
-  if (type.kind === "enum") {
-    if (type.def.inline !== true) return true;
-    const next = new Set(active);
-    next.add(type);
-    for (const v of type.def.variants) {
-      for (const s of v.slots) if (!flatPayloadTerminates(s.type, selfDef, next, visited)) return false;
-    }
-    return true;
-  }
-  if (type.kind === "struct" && type.def.value === true) {
-    const next = new Set(active);
-    next.add(type);
-    const elem = type.def.fixArray?.elem;
-    if (elem !== undefined) return flatPayloadTerminates(elem, selfDef, next, visited);
-    for (const f of type.def.fields) if (!flatPayloadTerminates(f.type, selfDef, next, visited)) return false;
-    return true;
-  }
-  return true;
-}
-
-function enumQualifiesInline(variants: { payloads?: RhoType[] }[], selfDef?: EnumDef): boolean {
+function enumQualifiesInline(variants: { payloads?: RhoType[] }[], selfTypeId: number): boolean {
   // The slot positions' width classes, keyed `slot:member`: a position whose
   // first fill is a v128 member refuses a later scalar fill (and vice
   // versa) — the enum keeps the boxed layout, whose slots are per-variant.
   const positionClass = new Map<string, "v128" | "scalar">();
-  // The flattening-termination walk's shared visited set: a group payload
-  // proven terminating in one variant is terminating everywhere.
-  const visited = new Set<RhoType>();
   // A GUARDED enum's runtime guard is one i32 mask bit per variant index
   // (`(mask >> tag) & 1` at every guarded copy and death), so an enum whose
   // guarded layouts would spill the 32-bit mask keeps the boxed layout. An
@@ -1081,9 +1096,18 @@ function enumQualifiesInline(variants: { payloads?: RhoType[] }[], selfDef?: Enu
     const payloads = variant.payloads ?? [];
     for (let s = 0; s < payloads.length; s++) {
       const payload = payloads[s]!;
-      // The recursive spine refuses the inline layout before any span
-      // arithmetic runs on it (see flatPayloadTerminates).
-      if (selfDef !== undefined && !flatPayloadTerminates(payload, selfDef, new Set(), visited)) return false;
+      // The cyclic-flat-form refusal runs FIRST, before any stamp-dependent
+      // read: a payload whose flat member form is cyclic has no finite flat
+      // spelling, and the heap-handle branch below answers on the def's
+      // CURRENT inline stamp — on the declaration pass a self payload's own
+      // stamp is still unset, so the branch would capture it as a handle
+      // (the transient guarded-inline stamp the final sweep's re-qualified
+      // answer must then contradict, leaving every def keyed on the other
+      // spelling). The identity/onPath answer inside `flatFormIsCyclic` is
+      // the same at every layout of the same def, so the declaration pass
+      // and the sweep refuse alike and the boxed layout — the one repr a
+      // recursive payload has — holds from the first stamp on.
+      if (flatFormIsCyclic(payload, selfTypeId, new Set())) return false;
       // A HEAP payload rides the inline layout as one GUARDED handle word:
       // the slot holds a real pointer for the variants that declare it and
       // raw scalar bits for the others, so every copy and every death of
@@ -2191,7 +2215,8 @@ export function layoutEnumVariants(
     inline:
       variants.length === 0
         ? false
-        : enumQualifiesInline(variants, selfDef) && !(forceBoxedIfGuarded && layouts.some((l) => l.slots.some((slot) => slot.heap))),
+        : enumQualifiesInline(variants, typeId) &&
+          !(forceBoxedIfGuarded && layouts.some((l) => l.slots.some((slot) => slot.heap))),
   };
 }
 
