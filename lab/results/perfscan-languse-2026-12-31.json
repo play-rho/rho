@@ -1,0 +1,54 @@
+{
+ "date": "2026-12-31",
+ "what": "the perfscan language-feature utilization census: rho-source pattern counts per area (manual index while loops, range-for, std/iter imports, interpolated string appends); heuristic = `let mut v = 0;` whose name appears in `while v <` and `v += 1` within 2000 chars (accumulators named t/s/acc/sum/total excluded); interpolated-append rows include doc-comment mentions",
+ "areas": {
+  "std-src": {
+   "files": 72,
+   "while_loops": 276,
+   "range_for": 111,
+   "manual_idx": 46,
+   "interp_append": 13,
+   "iter_import": 15
+  },
+  "std-tests": {
+   "files": 122,
+   "while_loops": 522,
+   "range_for": 134,
+   "manual_idx": 386,
+   "interp_append": 57,
+   "iter_import": 1
+  },
+  "examples": {
+   "files": 144,
+   "while_loops": 106,
+   "range_for": 108,
+   "manual_idx": 15,
+   "interp_append": 2,
+   "iter_import": 7
+  },
+  "showcase": {
+   "files": 31,
+   "while_loops": 78,
+   "range_for": 2,
+   "manual_idx": 47,
+   "interp_append": 20,
+   "iter_import": 0
+  },
+  "rho-libs": {
+   "files": 101,
+   "while_loops": 1485,
+   "range_for": 194,
+   "manual_idx": 859,
+   "interp_append": 16,
+   "iter_import": 2
+  },
+  "repo-tests": {
+   "files": 251,
+   "while_loops": 649,
+   "range_for": 501,
+   "manual_idx": 401,
+   "interp_append": 398,
+   "iter_import": 11
+  }
+ }
+}
