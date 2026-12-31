@@ -81,10 +81,13 @@ fn main() -> i32 {
 
   it("a leaking cycle's live entries name the type tags and the allocation sites", async () => {
     const { live, used, entries } = await runWithLog(LEAK);
-    // The two Nodes and the two Some payloads are stranded: the counts hold
-    // each other at one, so nothing reaches zero.
-    assert.equal(live, 4);
-    assert.equal(used, 4, "the table's live entries count what the leak counter counts");
+    // The two Nodes are stranded: the counts hold each other at one, so
+    // nothing reaches zero. The `Some(...)` values ride the nullable-pointer
+    // repr (Option[Node] takes the niche — 0 is None, the payload pointer is
+    // Some), so no wrapper object is ever allocated and the cycle strands
+    // exactly the two pointees.
+    assert.equal(live, 2);
+    assert.equal(used, 2, "the table's live entries count what the leak counter counts");
     const ids = typeIds((await compile(LEAK, { build: { allocLog: true } })).ir);
     const nodeTag = ids.get("Node")!;
     const optionTag = ids.get("Option[Node]")!;
@@ -97,8 +100,9 @@ fn main() -> i32 {
     // Two Nodes, allocated at the two struct literals (lines 3 and 4 — the
     // offsets the IR stamped on the allocStruct instructions).
     assert.deepEqual(byTag.get(nodeTag)!.sort((a, b) => a - b), [68, 103]);
-    // Two Options, allocated at the two `Some(...)` writes (lines 5 and 6).
-    assert.deepEqual(byTag.get(optionTag)!.sort((a, b) => a - b), [135, 155]);
+    // The niche repr allocates no Option object: no entry names the
+    // Option[Node] tag, at the `Some(...)` sites or anywhere else.
+    assert.equal(byTag.get(optionTag), undefined, "no wrapper object ever files an entry");
   });
 
   it("a clean program ends with zero live entries and the tombstones behind", async () => {
@@ -140,8 +144,9 @@ fn main() -> i32 {
 
   it("churn past the initial capacity rehashes and stays consistent", async () => {
     // The first table holds 64 entries; growth doubles it. A hundred leaking
-    // mutual pairs (400 objects) survive every rehash with their counts
-    // intact.
+    // mutual pairs (200 objects under the nullable-pointer repr — the
+    // Option[P] wrappers never allocate) survive every rehash with their
+    // counts intact.
     const GROW = `struct P { q: Option[P] }
 fn main() -> i32 {
   let mut i = 0;
@@ -158,7 +163,7 @@ fn main() -> i32 {
     // The exact count the leak counter reports is the count the table
     // reports — through every rehash.
     assert.equal(live, used, "the table's used count tracks __rho_live_objects exactly");
-    assert.equal(live, 400, "each iteration strands one mutual pair");
+    assert.equal(live, 200, "each iteration strands one mutual pair");
     assert.ok(used > 64, "the run crossed the initial capacity and rehashed");
   });
 

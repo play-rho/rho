@@ -1295,11 +1295,13 @@ export type MainRun =
       /**
        * The engine's own validation refused the module at instantiate — a
        * wasm-valid, rho_abi-valid module whose functions pass the compiler
-       * (which imposes no size budget) but not the engine's local budget,
-       * say. The reason is the CLI's voice over the engine's own complaint,
-       * so the caller renders a named `error:` line and exits 1 instead of
-       * the raw Node stack an uncaught CompileError printed. Nothing
-       * instantiated, so no instance rides.
+       * but not an engine limit no rho budget names (the frame-budget class
+       * refuses at compile time now — E0220 the width law, E0400 the frame
+       * budget — so this face covers the shapes outside those named
+       * budgets). The reason is the CLI's voice over the engine's own
+       * complaint, so the caller renders a named `error:` line and exits 1
+       * instead of the raw Node stack an uncaught CompileError printed.
+       * Nothing instantiated, so no instance rides.
        */
       reason: string;
     };
@@ -2605,11 +2607,13 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
 
 /**
  * The structured failure for an instantiation the engine's own validation
- * refused — the `WebAssembly.CompileError` class. The compiler imposes no
- * size budget (the pinned engine-voice design: no rho diagnostic names a
- * size), so a module past the engine's own limit — its local budget, say —
- * compiles green and dies at instantiate. The refusal keeps the CLI's
- * named-voice law over that death: the reason carries the engine's own
+ * refused — the `WebAssembly.CompileError` class. The frame-budget class —
+ * the size cliff a source spelling dies of at instantiate — refuses at
+ * compile time under named rho diagnostics (E0220 the fixed array's width law, E0400
+ * the function frame budget), and this failure stays the CLI's named voice
+ * over any engine limit the compiler imposes no budget for: a module past
+ * such a limit compiles green and dies at instantiate. The refusal keeps
+ * the named-voice law over that death: the reason carries the engine's own
  * complaint (which function, which failure, at which offset) and the caller
  * renders it under the module's label at exit 1 — never the raw Node stack
  * an uncaught CompileError printed. Anything else is not this class and

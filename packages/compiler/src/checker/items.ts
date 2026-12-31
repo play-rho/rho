@@ -27,6 +27,8 @@ import {
   FnSignature,
   RhoType,
   StructType,
+  FIXED_ARRAY_MAX_ELEMENTS,
+  fixArrayTotalMembers,
   isFixArray,
   isHeap,
   isInlineEnum,
@@ -1390,6 +1392,20 @@ return class extends Base {
       // A SIMD vector element rides the inline layout as a 16-byte member
       // (the field layout's slot); the rest of the group law answers below.
       if (!this.refuseGroupArrayElem(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`)) return { kind: "error" };
+      // The width law (`FIXED_ARRAY_MAX_ELEMENTS`, judged by the laid-out
+      // total so a nested spelling cannot sneak a wide array through a
+      // small outer count): past it the array's inline group crowds the
+      // function frame the engines bound, and the refusal names the heap
+      // cures instead of leaving the death to the engine's own validation.
+      const totalMembers = fixArrayTotalMembers(elem, typeExpr.length);
+      if (totalMembers > FIXED_ARRAY_MAX_ELEMENTS) {
+        this.error(
+          `'[${typeName(elem)}; ${typeExpr.length}]' is refused: a fixed array holds at most ${FIXED_ARRAY_MAX_ELEMENTS} laid-out elements — the array is an inline group of wasm locals (one slot per element per copy) and the engines cap a function at 50000 declared locals; build bulk data on the heap with 'Array[${typeName(elem)}]' ('Array.new(N, v)') or 'Bytes', or spell smaller fixed arrays`,
+          typeExpr.span,
+          "E0220",
+        );
+        return { kind: "error" };
+      }
       return this.ctx.fixArrayType(elem, typeExpr.length);
     }
     if (typeExpr.kind === "ConstArgTypeExpr") {

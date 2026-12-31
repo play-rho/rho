@@ -21,7 +21,10 @@
  * - Codes are grouped by phase into blocks (`DIAGNOSTIC_BLOCKS` below):
  *   `E0001`-`E0011` lexing, `E0100` parsing, `E02xx` type checking and the
  *   project driver, `E03xx` the module boundary (ABI) and capabilities,
- *   `E90xx` emission (internal), `W00xx` checker warnings and style lints.
+ *   `E04xx` the post-check lowering refusals (a program the checker admits
+ *   whose lowered shape the substrate refuses under a named resource limit —
+ *   E0400 the function frame budget), `E90xx` emission (internal), `W00xx`
+ *   checker warnings and style lints.
  * - Inside a block, each family holds exactly one code. The next new family
  *   takes the next unallocated number in its block; numbers are never
  *   reused and never skipped, so a block stays gap-free. The 0.1.0
@@ -176,6 +179,14 @@ export interface DiagnosticRepro {
    * compile links no binary dependency.
    */
   linkDeps?: Array<{ name: string; wasm: Uint8Array }>;
+  /**
+   * The repro must go through `compile` (the lowering runs) instead of
+   * `check` (types only). The post-check rows' programs type-check clean —
+   * their refusal fires when the lowering names a shape the checker admits
+   * (the frame budget, E0400) — so a `check` reproducer would raise nothing.
+   * Absent: the census checks the repro like every pre-check row.
+   */
+  compile?: true;
 }
 
 /** One allocated diagnostic code and everything the tools say about it. */
@@ -734,10 +745,10 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "type checker",
     family: "value-type placements", // the family extends to fixed arrays ([T; N], the same inline-group law)
     summary:
-      "an inline group of wasm locals used where it cannot travel: a `value struct` as a `dyn Trait` payload (the box stores one reference), as a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0219, boxes the group member-wise), inside `Weak[T]` (a weak reference needs a heap object), across the `pub fn` export / `extern` boundary unless the build states `[abi] canonical = \"flat\"` (the flat wire carries the group member-wise — the wasm multi-value ABI flattens a group result into one wasm value per member), or as a field of a `#[repr(packed)]` struct (the packed law has no 16-byte width) — and the SIMD `V128` vector (the raw surface or one of the six lane-typed family primitives, `F32x4` and friends) in the placements its pure-value law still refuses: a `Map`/`Set` slot, a packed struct field, a `Weak` inner, a `dyn` box, or the host boundary — a pure value type (like f64) that never lives on the heap or behind a pointer. Field layout admits the 16-byte slot: an `Array` element (a vector rides as the one-member group, one 16-byte slot per element at stride 16), a closure capture, an enum variant payload, a struct field and a tuple element ride the group layouts: one packed group per array slot with no header and no RC word, the env object's capture span packing the captured member words. Function and closure returns are not carriers. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
+      "an inline group of wasm locals used where it cannot travel: a `value struct` as a `dyn Trait` payload (the box stores one reference), as a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0219, boxes the group member-wise), inside `Weak[T]` (a weak reference needs a heap object), across the `pub fn` export / `extern` boundary unless the build states `[abi] canonical = \"flat\"` (the flat wire carries the group member-wise — the wasm multi-value ABI flattens a group result into one wasm value per member), or as a field of a `#[repr(packed)]` struct (the packed law has no 16-byte width) — and the SIMD `V128` vector (the raw surface or one of the six lane-typed family primitives, `F32x4` and friends) in the placements its pure-value law still refuses: a `Map`/`Set` slot, a packed struct field, a `Weak` inner, a `dyn` box, or the host boundary — a pure value type (like f64) that never lives on the heap or behind a pointer. Field layout admits the 16-byte slot: an `Array` element (a vector rides as the one-member group, one 16-byte slot per element at stride 16), a closure capture, an enum variant payload, a struct field and a tuple element ride the group layouts: one packed group per array slot with no header and no RC word, the env object's capture span packing the captured member words. Function and closure returns are not carriers. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), a generic value struct instantiated at a heap type argument, and a fixed array over 8192 laid-out elements (the width law — one declared wasm local per element per copy, and the engines cap a function at 50000 declared locals; nested arrays count flattened, so the law judges the laid-out total; the heap `Array.new(N, v)`/`Bytes` spellings are the cure, and the frame-budget backstop E0400 refuses what several lawful arrays sum to in one function)",
     cause:
-      "an inline group is placed where its wasm-local representation cannot travel — the carrier (a dyn box, a Map/Set value slot, a weak inner, a packed span, a boundary without the flat policy) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law, refused wherever the slot is a reference-sized word or the wire is the host's",
-    fix: "use the workaround the diagnostic names — box the value in a heap struct for the dyn box and the Map/Set value sides, key the table by the group (E0219's member-wise boxing) instead of storing it as a value, flatten the fields into scalars at the host boundary or state `[abi] canonical = \"flat\"`, and keep a SIMD vector in a local, a parameter, a return, a struct field, or an `Array` element",
+      "an inline group is placed where its wasm-local representation cannot travel — the carrier (a dyn box, a Map/Set value slot, a weak inner, a packed span, a boundary without the flat policy) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law, refused wherever the slot is a reference-sized word or the wire is the host's; a fixed array over the width ceiling would ride its frame as more declared locals than a function may carry",
+    fix: "use the workaround the diagnostic names — box the value in a heap struct for the dyn box and the Map/Set value sides, key the table by the group (E0219's member-wise boxing) instead of storing it as a value, flatten the fields into scalars at the host boundary or state `[abi] canonical = \"flat\"`, keep a SIMD vector in a local, a parameter, a return, a struct field, or an `Array` element, and build a too-wide fixed array's bulk data on the heap with `Array.new(N, v)` or `Bytes`",
     example:
       "collections cannot hold 'Point': a value struct is an inline group of wasm locals and collection slots are reference-sized words — use a plain struct, or store the fields separately",
     repro: {
@@ -1481,6 +1492,25 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     },
   },
   {
+    code: "E0400",
+    name: "function-frame-budget",
+    phase: "post-check lowering",
+    family: "the function frame budget",
+    summary:
+      "a function whose own spelling lowers to a frame past the substrate's declared-local budget: 45000 wasm locals per function, the ceiling the pass pipeline's bounded additions can never bridge to the engines' 50000-local function limit (`local count too large` at instantiate). The wide face is bulk data spelled inline: a fixed array's elements ride the frame one wasm local per element per copy — the plain `[0i32; 30000]` literal measures 90002 slots in `main`, and several lawful arrays in one function sum past the budget the same way. The checker's per-array width law (E0220, a fixed array holds at most 8192 laid-out elements) names the single-huge-array face first; this refusal is the class's backstop. The diagnostic sits at the offending function's declaration, and the compile-time refusal replaces the engine-internal death this shape used to die of (the compiler imposed no size budget; the engine's validation answered at instantiate)",
+    cause:
+      "the function's frame — its bindings and the lowering's per-expression temps — needs more declared wasm locals than one function may carry: every element of every fixed array in the frame is its own local slot, one per copy, and enough of them (three 8000-element arrays measure 72008 slots) push the frame past the budget the later passes' bounded additions reserve",
+    fix:
+      "move the bulk data onto the heap — `Array.new(N, v)` for a filled `Array[T]`, `Bytes` for a byte fill — whose width costs no frame locals, or split the function so no single frame carries it all; smaller fixed arrays (or fewer copies of one) fit when the data is genuinely frame-sized",
+    example:
+      "function 'main' lowers to 72008 declared wasm locals, past the 45000-slot function frame budget — the engines cap one function at 50000 declared locals and the later passes' bounded additions reserve the gap, so a frame this wide refuses at compile time: a fixed array's elements ride the frame as one wasm local per element per copy — build bulk data on the heap with 'Array.new' (or 'Bytes'), or split the function",
+    repro: {
+      source:
+        "fn main() -> i32 {\n  let a = [0i32; 8000];\n  let b = [0i32; 8000];\n  let c = [0i32; 8000];\n  return a[0] + b[0] + c[0];\n}",
+      compile: true,
+    },
+  },
+  {
     code: "E9000",
     name: "rc-balance-tripwire",
     phase: "emit",
@@ -1858,6 +1888,13 @@ export const DIAGNOSTIC_BLOCKS: readonly DiagnosticBlockInfo[] = [
     purpose:
       "the compiled module's contract with the host, and the capability gates that decide a build can ship it: E0300-E0317 the module boundary surface, checked during checking — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, E0317 the trap entry's surface; E0318-E0323 the capability gates — a build without the capability cannot ship the contract (E0318 the build feature gates family — the disabled-feature refusal, E0319 the panic hook's intrinsic-module-only registration, E0320 the host surface's wasi-tier gate, E0321 the target-arm coverage family, E0322 the handle capability law, E0323 the shared region's build contract) — and the next boundary or capability family takes the table's next code",
     next: "E0324",
+  },
+  {
+    prefix: "E04",
+    phase: "post-check lowering",
+    purpose:
+      "post-check lowering refusals: a program the type checker admits whose lowered shape the substrate refuses under a named resource limit — E0400 the function frame budget (the lowering refuses a function whose own spelling demands more than 45000 declared wasm locals, the substrate's frame ceiling under the engines' 50000-local function limit with the later passes' bounded additions reserving the gap; a fixed array's elements ride the frame one wasm local per element per copy, so bulk data belongs on the heap — 'Array.new' or 'Bytes' — or the function splits); the block is append-only, and the next post-check family takes the table's next code",
+    next: "E0401",
   },
   {
     prefix: "E90",

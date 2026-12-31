@@ -15,6 +15,9 @@ import {
   format,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+// The checker's own operator-trait table, deep-imported for the generic
+// sum's coverage cross-pin: std's Zero impl set must equal the Add row.
+import { primOperatorTraitSupport } from "../packages/compiler/dist/src/checker/trait-decls.js";
 import { diskResolver, stdScopes } from "./import-resolver.mjs";
 import { LIBRARIES, libRoot, repoDependencyTable } from "./package-catalog.mjs";
 import { gatedDescribe, root, stdDir, testsDir, runDriver, driverLines, suiteDriver, toBits, makeRandom } from "./std-test-shared.mjs";
@@ -366,6 +369,26 @@ gatedDescribe("std/iter", () => {
       "sum-empty=0",
       "sum64=3000000003", // exact wide walk
       "sumf=2.75",
+      // the generic sum's coverage table, executable form: every width the
+      // operator table's Add row names beyond the twins' three, plus string
+      // (whose zero is ""), each answering the same left-to-right walk;
+      // empty in, the width's zero out
+      "sumf32=0.75",
+      "sumf32-empty=0.0", // the float spelling prints its zero as 0.0
+      "sumi8=3",
+      "sumi8-empty=0",
+      "sumi16=3",
+      "sumi16-empty=0",
+      "sumu16=3",
+      "sumu16-empty=0",
+      "sumu32=3",
+      "sumu32-empty=0",
+      "sumu64=3",
+      "sumu64-empty=0",
+      "sumbyte=3",
+      "sumbyte-empty=0",
+      "sumstr=abcdef", // string's zero is "" — the concatenation walk
+      "sumstr-empty=",
       "max=5",
       "min=1",
       "max-tie=k2t0", // the FIRST of equal maxima keeps the seat
@@ -462,6 +485,103 @@ gatedDescribe("std/iter", () => {
       ...iterProducerLines(),
       "",
     ]);
+  });
+});
+
+// -------------------------------------------------------- the generic sum --
+
+/**
+ * The generic sum's gate legs (std/iter's `sum[T: Zero + Add]`, the one
+ * walk that replaced the width-named sum/sumI64/sumF64): the coverage
+ * cross-pin holds std's Zero impl set — read from the std source —
+ * against the checker's own Add row, so the two tables cannot drift in
+ * either direction, and the refusal faces hold the two diagnostics an
+ * uncovered element type answers (one E0231 per missed bound: the Zero
+ * miss plain — it is not an operator trait — and the Add miss carrying
+ * the primitive-operator note). Each refusal compiles its own one-call
+ * unit against the real std sources, the same resolver the drivers ride.
+ */
+gatedDescribe("the generic sum's zero law", () => {
+  it("the Zero impl set is the checker's Add row, read from the std source", () => {
+    const src = readFileSync(join(stdDir, "iter", "mod.rho"), "utf8");
+    const impls = [...src.matchAll(/^impl Zero for (\w+) \{$/gm)].map((m) => m[1]);
+    assert.equal(impls.length, 11, `expected the eleven impls, found: ${impls.join(", ")}`);
+    const prims = [
+      "i8", "i16", "i32", "i64", "u16", "u32", "u64", "byte", "f32", "f64",
+      "f16", "bf16", "bool", "char", "string", "unit",
+      "V128", "F32x4", "I32x4", "F64x2", "I64x2", "I16x8", "I8x16",
+    ];
+    for (const name of prims) {
+      assert.equal(
+        impls.includes(name),
+        primOperatorTraitSupport("Add", name),
+        `Zero's impl set and the checker's Add row disagree on '${name}'`,
+      );
+    }
+  });
+
+  it("sum over bool refuses E0231 twice: the Zero miss plain, the Add miss with the operator note", () => {
+    const project = compileProject(
+      [
+        'import "std/iter";',
+        "",
+        "fn main() -> i32 {",
+        "  println(iter.sum([true, false]));",
+        "  0",
+        "}",
+      ].join("\n"),
+      {
+        path: join(testsDir, "sum-refusal-bool.rho"),
+        scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+        resolve: diskResolver(),
+      },
+    );
+    assert.equal(project.result.ok, false, "the bool array must refuse");
+    const misses = project.result.diagnostics.filter((d) => d.severity === "error" && d.code === "E0231");
+    assert.equal(misses.length, 2, `expected exactly two E0231 misses, got: ${JSON.stringify(misses.map((d) => d.message))}`);
+    assert.ok(
+      misses.some((d) => d.message === "'bool' does not implement 'iter.Zero' (bound of parameter 'T' in 'iter.sum')"),
+      `expected the plain Zero miss, got: ${JSON.stringify(misses.map((d) => d.message))}`,
+    );
+    assert.ok(
+      misses.some((d) =>
+        d.message ===
+        "'bool' does not implement 'Add' (bound of parameter 'T' in 'iter.sum') — the trait holds on a primitive only where its operator is defined: 'bool' carries none of 'Add'"
+      ),
+      `expected the Add miss with the primitive-operator note, got: ${JSON.stringify(misses.map((d) => d.message))}`,
+    );
+  });
+
+  it("sum over char refuses E0231 twice: the Zero miss plain, the Add miss with the operator note", () => {
+    const project = compileProject(
+      [
+        'import "std/iter";',
+        "",
+        "fn main() -> i32 {",
+        "  println(iter.sum(['a', 'b']));",
+        "  0",
+        "}",
+      ].join("\n"),
+      {
+        path: join(testsDir, "sum-refusal-char.rho"),
+        scopes: [{ dir: testsDir, dependencies: repoDependencyTable() }],
+        resolve: diskResolver(),
+      },
+    );
+    assert.equal(project.result.ok, false, "the char array must refuse");
+    const misses = project.result.diagnostics.filter((d) => d.severity === "error" && d.code === "E0231");
+    assert.equal(misses.length, 2, `expected exactly two E0231 misses, got: ${JSON.stringify(misses.map((d) => d.message))}`);
+    assert.ok(
+      misses.some((d) => d.message === "'char' does not implement 'iter.Zero' (bound of parameter 'T' in 'iter.sum')"),
+      `expected the plain Zero miss, got: ${JSON.stringify(misses.map((d) => d.message))}`,
+    );
+    assert.ok(
+      misses.some((d) =>
+        d.message ===
+        "'char' does not implement 'Add' (bound of parameter 'T' in 'iter.sum') — the trait holds on a primitive only where its operator is defined: 'char' carries none of 'Add'"
+      ),
+      `expected the Add miss with the primitive-operator note, got: ${JSON.stringify(misses.map((d) => d.message))}`,
+    );
   });
 });
 

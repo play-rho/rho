@@ -606,6 +606,21 @@ fn main() -> i32 {
     'enum Frame { Empty, Node(string, i32), Big(i64) }\nfn pick(i: i32) -> Frame {\n  if (i & 3) == 0 { Frame.Big(9000000000i64 + i as i64) }\n  else if (i & 3) == 1 { Frame.Node("node", i) }\n  else { Frame.Empty }\n}\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    if (i & 1) == 0 {\n      let f = pick(i);\n      let w = Weak.new(f);\n      acc += match w.upgrade() {\n        Some(frame) => match frame {\n          Frame.Empty => 1,\n          Frame.Node(s, v) => s.len() + v,\n          Frame.Big(v) => if v > 8000000000i64 { 7 } else { 70 },\n        },\n        None => 900,\n      };\n    } else {\n      let w = Weak.new(pick(i));\n      acc += match w.upgrade() {\n        Some(_) => 9000,\n        None => 2,\n      };\n    }\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
     "TWICE",
     { }],
+  // The nullable-pointer Option repr's own leak-law rows (the design note's
+  // claimcheck item): the niche carries the Option AS the word — 0 is None,
+  // the payload pointer is Some — and no Some wrapper ever allocates. The
+  // first row is probe 20's own population (Option[S3] Some-heavy churn at
+  // re-entry scale); the second is the nested discrimination law
+  // (Option[Option[S3]] keeps the OUTER wrapper, so Some(None) and None
+  // select different arms), exercised at churn scale through re-entry.
+  ["mem/opt-niche-struct-100k",
+    'struct S3 { a: i32, b: i32, c: i32 }\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let mut keep: Array[Option[S3]] = Array.new();\n    let mut j = 0;\n    while j < 40 {\n      keep.push(Some(S3 { a: i + j, b: j, c: (i + j) & 255 }));\n      j += 1;\n    }\n    let head = match keep.get(0) {\n      Some(v) => v.a,\n      None => -1,\n    };\n    let tail = match keep.get(39) {\n      Some(v) => v.c,\n      None => -1,\n    };\n    acc += head + tail;\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(500) + churn(500) }\n',
+    "TWICE",
+    { }],
+  ["mem/opt-niche-nested-somenone",
+    'struct S3 { a: i32 }\nfn churn(n: i32) -> i32 {\n  let mut acc = 0;\n  let mut i = 0;\n  while i < n {\n    let inner: Option[S3] = if (i & 1) == 0 { None } else { Some(S3 { a: i }) };\n    let outerSome = Some(inner);\n    let outerNone: Option[Option[S3]] = None;\n    acc += match outerSome {\n      Some(o) => match o { Some(v) => v.a & 1, None => 2 },\n      None => 7,\n    };\n    acc += match outerNone { Some(_) => 100, None => 3 };\n    i += 1;\n  }\n  acc\n}\nfn main() -> i32 { churn(4000) + churn(4000) }\n',
+    "TWICE",
+    { }],
   // The wide-array drop-walk strand (optfix1): the disposal walk recycles an
   // array's element buffer by the width the object's tag names, and the wide
   // scalar arrays (Array[i64]/Array[u64]/Array[f64], tag 12) were once

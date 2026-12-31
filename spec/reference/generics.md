@@ -91,7 +91,11 @@ impl Add for Vec2 {
   a float refuses, naming the operator the trait rides), and the operator spelling
   never routes through it. An operator-trait impl targeting a primitive is still
   rejected, so nothing can shadow the built-ins, and the traits keep their static-only
-  form (`dyn Add` refuses). The rejection's one widening is the raw `V128`
+  form (`dyn Add` refuses). The rejection is scoped to the thirteen operator traits —
+  a user trait impls for a primitive like a struct's would, which is the home the
+  checked semantics take (std/checked's wrapping and saturating bounds): the operator
+  traits carry the machine ops (release-wrap, trap under debug), never the wrap or
+  saturate law. The rejection's one widening is the raw `V128`
   vector — the record below — and the compare pair refuses for it with the
   mask law: a SIMD compare answers the family's lane mask, never `bool`, so
   `==`/`!=` and the orderings have no impl shape for a vector (the mask

@@ -1684,6 +1684,12 @@ class ComptimeEngine {
       if (left.k === "float" && right.k === "float") {
         return { k: "bool", type: BOOL, value: compareOrder(left.value, right.value, op) };
       }
+      if (left.k === "char" && right.k === "char") {
+        // Chars order by scalar value — the runtime's primitive law
+        // (char-value-edges.test.ts pins the ladder), read off the same two
+        // scalars. The intOf fallback below would refuse them as non-integers.
+        return { k: "bool", type: BOOL, value: compareOrder(left.value, right.value, op) };
+      }
       const a = this.intOf(left, span);
       const b = this.intOf(right, span);
       return { k: "bool", type: BOOL, value: compareOrder(a, b, op) };
@@ -1713,6 +1719,20 @@ class ComptimeEngine {
         case "*": v = av * bv; break;
         case "/":
           if (bv === 0n) throw new ComptimeAbort("divided by zero — the computation has no runtime to trap in", span);
+          if (bv === -1n) {
+            // The one overflow corner division has: MIN / -1 reads the type's
+            // maximum + 1, and the runtime faults on it before the raw
+            // instruction answers (traps.test.ts pins the fault record). The
+            // evaluator computes in unbounded integers, so it must refuse the
+            // same corner by name instead of wrapping it silently. The narrow
+            // widths promote to i32 at the runtime and stay clean, so only the
+            // i32/i64 operator types fault here.
+            const name = (wrapType ?? left.type).name;
+            const min = name === "i32" ? -(2n ** 31n) : name === "i64" ? -(2n ** 63n) : undefined;
+            if (av === min) {
+              throw new ComptimeAbort(`divided the ${name} minimum by -1 — the overflow the runtime faults on, with no runtime to trap in`, span);
+            }
+          }
           v = av / bv;
           break;
         case "%":

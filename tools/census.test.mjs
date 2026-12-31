@@ -141,6 +141,11 @@ const LAWFUL_LANE_WORDS = new Set([
   // result type is the row's lane family (F64x2) — the same vectors-not-work
   // lane sense the list already carries.
   "lane-returning",
+  // The checked-traits design note names "the widened or lane-assembled
+  // arithmetic": the compound says the wrapping bodies reassemble the wide
+  // result from narrow lanes (the i64 wrapping mul's 16-bit lanes) — the
+  // same vectors-not-work lane sense the list already carries.
+  "lane-assembled",
 ]);
 
 const PATTERNS = [

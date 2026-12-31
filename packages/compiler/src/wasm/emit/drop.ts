@@ -471,7 +471,11 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // recycle push (scalar-only enums like Option[i32] cells recycle too);
   // only variants with heap slots walk children (the variant rides the tag
   // word's high half — allocEnum packed it; one compare per heap variant).
+  // A NICHE enum def skips the table entirely: its repr allocates no object
+  // (the word IS the payload pointer, 0 = None), so no dying object ever
+  // carries its tag — the arm is dead density, not a walk law.
   for (const e of module.enums) {
+    if (e.niche === true) continue;
     const heapVariants = e.variants
       .map((v, idx) => ({ v, idx }))
       .filter((item) => item.v.slots.some((s) => s.heap));

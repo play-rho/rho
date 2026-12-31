@@ -284,35 +284,37 @@ process.exit(0);
     });
   });
 
-  it("refuses a module past the engine's local budget — the 50,001st declared local — in the CLI's voice — no raw stack", async () => {
+  it("refuses a module past an engine limit the named budgets do not cover — in the CLI's voice — no raw stack", async () => {
     await inScratch((dir) => {
-      // The engine boundary itself, at its new edge: a function declares at
-      // most 50,000 locals before the engine refuses (the 50,001st is
-      // measured refusing; locals-ceiling.test.ts holds the compiler-side
-      // law under it). The scalar literal's locals stopped depending on
-      // width, so the nearest spelling that reaches the budget is the
-      // `[T; N]` repeat twin — its frame lowers 3 locals per element,
-      // crossing at N = 16,666 — and the compiler suite pins its refusal
-      // home at this shape and width (feature-edges-audit.test.ts). A
-      // wasm-valid, rho_abi-valid module the compiler emits green (no rho
-      // diagnostic names a size) still dies at instantiate, and the death
-      // speaks in the CLI's voice, exit 1 — never the raw Node stack an
-      // uncaught CompileError printed. The second engine wall, measured but
-      // unpinned: the function-size limit (7,654,321 bytes) answers the
-      // scalar literal near width 133,000 with the same CompileError class
-      // and the same voice.
+      // The frame-budget class — the local-count cliff a source spelling
+      // used to die of (the `[T; N]` repeat twin's frame lowers 3 locals
+      // per element, crossing the engines' 50,000-local function limit at
+      // N = 16,666) — refuses at COMPILE time now under the named
+      // diagnostics (E0220 the fixed array's width law, E0400 the lowering's
+      // function frame budget; the compiler suite pins both faces' exact
+      // messages and spans in frame-budget.test.ts), so a source spelling no
+      // longer reaches the gate this test pins. What still does: a heap
+      // spelling whose EMITTED FUNCTION BYTES pass an engine wall the
+      // compiler imposes no budget on — the function-size limit
+      // (7,654,321 bytes), which answers a 140,000-element heap literal
+      // (width-independent locals, so E0220 and E0400 hold their silence
+      // exactly as the heap-literal law intends) with the same
+      // CompileError class and the same CLI voice: exit 1, the engine's own
+      // complaint named under the artifact's path — never the raw Node
+      // stack an uncaught CompileError printed.
+      const elems = Array.from({ length: 140000 }, (_, i) => i % 97);
       const compiled = compile(
-        "fn main() -> i32 {\n  let a: [f64; 100000] = [1.0; 100000];\n  return a[99999] as i32;\n}\n",
-        { path: join(dir, "over.rho") },
+        `fn main() -> i32 {\n  let a = [${elems.join(", ")}];\n  let mut s = 0;\n  for v in a { s += v; }\n  return s;\n}\n`,
+        { path: join(dir, "wide.rho") },
       );
       assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
-      const out = join(dir, "over.wasm");
+      const out = join(dir, "wide.wasm");
       writeFileSync(out, compiled.wasm);
       const proc = rho("run", out);
       assert.equal(proc.status, 1);
       assert.match(proc.stderr, /^error: /);
       assert.match(proc.stderr, /fails the WebAssembly engine's own validation/);
-      assert.match(proc.stderr, /local count too large/);
+      assert.match(proc.stderr, /maximum function size/);
       assert.doesNotMatch(proc.stderr, /node:internal/);
     });
   });

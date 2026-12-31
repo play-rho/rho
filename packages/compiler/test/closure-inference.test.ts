@@ -356,7 +356,7 @@ describe("light closures at generic call sites (user generics)", () => {
     const value = await runWithStd(`${STD_IMPORTS}
       fn main() -> i64 {
         let xs = iter.map([1, 2, 3], fn(x: i32) -> i64 { x as i64 * 1000000000000 });
-        iter.sumI64(xs)
+        iter.sum(xs)
       }
     `);
     assert.equal(value, 6000000000000n);

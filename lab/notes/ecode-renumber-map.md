@@ -452,3 +452,46 @@ stamp-bound and edits the (already renumbered) row. If the renumber
 lands after the fold for any reason, the sweep still covers
 `CHANGELOG.md` — no extra step. The planning note class (this note, the
 cut plan, the target set) dies in the cut-day wave with the rest.
+
+## 8. Appendix — the post-base additions (the ecorenum merge, 2027-01-01)
+
+Master grew past the renumber's base (`ffec3228a`) while the lane ran;
+its merge re-applies this map's phase order to everything master added.
+Two diagnostics arrived:
+
+- **E0400 `function-frame-budget`** (the hugearr landing, master
+  `75477bfd8`) — master allocated it at `E0400` in the `E04` block, which
+  master revived for the purpose the renumber had deleted the reserved
+  block for refusing to ship speculative: a real post-check lowering
+  family now exists, so the block returns between `E03` (boundary and
+  capabilities, checked during checking) and `E90` (emit internal) with
+  `next: "E0401"` — the phase order lexical → parse → check → boundary →
+  post-check lowering → internal holds, and `E0400` keeps its number.
+  The registry header's block list, `DIAGNOSTIC_BLOCKS`, the census's
+  block loops, the law tables and `docs/errors.md` (regenerated, 96
+  codes) carry the block.
+- **The comptime MIN/−1 division refusal** (the covwave2 landing, master
+  `41d1ec860`) — no new code: it joins the comptime evaluation family,
+  `E0212` under the map (old `E0211`). Master's raise sites, pins and
+  prose were written against the old numbering, so the merge re-keyed
+  them by a line-level two-pass sweep over exactly the lines master
+  introduced (95 lines in 22 files): the comptime sites' `E0211` →
+  `E0212`, the width-law sites' `E0219` → `E0220`, the key-law and
+  trait-family references in the new design notes (`E0218` → `E0219`,
+  `E0230` → `E0231`, `E0207` → `E0208`, `E0235` → `E0236`, `E0225` →
+  `E0226`, `E0236` → `E0300`), and the value-type-placement row's
+  fixed-array clause folded into `E0220` with the `E0400` backstop
+  cross-reference intact. A full-tree re-run of this note's sweep would
+  corrupt the shift chains (every old string in `E0206`-`E0238`,
+  `E0300`-`E0302`, `E0318`-`E0323` is also a live new code) — only
+  master-introduced lines are re-keyed.
+
+One caveat for future readers of this note: the machine block in §3 was
+re-voiced by the landing commit into a post-state record (the W rows
+read their new codes as identities; the pre-state `E0239`-`E0256` rows
+are gone), so it no longer runs as a recipe over a pre-renumber tree —
+the authoritative pairs are the 77 moved pairs the landing commit
+applied (E0206-E0235 shift +1; E0236-E0253 → E0300-E0317 in order;
+E0254 → `E0237`, E0255 → `E0238`, E0256 → `E0206`; E0300-E0305 →
+`E0318`-`E0323`; E0900/E0901 → `E9000`/`E9001`; W0200-W0207 →
+`W0001`-`W0008`, W0217 → `W0009`, W0208-W0216 → `W0010`-`W0018`).

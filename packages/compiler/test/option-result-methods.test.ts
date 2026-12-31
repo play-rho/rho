@@ -376,6 +376,45 @@ describe("Option/Result methods: nested payloads and first-class fns", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("a Result whose Ok payload is itself a Result: two-level match arms pick the inner row", async () => {
+    // The nesting the method suites never spell: Result[Result[T, E], E],
+    // where the outer pattern must destructure through Ok into the inner
+    // enum's own constructors. Each of the three reachable rows picks its
+    // own arm; an Err on the outer row never inspects the payload.
+    const src = `
+      fn inner(ok: bool) -> Result[i32, string] {
+        if ok { return Ok(5); }
+        return Err("deep");
+      }
+      fn outer(ok: bool, innerOk: bool) -> Result[Result[i32, string], string] {
+        if ok { return Ok(inner(innerOk)); }
+        return Err("outer");
+      }
+      fn main() -> i32 {
+        let mut h = 0;
+        match outer(true, true) {
+          Ok(Ok(v)) => { h += v; }
+          Ok(Err(m)) => { h += 100; }
+          Err(m) => { h += 1000; }
+        }
+        match outer(true, false) {
+          Ok(Ok(v)) => { h += 1; }
+          Ok(Err(m)) => { h += 10; }
+          Err(m) => { h += 100; }
+        }
+        match outer(false, true) {
+          Ok(Ok(v)) => { h += 1; }
+          Ok(Err(m)) => { h += 1; }
+          Err(m) => { h += 100; }
+        }
+        return h;
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 115);
+    assert.equal(liveObjects, 0);
+  });
+
   it("the function argument may be a first-class fn, not only a closure", async () => {
     // The spec's sentence: "The function is a closure or a first-class fn".
     // Every pinned call site passed a closure; the named-fn spelling rides

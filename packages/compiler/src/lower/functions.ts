@@ -19,7 +19,8 @@ import {
 import type { Span } from "../span.js";
 import { statedRequires } from "../capabilities.js";
 import { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, STRING_TYPE, boundaryReachesUnboxedArray } from "./shared.js";
+import { INLINE_LOCALS_CEILING, declaredSlotsOfRows } from "../inline.js";
+import { BOOL_TYPE, STRING_TYPE, FrameBudgetAbort, boundaryReachesUnboxedArray } from "./shared.js";
 import {
   fnInvokeLayout,
   invokeSetValue,
@@ -171,6 +172,33 @@ return class extends Base {
         padDefers.push({ k: "if", cond: flag, then: branch, else: [] });
       }
       this.padRegs = [];
+    }
+    // The frame the LOWERER hands the pipeline from the source's own
+    // spelling, judged by the same declared-local product law the inliner's
+    // splice gate (INLINE_LOCALS_CEILING) enforces on its own growth: the
+    // engines cap one function at 50000 declared locals and the pipeline's
+    // bounded later additions reserve the 5000-slot gap, so a source frame
+    // past the ceiling is a module no engine can load after the passes run.
+    // The arithmetic that makes the wide face real: a fixed array's group
+    // rides the frame as one declared slot per element per copy — the plain
+    // `[0i32; 30000]` spelling measured 90002 slots in `main` (three group
+    // locals: the binding, the literal's init temp, the move temp), the
+    // engine's own cliff sits at exactly 3N+2 = 50000 (N=16666 instantiates,
+    // 16667 refuses), and three lawful 8000-element arrays measure 72008 —
+    // every shape over the ceiling refuses here with the named E0400
+    // diagnostic instead of dying at the engine's validation with no span
+    // and no cure. The checker's per-array width law (E0220,
+    // FIXED_ARRAY_MAX_ELEMENTS) names the single-huge-array face first.
+    const frameSlots = declaredSlotsOfRows(this.locals);
+    if (frameSlots > INLINE_LOCALS_CEILING) {
+      throw new FrameBudgetAbort(
+        sig.name,
+        decl.nameSpan,
+        frameSlots,
+        `function '${sig.name}' lowers to ${frameSlots} declared wasm locals, past the ${INLINE_LOCALS_CEILING}-slot function frame budget` +
+          ` — the engines cap one function at 50000 declared locals and the later passes' bounded additions reserve the gap, so a frame this wide refuses at compile time:` +
+          ` a fixed array's elements ride the frame as one wasm local per element per copy — build bulk data on the heap with 'Array.new' (or 'Bytes'), or split the function`,
+      );
     }
     const fn: IrFunc = {
       name: sig.name,

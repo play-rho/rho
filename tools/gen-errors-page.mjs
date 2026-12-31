@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import {
   check,
   checkProject,
+  compile,
   locateDiagnostic,
   offsetToLineCol,
   DIAGNOSTIC_CODES,
@@ -41,6 +42,16 @@ const ROOT_LABEL = "main.rho";
  * print true per-file locations.
  */
 function compileRepro(repro) {
+  // The post-check rows (`compile: true`) type-check clean — their refusal
+  // fires when the lowering names a shape the checker admits — so the
+  // repro rides the full compile, the same way the census compiles it.
+  if (repro.compile === true) {
+    const result = compile(repro.source, {
+      ...(repro.path !== undefined ? { path: repro.path } : {}),
+      ...(repro.features !== undefined ? { build: { features: repro.features } } : {}),
+    });
+    return { diagnostics: result.diagnostics, modules: undefined };
+  }
   const gate = repro.features !== undefined ? { features: repro.features } : {};
   const build = {
     ...gate,

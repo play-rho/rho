@@ -326,11 +326,18 @@ describe("audit: the const-argument grammar's edges", () => {
     );
   });
 
-  it("huge N: the compiler imposes no budget, the engine's own limit answers", async () => {
-    // A 100,000-element f64 frame compiles — the constant is a value, the
-    // fixed array's law only refuses zero — and the WASM engine refuses the
-    // function's local budget at instantiate, by its own voice. The pin is
-    // the boundary AS IT IS: no rho diagnostic names a size.
+  it("huge N: the width law refuses at the spelling, and the engine death is unreachable", async () => {
+    // The boundary MOVED: a 100,000-element f64 frame once compiled — the
+    // constant is a value, the fixed array's law only refused zero — and
+    // the WASM engine refused the function's local budget at instantiate,
+    // by its own voice, with no rho diagnostic, span or cure. The width law
+    // (E0220, a fixed array holds at most 8192 laid-out elements — one
+    // declared wasm local per element per copy, and the engines cap a
+    // function at 50,000 declared locals) now refuses the spelling at
+    // compile time, naming the heap cures; the frame-budget backstop
+    // (E0400) refuses what several lawful arrays sum to. The pin is the
+    // boundary AS IT IS: the refusal is the compiler's own named voice
+    // (frame-budget.test.ts pins both faces' exact messages and spans).
     const src = `
       fn main() -> i32 {
         let a: [f64; 100000] = [1.0; 100000];
@@ -338,22 +345,23 @@ describe("audit: the const-argument grammar's edges", () => {
       }
     `;
     const compiled = compile(src, { path: "huge-n.rho" });
-    assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
-    assert.ok(compiled.wasm !== undefined);
-    await assert.rejects(
-      () => instantiateRho(compiled.wasm!.slice(), () => {}),
-      /local count too large/,
+    assert.equal(compiled.ok, false);
+    const errs = compiled.diagnostics.filter((d) => d.severity === "error");
+    assert.ok(
+      errs.some((d) => d.code === "E0220" && d.message.includes("at most 8192 laid-out elements")),
+      JSON.stringify(errs),
     );
-    // A frame the engine accepts runs exact: 10,000 f64s inline.
+    // A frame inside the ceiling runs exact: 8,000 f64s inline (three group
+    // locals x 8192 max, well under the frame budget).
     const modest = await run(`
       fn main() -> i32 {
-        let a: [f64; 10000] = [1.0; 10000];
+        let a: [f64; 8000] = [1.0; 8000];
         let mut n = 0;
         for v in a { if v == 1.0 { n += 1; } }
         return n / 100;
       }
     `);
-    assert.equal(modest.ret, 100);
+    assert.equal(modest.ret, 80);
     assert.equal(modest.liveObjects, 0);
   });
 
@@ -367,9 +375,9 @@ describe("audit: the const-argument grammar's edges", () => {
     // and ends leak-free, inside the harness's normal memory budget (the
     // merge-per-element shape stays linear and the baseline compiler holds
     // it; the sweep behind lab/results/wide-literal-liftoff-ab.json holds
-    // the numbers). The engine's local-budget refusal keeps a pinned home
-    // at the `[T; N]` repeat twin above, whose group still lowers
-    // width-proportional locals.
+    // the numbers). The heap spelling stays width-free of every local
+    // budget: the `[T; N]` repeat twin above refuses at its spelling under
+    // the width law, and the heap `Array` is the cure both refusals name.
     const elems = Array.from({ length: 20000 }, (_, i) => i % 97);
     const sum = elems.reduce((s, v) => s + v, 0);
     const ok = await run(`

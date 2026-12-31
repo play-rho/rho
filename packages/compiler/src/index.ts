@@ -8,7 +8,7 @@ import { type CommentToken } from "./lexer.js";
 import { type FnDecl, type Item } from "./ast.js";
 import { CORE_RAW_IMPORT_PATH } from "./core-raw.js";
 import { checkModule, CheckResult } from "./checker.js";
-import { lowerModule } from "./lower.js";
+import { FrameBudgetAbort, lowerModule } from "./lower.js";
 import { incrementalDebugLevel } from "./incremental.js";
 import type { OirConstpropResult } from "./oir/constprop.js";
 import { VectorizeReport } from "./oir/veclanes.js";
@@ -645,7 +645,25 @@ function compileChecked(
       ? { reuse: opts.reuse, files: opts.sourceFiles }
       : {}),
   };
-  const ir = lowerModule(checked, lowerOpts);
+  // The lowering's named frame-budget refusal (E0400, `FrameBudgetAbort` in
+  // the lowerer): a function the checker admitted whose own spelling lowers
+  // to a frame past the substrate's declared-local budget. The comptime
+  // evaluator's `ComptimeAbort` is the precedent — a stage-local typed
+  // abort the stage's driver maps to the registry row. Nothing lowered
+  // survives the abort: the result carries the diagnostic alone, the same
+  // shape a failed check returns.
+  let ir: ReturnType<typeof lowerModule>;
+  try {
+    ir = lowerModule(checked, lowerOpts);
+  } catch (err) {
+    if (err instanceof FrameBudgetAbort) {
+      return {
+        ok: false,
+        diagnostics: [makeError(err.message, err.declSpan, "E0400")],
+      };
+    }
+    throw err;
+  }
   if (incrementalDebugLevel()) {
     // The incremental layer's own trace: the finished build's counters, one
     // line per compile (the reuse decisions themselves trace under the same

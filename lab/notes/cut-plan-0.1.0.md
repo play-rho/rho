@@ -16,10 +16,10 @@
 
 ## 0. What the earlier surveys left that is already cured — do not redo
 
-The 2026-12-31 documentation survey (`docsinv-2026-12-31.md`, taken on
-`master` @ `86324bc1b`) and the 2026-12-30 cut driver's step survey
-(`ready-cut-remaining.md`) listed work that has since landed. Verified
-today on `479dd457a`:
+The 2026-12-31 documentation survey and the 2026-12-30 cut driver's step
+survey (both retired with the planning-note class they seeded; their
+still-open content is the list below) named work that has since landed.
+Verified on `479dd457a`:
 
 - The eight documentation-gate findings (one census, two doc-drift, five
   prose-audit) are cured: `docs/hosts.md`, `packages/runtime/README.md`
@@ -61,9 +61,10 @@ So the survey's ordered list shrinks to what remains below.
    gate); the runbook for it is `lab/notes/matrix-retake-runbook-2026-12-31.md`.
    The cut branch cuts only after those land.
 2. **A quiet machine for the verdict gates.** The full-suite gate and the
-   isolated-consumer gate tolerate zero named-guard skips; the dry-run
-   survey (`lab/notes/release-gates-dryrun-2026-12-31.md`) recorded every
-   gate green under load except the two quiet-machine rows.
+   isolated-consumer gate tolerate zero named-guard skips; the 2026-12-31
+   dry run (a process record since retired) read every gate green under
+   load except the two quiet-machine rows — the runbook's own table
+   (`docs/release-gates.md`) names each gate's budget.
 3. **Baseline green** after `pnpm build`: the doc-pin batch
    (`tools/adr-optimization-ir`, `tools/release-gates.test`,
    `tools/security-policy`, `tools/roadmap`, `tools/enginematrix`),
@@ -264,10 +265,8 @@ de-numbering law every earlier retirement followed):
 | `docs/RELEASE-READINESS.md` | Execute the ledger's own recorded endgame (fold the final tally into the release notes, or archive in place as the ledger of record — the owner decision the ledger records) | `CONTRIBUTING.md:75,92`; `tools/doc-drift.test.mjs:135` (the maintainer-docs list) and `:31` (the header comment); `tools/census.test.mjs:97` (the skip list); `docs/release-gates.md:175` |
 | `lab/notes/owner-decisions-2026-12-27.md` | Delete (its decisions are executed or folded) | `tools/census.test.mjs:102` (the skip list) |
 | `lab/notes/release-prep-2026-12.md` | Delete (its stamp table is spent in step 5) | none live (its only inbound references die with the two files above — re-verified by grep) |
-| `lab/notes/release-gates-dryrun-2026-12-31.md` | Delete (the dry-run survey; the cut runs the gates for real) | none |
 | `lab/notes/matrix-retake-runbook-2026-12-31.md` | Delete when the matrix take lands (precondition 1); if it already landed, delete here | none |
-| `lab/notes/fuzz-campaign-2026-12-31.md` | Owner call (open question 4): the gate's own `fuzz` row re-runs a short confirmation at the cut, so the campaign note can die as a process record — or stay as the release's evidence. Default: delete | none |
-| `lab/notes/docs-redesign-map.md`, `lab/notes/ready-cut-remaining.md`, `lab/notes/docsinv-2026-12-31.md`, this note and its two companions (`ecode-renumber-map.md`, `docs-target-set.md`) | Delete — the planning-note class retires together, each having transferred its still-open content into the executed tree | none (grep: no live consumer cites them) |
+| this note and its two companions (`ecode-renumber-map.md`, `docs-target-set.md`) | Delete — the planning-note class retires together, each having transferred its still-open content into the executed tree (the surveys it superseded — the documentation inventory, the redesign playbook, the cut driver's step survey, the release-gate dry run, the fuzz process notes and the coverage-gap audit — left in the 2026-12-31 wave-1 cleanup) | none (grep: no live consumer cites them) |
 | `lab/notes/walls-retake-2026-12-26-partial.md` | Delete only with the quiet-walls take it waits for (the ledger's quiet-machine row); if that take lands before the cut, delete in that take's commit; if not, it stays and the cut notes it | `lab/notes/owner-decisions-2026-12-27.md`'s row (dies with that file) |
 | `todo.md` | Delete last, after its pointer set moves: `README.md:309` (the contributing paragraph re-points at `spec/roadmap.md` alone), `CONTRIBUTING.md:41-42` (the layout row), `tools/prose-audit.mjs:24` (the scope comment names it), `tools/census.test.mjs:26,82` (the header comments) | the five named sites |
 
@@ -289,8 +288,8 @@ suite; `pnpm test:all`; the site gate; the probe registry unfiltered
 gate; `node tools/release-gate.mjs`; `node tools/freeze-check.mjs`; plus
 the byte-identity fixture row the survey's open-debt note names
 (the sweep parking note's tail — verify it rides green before the batch).
-The dry-run survey's per-gate notes are the operator's cheat sheet; it
-dies in step 7, after the real run supersedes it.
+The runbook's own table is the operator's cheat sheet; each gate's row
+names its command and budget, and the cut runs every row for real.
 
 ## 3. Open questions for the owner
 
@@ -303,10 +302,11 @@ dies in step 7, after the real run supersedes it.
    no-compatibility-owed law does not force its removal).
 3. Step 6: the optimizer record's A/B faces die only under fold-forward;
    confirm the choice covers them.
-4. Step 7: does the fuzz campaign note die with the cut or stay as the
-   release's evidence record; and does the sweep parking note's
-   unanswered threads-profile entry record a real defect or die with the
-   fold.
+4. Step 7: the fuzz campaign note died in the 2026-12-31 wave-1 cleanup
+   (the gate's `fuzz` row re-runs a short confirmation at the cut, the
+   recorded default); the remaining half of the question is whether the
+   sweep parking note's unanswered threads-profile entry records a real
+   defect or dies with the fold.
 5. The quiet-walls take (the ledger's owner-resource row): before the cut
    or after — it decides whether
    `lab/notes/walls-retake-2026-12-26-partial.md` dies in the wave.
