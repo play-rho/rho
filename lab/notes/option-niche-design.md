@@ -6,7 +6,7 @@ first" and "The champions"). The measured basis is probe 20
 Some pays 16 B wrapper + 24 B pointee + 4 B slot = 44 B/element; the
 wrapper is 36% of the element's bytes. This note settles the design the
 audit gated the landing on. It was written against the tree at
-`4bb285fac` (branch `lane-optdesign`), with every load-bearing claim
+`4bb285fac` (the optdesign lane's branch), with every load-bearing claim
 verified by compile+run through the real pipeline (the verification
 probes are listed in the appendix; all ran under the memory-bounded
 runner).

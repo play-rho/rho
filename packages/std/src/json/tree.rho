@@ -15,8 +15,9 @@
 // the historical shape parked completed values in two shared arena arrays
 // and copied each container's slice into a fresh presized array at close —
 // the same tree for one extra pass and a reference-count round trip per
-// element (measured on the json compute kernel's 1 MiB document: the copy
-// pass was ~9 percent of the whole kernel). The pending key (a Bytes)
+// element (the copy pass's share rides the phase-mirror records in
+// lab/results/jsonphase-profile-2026-12-31.json and its -after- twin).
+// The pending key (a Bytes)
 // rides its own stack; a frame's remaining fields are scalars riding
 // parallel i32 stacks.
 
