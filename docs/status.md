@@ -587,6 +587,10 @@ registry disagree, so the page cannot drift from the probes.
 - `op/tuple-equality`
 - `op/cmp-primitive-reject`
 - `op/cmp-return-non-i32-reject`
+- `op/math-scalar-generic-widths`
+- `op/math-min-bool-reject`
+- `op/math-max-string-reject`
+- `op/math-clamp-unorderable-struct-reject`
 - `op/compound-add-local`
 - `op/compound-add-loop`
 - `op/compound-add-field`
@@ -1096,6 +1100,8 @@ registry disagree, so the page cannot drift from the probes.
 - `mem/arr-unboxed-struct-straddle`
 - `mem/enum-tag-pack`
 - `mem/enum-tag-weak-retire`
+- `mem/opt-niche-struct-100k`
+- `mem/opt-niche-nested-somenone`
 - `mem/wide-array-drop-churn`
 
 ## cov

@@ -2608,8 +2608,8 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
 /**
  * The structured failure for an instantiation the engine's own validation
  * refused — the `WebAssembly.CompileError` class. The frame-budget class —
- * the size cliff a source spelling used to die of — refuses at compile time
- * now under named rho diagnostics (E0219 the fixed array's width law, E0400
+ * the size cliff a source spelling dies of at instantiate — refuses at
+ * compile time under named rho diagnostics (E0219 the fixed array's width law, E0400
  * the function frame budget), and this failure stays the CLI's named voice
  * over any engine limit the compiler imposes no budget for: a module past
  * such a limit compiles green and dies at instantiate. The refusal keeps

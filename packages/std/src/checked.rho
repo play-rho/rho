@@ -259,36 +259,48 @@ pub trait WrappingMul {
   fn wrappingMul(self, other: Self) -> Self;
 }
 
+/// The i32 wrapping add: the sum widens through i64, then truncates back —
+/// the two's-complement wrap.
 impl WrappingAdd for i32 {
   fn wrappingAdd(self, other: i32) -> i32 {
     (self as i64 + other as i64) as i32
   }
 }
 
+/// The i32 wrapping sub: the difference widens through i64, then truncates
+/// back — the two's-complement wrap.
 impl WrappingSub for i32 {
   fn wrappingSub(self, other: i32) -> i32 {
     (self as i64 - other as i64) as i32
   }
 }
 
+/// The i32 wrapping mul: the product widens through i64, then truncates
+/// back — the two's-complement wrap.
 impl WrappingMul for i32 {
   fn wrappingMul(self, other: i32) -> i32 {
     (self as i64 * other as i64) as i32
   }
 }
 
+/// The i64 wrapping add: the `wrapAdd64` body answers the two's-complement
+/// sum.
 impl WrappingAdd for i64 {
   fn wrappingAdd(self, other: i64) -> i64 {
     wrapAdd64(self, other)
   }
 }
 
+/// The i64 wrapping sub: spelled as the wrapping add of the negated right
+/// operand — `a + (-b)` is `a - b` in the two's-complement ring.
 impl WrappingSub for i64 {
   fn wrappingSub(self, other: i64) -> i64 {
     wrapAdd64(self, -other)
   }
 }
 
+/// The i64 wrapping mul: the `wrapMul64` body answers the two's-complement
+/// product.
 impl WrappingMul for i64 {
   fn wrappingMul(self, other: i64) -> i64 {
     wrapMul64(self, other)
@@ -345,36 +357,48 @@ pub trait SaturatingMul {
   fn saturatingMul(self, other: Self) -> Self;
 }
 
+/// The i32 saturating add: `satAddOf` carries the clamp law with i32's
+/// edges passed as values.
 impl SaturatingAdd for i32 {
   fn saturatingAdd(self, other: i32) -> i32 {
     satAddOf(self, other, 2147483647, -2147483647 - 1)
   }
 }
 
+/// The i32 saturating sub: `satSubOf` carries the clamp law with i32's
+/// edges passed as values.
 impl SaturatingSub for i32 {
   fn saturatingSub(self, other: i32) -> i32 {
     satSubOf(self, other, 2147483647, -2147483647 - 1)
   }
 }
 
+/// The i32 saturating mul: `satMulOf` carries the clamp law with i32's
+/// edges passed as values.
 impl SaturatingMul for i32 {
   fn saturatingMul(self, other: i32) -> i32 {
     satMulOf(self, other, 2147483647, -2147483647 - 1)
   }
 }
 
+/// The i64 saturating add: `satAddOf` carries the clamp law with i64's
+/// edges passed as values.
 impl SaturatingAdd for i64 {
   fn saturatingAdd(self, other: i64) -> i64 {
     satAddOf(self, other, 9223372036854775807i64, -9223372036854775807i64 - 1)
   }
 }
 
+/// The i64 saturating sub: `satSubOf` carries the clamp law with i64's
+/// edges passed as values.
 impl SaturatingSub for i64 {
   fn saturatingSub(self, other: i64) -> i64 {
     satSubOf(self, other, 9223372036854775807i64, -9223372036854775807i64 - 1)
   }
 }
 
+/// The i64 saturating mul: `satMulOf` carries the clamp law with i64's
+/// edges passed as values.
 impl SaturatingMul for i64 {
   fn saturatingMul(self, other: i64) -> i64 {
     satMulOf(self, other, 9223372036854775807i64, -9223372036854775807i64 - 1)
