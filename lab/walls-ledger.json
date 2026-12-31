@@ -3579,6 +3579,44 @@
    "engines": "rho on V8 (in-process instantiate+run); page/live/byte columns load-independent, wall context only \u2014 the take rode a loaded window and its pinned columns are the layout facts",
    "reason": "the memory-law staleness re-take (the ssaresid lane): the compiler moved after the 18:26 face retake landed \u2014 the hoist facts-face build moved to the driver and the inline borrowed-producer kept-site cure landed \u2014 so the seven-program linear-memory face re-takes on the lane's tree before the lane reports; every layout/live/leak fact reproduces, confirming lab/results/memfoot-face-retake-2026-12-31.json; nothing superseded",
    "note": "the confirmation face of the seven-program audit on the post-ssaresid tree; the predecessor's row (memfoot-face-retake-2026-12-31.json) stays the current face's law"
+  },
+  {
+   "record": "boundswalk-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/boundswalk-ab.mjs",
+   "engines": "rho on V8, per family: one compiler, two arms \u2014 BEFORE compiles the touched routes' master spellings out of a per-run shadow tree, AFTER the worktree; 9 interleaved min-of rounds (A then B) with the checksum law and a 3-round churn re-check",
+   "reason": "the boundswalk lane's per-family wall A/B (nn's optimizers 1.649x, the FFT butterflies 1.447x, nn forward 1.135x): the BEFORE arm is the per-run shadow tree of master f24159e23's touched-route spellings, not a detached worktree a retake era can name \u2014 the recipe a re-take rebuilds is the record's own method block; no re-take of its own",
+   "note": "row exists so the coverage law sees the file; the per-family min-of-rounds walls and speedups live in the record's rows, the DSE hazard in its hazard block"
+  },
+  {
+   "record": "boundswalk-ladders.json",
+   "kind": "ab-eras",
+   "harness": "lab/boundswalk-scan.mjs (the checked-in-loop count ladder over the repo dependency table at the default speed build) beside lab/boundswalk-ab.mjs (the wall A/B rows beneath)",
+   "reason": "the boundswalk lane's residual ladder table: per-function checked/unchecked counts BEFORE (master f24159e23's sources) and AFTER (the lane's), the wins and non-wins named with their files \u2014 counts are load-invariant and the wall rows beneath ride the boundswalk-ab row's reasoning (a shadow-tree BEFORE arm, no re-take of its own)",
+   "note": "row exists so the coverage law sees the file; the per-function ladders, the wins/non-wins families and the hazard block live in the record"
+  },
+  {
+   "record": "perfcure-jsoninline-2026-12-31.json",
+   "kind": "ab-eras",
+   "harness": "lab/perfcure-scratch/ab-run.mjs (uncommitted scratch, removed after the record \u2014 the commands block names the bounded invocations; the perfcure3 row's pattern)",
+   "reason": "the jsonkernel gap filing's compiler lever (the guarded inline enum's HEAP-HANDLE payload admission) landed on its lane: the A/B ran one process, both compiles (master f96e951a9's dist and the lane's dist), interleaved rounds with the calibration gate first \u2014 healthy (kernel 1.21ms vs the 6.0ms quiet bar) at loadavg 4.57, the suite legs riding the working band (12-26), the counts and checksums load-invariant; only within-window ratios are claims; the merged tree's numbers supersede it (the perfcure merge's note), no re-take of its own",
+   "note": "row exists so the coverage law sees the file; the identity gate, the checksum, the live-object counts and the stage-two surface live in the record's blocks"
+  },
+  {
+   "record": "perffollow-gemmi8-boundstax-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/perffollow-boundstax-ab.mjs",
+   "engines": "rho on V8, in-process, interleaved min-of-rounds with rotation, the checksum law held across every arm before timing, the leak law on both arms",
+   "reason": "the diagnosis lane's advisory-labeled A/B (the record's advisory field names concurrent lane builds in both windows; only within-window ratios are claims): the checked/unchecked bounds-ladder pricing on the mixed GEMM rows that named the strided cure's move point; no re-take of its own \u2014 the strided-prelude take re-measures the same walks across the cure",
+   "note": "row exists so the coverage law sees the file; the wrapper-chain census rows, the convertNote and the diagnosis live in the record's blocks"
+  },
+  {
+   "record": "strided-prelude-gemm-ab.json",
+   "kind": "ab-eras",
+   "harness": "lab/perffollow-boundstax-ab.mjs",
+   "engines": "rho on V8, the diagnosis lane's harness taken twice over the same walks \u2014 BEFORE the uncured tree's recorded take, AFTER the strided window algebra's tree",
+   "reason": "advisory-labeled before/after (the record's advisory field names concurrent lane load in both windows; only within-window ratios are claims): the strided-grid window algebra closes the GEMM bounds ladder (gemm-i8 1.480 -> 1.010, gemm-i16 1.403 -> 1.006), the checksums equal and leak-free on both arms; no re-take of its own",
+   "note": "row exists so the coverage law sees the file; the per-shape ratios and the checksum law live in the record's rows, the cure in its cure block"
   }
  ]
 }
