@@ -39,8 +39,8 @@
  * quadratic (the compile-time-critical leg's cure).
  */
 
-import { isOverflowCheckedBinop, type NarrowLaw } from "../ir.js";
-import type { WasmVal } from "../types.js";
+import { isOverflowCheckedBinop, type IrLocal, type NarrowLaw } from "../ir.js";
+import { isGuardedInlineEnum, type WasmVal } from "../types.js";
 import { OirUseIndex } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 
@@ -785,10 +785,38 @@ function floatConstBits(wasm: WasmVal, v: number): string {
   return `${dv.getBigUint64(0)}`;
 }
 
-/** The pure, non-heap ops GVN may common, with their value key. */
-function pureKey(s: OirInstr): string | undefined {
+/**
+ * The RC machine's managed rows over one local table: the plain heap slots
+ * AND the guarded inline enum's group slots — exactly the set rc.ts's
+ * isManagedSlot consumes at calls, stores and returns (`isGuardedInlineEnum`
+ * because a guarded group is never a heap pointer: its `heap` flag is
+ * false, and the plain-flag reads miss it). A const writing a managed row
+ * is a CONSUMABLE value: a call consumes every managed argument position,
+ * so commoning the const would hand one row to two consuming positions in
+ * one call (or repoint a second read at a row an earlier call already
+ * consumed) — the use-after-move the balance verifier throws on. The
+ * trampoline entry wrappers' `$tco.seed` temps are exactly that shape:
+ * several null seeds of one wrapper share the const's key, and a guarded
+ * enum seed among them made the wrapper's call name its slot twice.
+ */
+function managedSlots(locals: readonly IrLocal[]): Set<number> {
+  const out = new Set<number>();
+  for (const l of locals) {
+    if (l === undefined) continue;
+    if (l.heap === true || isGuardedInlineEnum(l.type)) out.add(l.index);
+  }
+  return out;
+}
+
+/** The pure, untracked-scalar ops GVN may common, with their value key.
+ * `managed` carries the function's managed rows (see `managedSlots`): a
+ * const into one is refused on both faces — as a representative (a second
+ * arg position would name its consumed row) and as a site (its uses would
+ * repoint at a foreign row, the same refusal the heap flag spells for the
+ * plain heap rows). */
+function pureKey(s: OirInstr, managed: ReadonlySet<number>): string | undefined {
   const raw = s.raw;
-  if (s.dst !== null && s.dst.heap) return undefined;
+  if (s.dst !== null && (s.dst.heap || managed.has(s.dst.slot))) return undefined;
   if (s.operands.some((o) => o.heap)) return undefined;
   const operandIds = s.operands.map((o) => o.id).join(",");
   switch (raw.k) {
@@ -851,7 +879,7 @@ export interface FoldGvnReport {
  * (an edge-counted value never prunes); a value used only by a dead
  * instruction loses that use when the instruction dies.
  */
-function pruneOrphans(oir: OirFunc): void {
+function pruneOrphans(oir: OirFunc, managed: ReadonlySet<number>): void {
   // The instrumented build's step-site spill rows (oir.stepSpillRows): the
   // rows the sites' snapshots name for the frame's spillable locals. The
   // spill each site spells reads these rows at the park — a use the
@@ -882,7 +910,7 @@ function pruneOrphans(oir: OirFunc): void {
     if (raw.k === "binop" && (raw.wasm === "i32" || raw.wasm === "i64")) {
       if (raw.op === "div" || raw.op === "rem" || raw.op === "udiv" || raw.op === "urem") return false;
     }
-    return pureKey(s) !== undefined;
+    return pureKey(s, managed) !== undefined;
   };
   // Use counts over the LIVE instructions and the terminators (the same
   // enumeration OirUseIndex builds: operands, dst2, conditions, edge args,
@@ -951,6 +979,9 @@ function pruneOrphans(oir: OirFunc): void {
  * orphans the rewrites left behind. */
 export function foldAndGvn(oir: OirFunc): FoldGvnReport {
   const report: FoldGvnReport = { folded: 0, commoned: 0 };
+  // The managed rows (rc.ts's isManagedSlot twin — see `managedSlots`):
+  // computed once, read by the GVN's pure-key gate and the orphan cleanup.
+  const managed = managedSlots(oir.locals);
   const agreed = agreeingParamConsts(oir);
   // Constant folding, one pass over every instruction.
   for (const b of oir.blocks) {
@@ -1080,7 +1111,7 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
       fr.childIdx = 1;
       for (const s of fr.block.instrs) {
         if (s.dead || s.dst === null) continue;
-        const key = pureKey(s);
+        const key = pureKey(s, managed);
         if (key === undefined) continue;
         const hit = lookup(key, fr.block, fr.exclude);
         // A step-site spill row keeps its own def: the site's snapshot names
@@ -1121,6 +1152,6 @@ export function foldAndGvn(oir: OirFunc): FoldGvnReport {
   }
   // The bounded cleanup: the rewrites' orphaned producers die before the
   // legalizer materializes them.
-  pruneOrphans(oir);
+  pruneOrphans(oir, managed);
   return report;
 }

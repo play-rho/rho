@@ -9,6 +9,7 @@ import {
   TRAP_KIND_DIV_FAULT,
 } from "../src/index.js";
 import { runPassPipeline, pipelineConfigOf } from "../src/pipeline.js";
+import { isGuardedInlineEnum } from "../src/types.js";
 import type { IrInstr } from "../src/ir.js";
 
 /**
@@ -39,7 +40,14 @@ import type { IrInstr } from "../src/ir.js";
  *   answer agreeing;
  * - the narrow mask law: byte arithmetic folds to its masked value
  *   (250 + 6 wraps to 0, 250 * 2 wraps to 244), the same law the
- *   emitter spells at runtime.
+ *   emitter spells at runtime;
+ * - the GVN refuses the RC machine's managed rows: a const whose
+ *   destination is a plain heap slot or a guarded inline enum's group
+ *   slot is consumable, so it never commons (a call consumes every
+ *   managed argument position — commoning would name one row twice, or
+ *   repoint a second read at an already-consumed row, the E9000
+ *   use-after-move the balance verifier throws on; the TCO trampoline
+ *   wrappers' `$tco.seed` temps are the shape).
  */
 
 /** Every instruction in a body, nested flow included. */
@@ -311,6 +319,81 @@ describe("oir-fold: the GVN keys on float constants are bit-exact", () => {
     const run = await runMain(GVN_FLOAT_KEYS);
     assert.equal(run.out, "0.0", "the commoned and the distinct zero keys answer the sum's exact spelling");
     assert.equal(run.live, 0);
+  });
+});
+
+describe("oir-fold: the GVN refuses the RC machine's managed rows", () => {
+  // The consume model's flag is the value's heap flag ONLY for the plain
+  // heap rows; a guarded inline enum's group row is managed too (rc.ts's
+  // isManagedSlot consumes it at every call) while its heap flag stays
+  // false. The TCO trampoline entry wrappers' `$tco.seed` temps are the
+  // shape: several null seeds share the `const|i32|0` key, and commoning
+  // them handed one managed row to two of the wrapper call's argument
+  // positions — the E9000 "consumed after being consumed" the balance
+  // verifier threw on the guarded-enum tail-call cycle. The law is
+  // managed-only: two UNTRACKED scalars naming one row stays lawful (the
+  // wrapper's scalar seed and its zero selector still common, and the
+  // balanced module runs).
+  it("a wrapper's guarded null seed keeps its own const; the trampoline call names no managed slot twice", () => {
+    const source = `
+      enum Opt {
+        None,
+        Some(string),
+      }
+      fn a(o: Opt, n: i32) -> i32 {
+        match o {
+          Opt.None => 0,
+          Opt.Some(s) => b(n, s),
+        }
+      }
+      fn b(n: i32, s: string) -> i32 {
+        if n <= 0 {
+          s.len()
+        } else {
+          a(Opt.Some(s), n - 1)
+        }
+      }
+      fn main() -> i32 {
+        a(Opt.Some("hi"), 5)
+      }
+    `;
+    const checked = check(source, { opt: "speed" });
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    const ir = lowerCheckedForTest(checked);
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["tailrec", "oir-constprop"],
+    });
+    for (const memberName of ["a", "b"]) {
+      const wrapper = ir.funcs.find((f) => f.name === memberName);
+      assert.ok(wrapper, `the entry wrapper keeps its member name (${memberName})`);
+      const instrs = allInstrs(wrapper.body);
+      const seedConsts = instrs.filter(
+        (i) => i.k === "const" && wrapper.locals.find((l) => l.index === i.dst)?.name === "$tco.seed",
+      );
+      assert.equal(
+        seedConsts.length,
+        2,
+        `both null seed consts survive in '${memberName}' (the guarded enum seed and its scalar twin)`,
+      );
+      const call = instrs.find((i) => i.k === "call" && i.func.startsWith("$tco$")) as
+        | Extract<IrInstr, { k: "call" }>
+        | undefined;
+      assert.ok(call, `the wrapper's trampoline call (${memberName})`);
+      // The consume law, not pairwise distinctness: a managed slot (a
+      // plain heap row, or a guarded inline enum's group row) may appear
+      // at most once among the arguments — an untracked scalar row may
+      // lawfully serve two positions after the commoning.
+      const managed = new Set(
+        wrapper.locals.filter((l) => l.heap === true || isGuardedInlineEnum(l.type)).map((l) => l.index),
+      );
+      const seen = new Set<number>();
+      for (const arg of call.args) {
+        if (!managed.has(arg)) continue;
+        assert.ok(!seen.has(arg), `managed slot ${arg} named by a second argument in '${memberName}'`);
+        seen.add(arg);
+      }
+      assert.ok(seen.size >= 1, `the call carries at least one managed slot (${memberName})`);
+    }
   });
 });
 
