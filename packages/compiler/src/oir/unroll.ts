@@ -833,7 +833,8 @@ interface MirPos {
 }
 
 /** Apply a plan to the MIR body: replace each planned loop's `while` node
- * with the legacy rewrites' exact shapes. */
+ * with the unroll rewrites' exact shapes — the emission the byte-identity
+ * pins hold (the spelling the retired pipeline standardized, kept). */
 function applyUnrollPlan(
   fn: IrFunc,
   oir: OirFunc,
