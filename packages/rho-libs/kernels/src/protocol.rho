@@ -17,9 +17,13 @@
 /// builtin's method name: `load`/`store` beside the atomic wrappers' own
 /// are other types' members, `truncate` is not `trunc`, `divChecked`/
 /// `remChecked` are the reversed shape of the `checked_div`/`checked_rem`
-/// the integers already own, `saturatingAdd`/`saturatingSub`/
-/// `saturatingMul` echo std's checked unit's free functions (module-
-/// qualified, never members of a type the protocol is implemented for),
+/// the integers already own, and `addSaturating`/`subSaturating`/
+/// `mulSaturating` carry that same operation-first shape so the
+/// protocol's defaults stay clear of std/checked's receiver members
+/// `saturatingAdd`/`saturatingSub`/`saturatingMul` — the checked unit's
+/// traits own those names for the widths they impl, and the law is one
+/// member name per type across the user traits (the generic receiverless
+/// face is the protocol's; the receiver spelling is checked's),
 /// `toF64` beside decimal's `Decimal.toF64` is a different type's member,
 /// and `minimum`/`maximum`/`absolute` deliberately avoid `min`/`max`/`abs`
 /// — those stay the primitives' own. The associated types `Store`, `Acc`,
@@ -232,7 +236,7 @@ pub trait Real: Numeric, Cmp {
 pub trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
   fn divChecked(a: Self, b: Self) -> Result[Self, DivErr];
   fn remChecked(a: Self, b: Self) -> Result[Self, DivErr];
-  fn saturatingAdd(a: Self, b: Self) -> Self {
+  fn addSaturating(a: Self, b: Self) -> Self {
     let zero = Self.zero();
     let hi = Self.fromF64(1e300);
     let lo = Self.fromF64(-1e300);
@@ -245,7 +249,7 @@ pub trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
     }
     return a + b;
   }
-  fn saturatingSub(a: Self, b: Self) -> Self {
+  fn subSaturating(a: Self, b: Self) -> Self {
     let zero = Self.zero();
     let hi = Self.fromF64(1e300);
     let lo = Self.fromF64(-1e300);
@@ -258,7 +262,7 @@ pub trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
     }
     return a - b;
   }
-  fn saturatingMul(a: Self, b: Self) -> Self {
+  fn mulSaturating(a: Self, b: Self) -> Self {
     let zero = Self.zero();
     let one = Self.one();
     let hi = Self.fromF64(1e300);
