@@ -244,7 +244,7 @@ describe("threads tier: the build shapes", () => {
       64 - 4096,
       "a smaller region moves the heap start down by the same delta",
     );
-    // The knob without the tier refuses at the check stage (E0305): the
+    // The knob without the tier refuses at the check stage (E0323): the
     // manifest loader passes the key through on purpose — a profile may
     // layer the feature in — so the pairing is the compile's own contract,
     // answered as the build gate's diagnostic naming the cure. The
@@ -253,8 +253,8 @@ describe("threads tier: the build shapes", () => {
     const orphan = compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { sharedRegionBytes: 8192 });
     assert.equal(orphan.result.ok, false, "the knob without the tier refuses");
     assert.ok(
-      orphan.result.diagnostics.some((d) => d.code === "E0305"),
-      `the orphan refuses with the E0305 diagnostic, got: ${JSON.stringify(orphan.result.diagnostics.map((d) => d.code))}`,
+      orphan.result.diagnostics.some((d) => d.code === "E0323"),
+      `the orphan refuses with the E0323 diagnostic, got: ${JSON.stringify(orphan.result.diagnostics.map((d) => d.code))}`,
     );
     assert.throws(
       () => compile(`fn main() -> i32 { 0 }`, join(rootDir, "tools", "prog.rho"), { features: ["threads"], sharedRegionBytes: 12 }),
@@ -408,14 +408,14 @@ describe("threads tier: the cfg gate and the contract", () => {
     assert.equal(result.result.ok, true, `compile failed: ${result.result.diagnostics.map((d) => d.message).join("; ")}`);
   });
 
-  it("a stated #![requires(threads)] contract refuses on a threads-off build with E0300", () => {
+  it("a stated #![requires(threads)] contract refuses on a threads-off build with E0318", () => {
     const result = compile(
       `#![requires(threads)]\nfn main() -> i32 { 0 }`,
       join(rootDir, "tools", "prog.rho"),
     );
     assert.equal(result.result.ok, false);
     const text = result.result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n");
-    assert.match(text, /E0300/, "the unmet contract is E0300");
+    assert.match(text, /E0318/, "the unmet contract is E0318");
     assert.match(text, /requires\(threads\)/, "naming the contract");
   });
 });
@@ -481,7 +481,7 @@ describe("std/atomic: every primitive and handle at its documented boundary", ()
       assert.equal(result.result.ok, false, `atomic.${member} must refuse`);
       const first = result.result.diagnostics.find((d) => d.severity === "error");
       assert.ok(first !== undefined, `atomic.${member} refuses`);
-      assert.equal(first.code, "E0224", `atomic.${member} refuses as an unknown member`);
+      assert.equal(first.code, "E0225", `atomic.${member} refuses as an unknown member`);
       assert.match(first.message, new RegExp(`atomic\\.${member}`), `the refusal names the member: ${first.message}`);
     }
   });

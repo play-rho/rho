@@ -17,7 +17,7 @@ const STD_SCOPES: ProjectScope[] = [
 /**
  * The RC-balance refusals the website's deep-link sweep caught on the
  * structured-SSA pipeline, pinned at both ends: the program compiles clean
- * (the E0900 tripwire silent) and runs with the exact answer, leak-free.
+ * (the E9000 tripwire silent) and runs with the exact answer, leak-free.
  *
  * Two independent cures live under these pins:
  *

@@ -146,7 +146,7 @@ return class extends Base {
       if (genericFn !== undefined && !this.functions.has(name)) {
         // (A variadic template answered above.)
         // The template's stated #[requires] contract gates every
-        // instantiation (E0300 before the instance is even queued). The
+        // instantiation (E0318 before the instance is even queued). The
         // template lives in `genericFns`, not `fnDecls`, so its attribute
         // run is read directly.
         const required = statedRequires(genericFn.attributes).filter(
@@ -160,7 +160,7 @@ return class extends Base {
           this.error(
             `call '${name}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the call`,
             expr.callee.span,
-            "E0300",
+            "E0318",
           );
         }
         return this.checkGenericFnCall(expr, genericFn, expected);
@@ -288,7 +288,7 @@ return class extends Base {
         this.error(
           `value of type '${typeName(calleeType)}' is not callable`,
           expr.callee.span,
-          "E0224",
+          "E0225",
         );
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
@@ -320,13 +320,13 @@ return class extends Base {
           this.error(
             `value of type '${typeName(local.type)}' is not callable`,
             expr.callee.span,
-            "E0224",
+            "E0225",
           );
         } else if (this.consts.get(name) !== undefined) {
           this.error(
             `'${name}' is a constant, not a function — a constant is an inlined value and cannot be called`,
             expr.callee.span,
-            "E0224",
+            "E0225",
           );
         } else {
           // A typo one edit from a callable name earns the did-you-mean
@@ -345,7 +345,7 @@ return class extends Base {
               : closestName(name, this.functions.keys(), this.genericFns.keys(), this.overloadSets.keys(), this.consts.keys());
           // A link dependency's generic item called through an unlisted
           // spelling (the door surface offers only the listed
-          // instantiations, under their `__`-mangled names): E0303 names the
+          // instantiations, under their `__`-mangled names): E0321 names the
           // two fixes — depend on the package's sources, or ask its owner to
           // list the instantiation — instead of a plain undefined name.
           const dot = name.indexOf(".");
@@ -366,21 +366,21 @@ return class extends Base {
           this.error(
             `undefined function '${name}'${this.cfgClause(name)}${suggestion !== undefined ? ` — did you mean '${suggestion}'?` : ""}`,
             expr.callee.span,
-            "E0224",
+            "E0225",
             suggestion !== undefined
               ? { suggestion, data: { fix: "rename", name } }
               : { data: { fix: "rename", name } },
           );
         }
       } else {
-        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0224");
+        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0225");
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
     }
 
     // The stated #[requires] contract: a build whose features lack the
-    // capability refuses the call here (E0300), naming capability and flag.
+    // capability refuses the call here (E0318), naming capability and flag.
     this.requireCapabilities(name, name, expr.callee.span, sig);
     // The async surfaces leave the ordinary argument law before it applies:
     // an async fn's call answers the fn's future, an async extern's call
@@ -430,7 +430,7 @@ return class extends Base {
         ? Checker.requiredArgCount(decl.params)
         : sig.params.length;
     if (expr.args.length < required || expr.args.length > sig.params.length) {
-      this.error(this.plainCallArityMessage(name, sig, expr.args.length), expr.span, "E0224");
+      this.error(this.plainCallArityMessage(name, sig, expr.args.length), expr.span, "E0225");
     }
     let fills: Expr[] | undefined;
     if (
@@ -572,7 +572,7 @@ return class extends Base {
       this.error(
         `the member '${member}' of trait '${provider.traitName}' is not callable on a concrete type — call it through a bounded type parameter: write 'fn f[T: ${provider.traitName}](...) { T.${member}(...) }'`,
         expr.callee.span,
-        "E0230",
+        "E0231",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -640,7 +640,7 @@ return class extends Base {
       this.error(
         `no bound of associated type '${hopMember}' provides '${member}'; a member of a projection reads the bounds the associated type's declaration carries${hint}`,
         expr.callee.span,
-        "E0230",
+        "E0231",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -713,7 +713,7 @@ return class extends Base {
       this.error(
         `member '${provider.traitName}.${provider.req.name}' takes ${sig.params.length} argument(s), found ${expr.args.length}`,
         expr.span,
-        "E0230",
+        "E0231",
       );
     }
     const count = Math.min(expr.args.length, sig.params.length);
@@ -768,7 +768,7 @@ return class extends Base {
           ? `no bound of associated type '${providerTraits.length > 0 ? path.segments[1]! : head}' provides '${member}'; a member of a projection reads the bounds the associated type's declaration carries`
           : `type parameter '${head}' has no bound providing '${member}'; a member of a type parameter must come from one of its trait bounds${hint}`,
         expr.callee.span,
-        "E0230",
+        "E0231",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -778,7 +778,7 @@ return class extends Base {
       this.error(
         `member '${member}' of trait '${provider.traitName}' takes a receiver — spell the call on a value of the type ('v.${member}(...)'), never through the type parameter`,
         expr.callee.span,
-        "E0230",
+        "E0231",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -938,7 +938,7 @@ return class extends Base {
       this.error(
         `the FromJson conversion takes exactly one argument — write '${head}::fromJson(tree)' with the parsed Json value`,
         expr.span,
-        "E0224",
+        "E0225",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -951,7 +951,7 @@ return class extends Base {
       this.error(
         `'${typeName(concrete)}' has no FromJson impl to call: write 'impl ${prop.name} for ${typeName(concrete)}' or take the compiler-provided form (every member type must decode)`,
         expr.callee.span,
-        "E0230",
+        "E0231",
       );
       this.checkExpr(expr.args[0]!, undefined);
       return { kind: "error" };

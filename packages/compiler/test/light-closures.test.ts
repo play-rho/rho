@@ -10,7 +10,7 @@ import { check, compile, formatResult, instantiateRho } from "../src/index.js";
  * from the body — every use of a parameter must agree on one type (a typed
  * operand beside it, the parameter as a method-call receiver over the
  * concrete builtin surfaces, the tail's own type pinning the return) — and
- * a parameter nothing pins keeps the pointed wall (E0228, the
+ * a parameter nothing pins keeps the pointed wall (E0229, the
  * closure-inference family), the body unchecked, one diagnostic and no
  * cascade. The shape errors (a wrong arity against the expectation, a block
  * body after `=>`, a written parameter annotation) carry their own pointed
@@ -214,7 +214,7 @@ describe("light closures: the accepted forms", () => {
 });
 
 describe("light closures: the honest walls", () => {
-  it("a use that pins nothing keeps the pointed closure-inference wall, E0228", () => {
+  it("a use that pins nothing keeps the pointed closure-inference wall, E0229", () => {
     // `x + 1` pins x (the literal's own i32) — the same source compiles on
     // the inference law's pins in closure-inference.test.ts. The identity
     // body gives the checker nothing to read: one diagnostic, and the call
@@ -228,7 +228,7 @@ describe("light closures: the honest walls", () => {
     assert.equal(result.ok, false, "expected a compile error");
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
-    assert.equal(errors[0]!.code, "E0228");
+    assert.equal(errors[0]!.code, "E0229");
     assert.match(errors[0]!.message, /closure parameter 'x' has nothing to pin its type/);
   });
 
@@ -242,7 +242,7 @@ describe("light closures: the honest walls", () => {
     assert.equal(value, 42);
   });
 
-  it("a non-fn expectation refuses with the found type spelled, E0228", () => {
+  it("a non-fn expectation refuses with the found type spelled, E0229", () => {
     expectExactError(
       `
       fn take(v: i32) -> i32 {
@@ -254,11 +254,11 @@ describe("light closures: the honest walls", () => {
       }
     `,
       "expected 'i32', found a '=>' closure — the expected type is no fn type, so the closure has no parameter types to take; write the typed form 'fn(x: T) -> R { ... }'",
-      "E0228",
+      "E0229",
     );
   });
 
-  it("an arity mismatch against the known expectation refuses E0229", () => {
+  it("an arity mismatch against the known expectation refuses E0230", () => {
     expectExactError(
       `
       fn apply(f: (i32, i32) -> i32, a: i32, b: i32) -> i32 {
@@ -270,7 +270,7 @@ describe("light closures: the honest walls", () => {
       }
     `,
       "the '=>' closure takes 1 parameter(s), but the expected fn type '(i32, i32) -> i32' takes 2",
-      "E0229",
+      "E0230",
     );
   });
 

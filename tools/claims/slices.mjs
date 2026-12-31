@@ -87,7 +87,7 @@ export const slices = [
   // shape — both malformed bounds trap, never silently clamp.
   ["slice/end-past-length-trap", 'fn main() -> i32 {\n  let xs: Array[i32] = [1, 2, 3];\n  let s = xs[2..9];\n  return s.len();\n}\n', "TRAP-OOB", [2, 3]],
 
-  // ---- the E0221 family's placement refusals the early pins did not
+  // ---- the E0222 family's placement refusals the early pins did not
   // carry: a view's three-i32 borrowing shape cannot ride these carriers
   // ----
   // An enum payload slot lives on the heap (boxed layout) — Option over a

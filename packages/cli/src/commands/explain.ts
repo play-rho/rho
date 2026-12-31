@@ -12,7 +12,7 @@ export async function runExplain({ args, cmd }: CommandContext): Promise<void> {
       console.log(HELP_EXPLAIN);
       process.exit(0);
     }
-    console.error("error: 'rho --explain' needs a diagnostic code — try 'rho --explain E0207'");
+    console.error("error: 'rho --explain' needs a diagnostic code — try 'rho --explain E0208'");
     process.exit(USAGE_EXIT);
   }
   if (args.length > 2) {

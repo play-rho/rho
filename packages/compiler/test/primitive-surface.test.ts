@@ -7,7 +7,7 @@ import { RHO_BUILTIN_FUNCTIONS, RHO_PRIMITIVE_FUNCTIONS } from "../src/builtins-
  * The raw vocabulary's law and the camelCase surface (spec/style.md's
  * naming law): the snake_case runtime primitives resolve only through the
  * compiler's reserved intrinsic module — `import "core/raw";` and the
- * qualified call — everywhere else the name is undefined (E0224) with the
+ * qualified call — everywhere else the name is undefined (E0225) with the
  * camelCase twin named — and the camelCase twins (`Weak.new(v)`,
  * `w.upgrade()`, `f64.fromBits(b)`, `f32.fromBits(b)`,
  * `string.fromBytes(b)`, `string.fromBytesLossy(b)`) compile and run
@@ -39,7 +39,7 @@ describe("the raw vocabulary's law: the primitives refuse outside the intrinsic 
       assert.match(message, /resolve only through the compiler's 'core\/raw' intrinsic module/, message);
       assert.ok(message.includes(`'${name}'`), message);
       assert.ok(message.includes(`write '${twin}'`), message);
-      assert.equal(result.diagnostics[0]!.code, "E0224", message);
+      assert.equal(result.diagnostics[0]!.code, "E0225", message);
     });
   }
 
@@ -116,14 +116,14 @@ describe("Weak[T]: the only spelling, the pointed lowercase error", () => {
     assert.match(message, /unknown type 'weak'/, message);
     assert.ok(message.includes("spelled 'Weak[T]'"), message);
     assert.ok(message.includes("write 'Weak[S]'"), message);
-    assert.equal(result.diagnostics[0]!.code, "E0226", message);
+    assert.equal(result.diagnostics[0]!.code, "E0227", message);
   });
 
   it("Weak.new refuses a scalar argument and names the heap law", () => {
     const result = check("fn main() -> i32 { let w = Weak.new(5); 0 }");
     assert.equal(result.ok, false);
     assert.equal(firstMessage(result), "Weak.new requires a heap-allocated value, found 'i32'");
-    assert.equal(result.diagnostics[0]!.code, "E0224");
+    assert.equal(result.diagnostics[0]!.code, "E0225");
   });
 
   it("upgrade() answers Option[T] and keeps its receiver", () => {

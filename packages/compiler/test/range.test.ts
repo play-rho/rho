@@ -339,7 +339,7 @@ describe("range values: the compiler-provided surface", () => {
       const result = check(src);
       const err = result.diagnostics.find((d) => d.severity === "error");
       assert.ok(err !== undefined, `${spelling} must refuse`);
-      assert.equal(err.code, "E0207");
+      assert.equal(err.code, "E0208");
       assert.ok(
         err.message.includes("a range with an unset endpoint has no iteration and no length outside a sized bracket"),
         `${spelling}: ${err.message}`,

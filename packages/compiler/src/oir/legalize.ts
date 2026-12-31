@@ -286,10 +286,17 @@ export function legalizeOir(func: Pick<IrFunc, "name" | "locals" | "params">, oi
  * take no copy at all: the repair only fires where the module would
  * otherwise refuse to compile.
  */
-/** The repair walk's size gate: the substrate size cap's own value (the
- * facts layer's constant — one bounded-walk law across the slots), applied
- * to the MATERIALIZED body the walk reads. The gate's comment at the call
- * site carries the measurement. */
+/** The repair walk's own size gate: the quadratic shape's hard decline,
+ * applied to the MATERIALIZED body the walk reads. The value is the
+ * repair's own measured law (the walk's per-join state unions are
+ * O(arms^2) on a deep match chain — the gate's comment at the call site
+ * carries the measurement and lab/results/soakmem-seal-markers.json the
+ * before/after), deliberately independent of the substrate conversion's
+ * per-function budget (oir/cap.ts): the conversion's cost is measured
+ * near-linear through its range and its gate sits at that range's edge,
+ * while THIS walk's carried-state merges are the one genuinely quadratic
+ * shape in the layer — the decline here is the cure the record spelled,
+ * not a share of the conversion's budget. */
 const REPAIR_INSTR_CAP = 131072;
 
 /** The body's instruction count, counted iteratively (a deep match chain
@@ -338,9 +345,9 @@ function repairMoves(
   if (repairEnvValue("RHO_REPAIR_OFF") !== undefined) return;
   const skip = repairEnvValue("RHO_REPAIR_SKIP");
   if (skip !== undefined && skip.split(",").includes(fnName)) return;
-  // The walk's own size gate — the same bounded-walk law the substrate's
-  // size cap spells (one constant, one law, the materialized body the face
-  // the walk reads). The walk's per-join state merges carry every slot the
+  // The walk's own size gate (REPAIR_INSTR_CAP above — the quadratic
+  // shape's hard decline, the materialized body the walk reads). The
+  // walk's per-join state merges carry every slot the
   // materialization has touched so far, and a deep match chain whose every
   // arm mints one heap receiver temp (the lowering's own spelling) grows
   // that carried state by one row per arm: the join unions are O(arms)

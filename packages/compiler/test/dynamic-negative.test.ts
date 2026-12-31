@@ -39,7 +39,7 @@ const LOAD = 'extern "host" fn load() -> dynamic;\n';
 describe("checker: the dynamic surface's refusals", () => {
   it("arithmetic refuses: the operator voice names the dynamic operand on either side", () => {
     const left = refused(`${LOAD}fn main() -> i32 { let d = load(); let x = d + 1; return 0; }\n`);
-    assert.equal(left.code, "E0207");
+    assert.equal(left.code, "E0208");
     assert.match(left.message, /operator '\+' requires numeric operands, found 'dynamic' and 'i32'/);
     const right = refused(`${LOAD}fn main() -> i32 { let d = load(); let x = 1 + d; return 0; }\n`);
     assert.match(right.message, /operator '\+' requires numeric operands, found 'i32' and 'dynamic'/);
@@ -49,7 +49,7 @@ describe("checker: the dynamic surface's refusals", () => {
     const eq = refused(
       `${LOAD}fn main() -> i32 { let d = load(); let e = load(); if d == e { return 1; } return 0; }\n`,
     );
-    assert.equal(eq.code, "E0207");
+    assert.equal(eq.code, "E0208");
     assert.match(eq.message, /cannot compare values of type 'dynamic' and 'dynamic' with '=='/);
     const lt = refused(
       `${LOAD}fn main() -> i32 { let d = load(); let e = load(); if d < e { return 1; } return 0; }\n`,
@@ -59,7 +59,7 @@ describe("checker: the dynamic surface's refusals", () => {
 
   it("the index operator refuses with the indexable-set voice", () => {
     const r = refused(`${LOAD}fn main() -> i32 { let d = load(); let x = d[0]; return 0; }\n`);
-    assert.equal(r.code, "E0207");
+    assert.equal(r.code, "E0208");
     assert.match(r.message, /cannot index a value of type 'dynamic'; only Array\[T\] and Bytes values can be indexed/);
   });
 
@@ -70,7 +70,7 @@ describe("checker: the dynamic surface's refusals", () => {
 
   it("a condition, a logical negation and an arithmetic negation refuse with their own voices", () => {
     const cond = refused(`${LOAD}fn main() -> i32 { let d = load(); if d { return 1; } return 0; }\n`);
-    assert.equal(cond.code, "E0207");
+    assert.equal(cond.code, "E0208");
     assert.match(cond.message, /if condition: expected 'bool', found 'dynamic'/);
     const not = refused(`${LOAD}fn main() -> i32 { let d = load(); if !d { return 1; } return 0; }\n`);
     assert.match(not.message, /operand of '!': expected 'bool', found 'dynamic'/);
@@ -82,25 +82,25 @@ describe("checker: the dynamic surface's refusals", () => {
     const match = refused(
       `${LOAD}fn main() -> i32 { let d = load(); match d { _ => { return 0; } } return 1; }\n`,
     );
-    assert.equal(match.code, "E0215");
+    assert.equal(match.code, "E0216");
     assert.match(match.message, /match scrutinee must be an enum, a struct or a matchable primitive type, found 'dynamic'/);
   });
 
   it("every door checks its arity, and the refusal spells the door's surface", () => {
     const get0 = refused(`${LOAD}fn main() -> i32 { let d = load(); d.get(); return 0; }\n`);
-    assert.equal(get0.code, "E0230");
+    assert.equal(get0.code, "E0231");
     assert.match(get0.message, /'dynamic\.get' takes 1 argument\(s\) — get\(key: string\) -> dynamic — found 0/);
     const get2 = refused(`${LOAD}fn main() -> i32 { let d = load(); d.get("a", "b"); return 0; }\n`);
     assert.match(get2.message, /'dynamic\.get' takes 1 argument\(s\).*found 2/);
     const set1 = refused(`${LOAD}fn main() -> i32 { let d = load(); d.set("k"); return 0; }\n`);
-    assert.equal(set1.code, "E0230");
+    assert.equal(set1.code, "E0231");
     assert.match(set1.message, /'dynamic\.set' takes 2 arguments \(key: string, value\), found 1 — spell 'd\.set\("key", value\)'/);
     const has0 = refused(`${LOAD}fn main() -> i32 { let d = load(); d.has(); return 0; }\n`);
     assert.match(has0.message, /'dynamic\.has' takes 1 argument\(s\) — has\(key: string\) -> bool — found 0/);
     const index0 = refused(`${LOAD}fn main() -> i32 { let d = load(); d.index(); return 0; }\n`);
     assert.match(index0.message, /'dynamic\.index' takes 1 argument\(s\) — index\(i: i32\) -> dynamic — found 0/);
     const call0 = refused(`${LOAD}fn main() -> i32 { let d = load(); d.call(); return 0; }\n`);
-    assert.equal(call0.code, "E0230");
+    assert.equal(call0.code, "E0231");
     assert.match(call0.message, /'dynamic\.call' takes the method name plus 0\.\.3 arguments, found 0/);
     const call5 = refused(
       `${LOAD}fn main() -> i32 { let d = load(); d.call("m", 1, 2, 3, 4); return 0; }\n`,
@@ -118,7 +118,7 @@ describe("checker: the dynamic surface's refusals", () => {
     ];
     for (const [call, pattern] of cases) {
       const r = refused(`${LOAD}fn main() -> i32 { let d = load(); ${call} return 0; }\n`);
-      assert.equal(r.code, "E0207", call);
+      assert.equal(r.code, "E0208", call);
       assert.match(r.message, pattern, call);
     }
   });
@@ -127,7 +127,7 @@ describe("checker: the dynamic surface's refusals", () => {
     const r = refused(
       `${LOAD}struct Node { next: Option[Node] }\nfn main() -> i32 { let d = load(); let n = Node { next: None }; d.call("f", n); return 0; }\n`,
     );
-    assert.equal(r.code, "E0237");
+    assert.equal(r.code, "E0301");
     assert.match(r.message, /extern 'dynamic\.call' takes argument 1 of type 'Node' — the bridge serves the boundary set only/);
   });
 
@@ -135,27 +135,27 @@ describe("checker: the dynamic surface's refusals", () => {
     const struct_ = refused(
       `${LOAD}pub struct Box { d: dynamic }\nextern "host" fn take(b: Box) -> i32;\nfn main() -> i32 { return 0; }\n`,
     );
-    assert.equal(struct_.code, "E0241");
+    assert.equal(struct_.code, "E0305");
     assert.match(struct_.message, /Box\.d → dynamic — the builtin dynamic is an opaque JavaScript value the host table names/);
     const enum_ = refused(
       `${LOAD}pub enum Held { D(dynamic), N }\nextern "host" fn take(h: Held) -> i32;\nfn main() -> i32 { return 0; }\n`,
     );
-    assert.equal(enum_.code, "E0241");
+    assert.equal(enum_.code, "E0305");
     assert.match(enum_.message, /Held\.D → dynamic/);
     const tuple = refused(
       `${LOAD}extern "host" fn take(t: (dynamic, i32)) -> i32;\nfn main() -> i32 { return 0; }\n`,
     );
-    assert.equal(tuple.code, "E0241");
+    assert.equal(tuple.code, "E0305");
     assert.match(tuple.message, /\(dynamic, i32\)\.0 → dynamic/);
     const map = refused(
       `${LOAD}extern "host" fn take(m: Map[string, dynamic]) -> i32;\nfn main() -> i32 { return 0; }\n`,
     );
-    assert.equal(map.code, "E0241");
+    assert.equal(map.code, "E0305");
     assert.match(map.message, /Map\[string, dynamic\]\.value → dynamic/);
     const array = refused(
       `${LOAD}extern "host" fn take(a: Array[dynamic]) -> i32;\nfn main() -> i32 { return 0; }\n`,
     );
-    assert.equal(array.code, "E0237", "the array walks the extern parameter set's own voice");
+    assert.equal(array.code, "E0301", "the array walks the extern parameter set's own voice");
     assert.match(array.message, /takes a 'Array\[dynamic\]' parameter \('a'\)/);
   });
 
@@ -163,11 +163,11 @@ describe("checker: the dynamic surface's refusals", () => {
     const r = refused(
       `${LOAD}fn main() -> i32 { let d = load(); let n = d.get("n"); let c = n.clone(); return 0; }\n`,
     );
-    assert.equal(r.code, "E0304");
-    assert.match(r.message, /cannot clone a value of type 'dynamic' — a dynamic is a capability \(E0304\)/);
+    assert.equal(r.code, "E0322");
+    assert.match(r.message, /cannot clone a value of type 'dynamic' — a dynamic is a capability \(E0322\)/);
   });
 
-  it("a dynamic 'for' with an index binding refuses exactly: the stream has no index (E0215)", () => {
+  it("a dynamic 'for' with an index binding refuses exactly: the stream has no index (E0216)", () => {
     // The streaming walk binds the element alone — the host iterator counts
     // nothing. The refusal is spanned on the index binding the loop wrote.
     const source = `${LOAD}fn main() -> i32 { for i, v in load() { break; } return 0; }\n`;
@@ -175,7 +175,7 @@ describe("checker: the dynamic surface's refusals", () => {
       "a dynamic 'for' binds the element alone: a host iterator streams values with no index — count your own iterations in the body, or take the host's array as a boundary Array[T] parameter";
     const hit = check(source).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
-    assert.equal(hit.code, "E0215");
+    assert.equal(hit.code, "E0216");
     const start = source.indexOf(" i, v") + 1;
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + 1);
@@ -183,7 +183,7 @@ describe("checker: the dynamic surface's refusals", () => {
 
   it("a method outside the door set names the whole surface", () => {
     const r = refused(`${LOAD}fn main() -> i32 { let d = load(); d.weak(); return 0; }\n`);
-    assert.equal(r.code, "E0230");
+    assert.equal(r.code, "E0231");
     assert.match(
       r.message,
       /type 'dynamic' has no method 'weak' — the dynamic surface is: get\(key: string\) -> dynamic, has\(key: string\) -> bool, index\(i: i32\) -> dynamic, set\(key: string, value\), call\(method: string, \.\.\.\) -> dynamic/,

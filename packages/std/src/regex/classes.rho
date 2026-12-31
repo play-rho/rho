@@ -82,7 +82,7 @@ fn normalizeRanges(ranges: Array[CharRange]) -> Array[CharRange] {
     // comptime class-table constants too, and the comptime evaluator does
     // not carry the range-method for headers ((0..n).rev(), .step()) — a
     // plain literal range-for header it does carry (the CRC table builders
-    // run under it), a method-call header refuses E0211.
+    // run under it), a method-call header refuses E0212.
     let mut j = sorted.len() - 1;
     while j > at {
       sorted[j] = sorted[j - 1];

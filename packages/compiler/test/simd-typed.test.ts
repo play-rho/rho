@@ -12,7 +12,7 @@ import { check, compile, instantiateRho, simdSupported } from "../src/index.js";
  * - a cross-family call is the ordinary TYPE ERROR naming both families —
  *   the silent bit-reinterpret the raw surface rode is refused (the design's
  *   §8 first bullet, now a named compile error);
- * - the family placements refuse exactly like V128's (E0219, the message
+ * - the family placements refuse exactly like V128's (E0220, the message
  *   naming the family), the host boundary included;
  * - the lowering is the raw spelling's: the emitted module carries the same
  *   0xFD census the V128 spelling carries (the re-key moves the family from
@@ -425,15 +425,15 @@ describe("typed SIMD: the placement law names the family", () => {
     assert.equal(live, 0, "the vector placements allocate nothing");
   });
   const cases: [string, RegExp, string][] = [
-    ["fn main() -> i32 { let m: Map[F32x4, i32] = Map.new(); return 0; }", /Map\[F32x4, i32\] keys cannot hold F32x4/, "E0219"],
-    ["fn main() -> i32 { let m: Map[i32, I32x4] = Map.new(); return 0; }", /values cannot hold I32x4/, "E0219"],
-    ["fn main() -> i32 { let s: Set[F64x2] = Set.new(); return 0; }", /Set\[F64x2\] elements cannot hold F64x2/, "E0219"],
+    ["fn main() -> i32 { let m: Map[F32x4, i32] = Map.new(); return 0; }", /Map\[F32x4, i32\] keys cannot hold F32x4/, "E0220"],
+    ["fn main() -> i32 { let m: Map[i32, I32x4] = Map.new(); return 0; }", /values cannot hold I32x4/, "E0220"],
+    ["fn main() -> i32 { let s: Set[F64x2] = Set.new(); return 0; }", /Set\[F64x2\] elements cannot hold F64x2/, "E0220"],
     // The host boundary's own voices: the extern and export restriction codes.
-    ["extern \"env\" fn put(v: I8x16) -> unit;\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0237"],
-    ["pub fn put(v: I8x16) -> unit { return (); }\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0236"],
+    ["extern \"env\" fn put(v: I8x16) -> unit;\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0301"],
+    ["pub fn put(v: I8x16) -> unit { return (); }\nfn main() -> i32 { return 0; }", /takes a I8x16 parameter/, "E0300"],
     // The host boundary through a composite: a member of an exported type
     // refuses with the closure walk's own voice.
-    ["#[export]\npub struct Image { origin: F32x4 }\nfn main() -> i32 { return 0; }", /exported type 'Image' carries a member/, "E0241"],
+    ["#[export]\npub struct Image { origin: F32x4 }\nfn main() -> i32 { return 0; }", /exported type 'Image' carries a member/, "E0305"],
   ];
   for (const [src, pattern, code] of cases) {
     it(`refuses (${code}): ${pattern}`, () => {
@@ -637,7 +637,7 @@ describe("typed SIMD: the operators", () => {
     `);
     assert.equal(eq.ok, false);
     assert.match(eq.diagnostics[0]!.message, /a SIMD compare answers the family's lane mask, not bool/);
-    assert.equal(eq.diagnostics[0]!.code, "E0230");
+    assert.equal(eq.diagnostics[0]!.code, "E0231");
     const lt = check(`
       fn main() -> i32 {
         let a = F32x4.splat(2.0);
@@ -690,7 +690,7 @@ describe("typed SIMD: the operators", () => {
     `);
     assert.equal(result.ok, false);
     assert.match(result.diagnostics[0]!.message, /mismatched operand types for '\*': 'F32x4' and 'I32x4'/);
-    assert.equal(result.diagnostics[0]!.code, "E0207", "the operand-law voice");
+    assert.equal(result.diagnostics[0]!.code, "E0208", "the operand-law voice");
   });
 
   it("the v128.const fold survives the operator spelling", () => {
@@ -1260,8 +1260,8 @@ describe("typed SIMD: the group-element windows (the complex carriers)", () => {
       `);
       assert.equal(result.ok, false, `${decl}: the non-carrier must refuse`);
       assert.ok(
-        result.diagnostics.some((d) => d.code === "E0230"),
-        `${decl}: the refusal is the carrier law's E0230`,
+        result.diagnostics.some((d) => d.code === "E0231"),
+        `${decl}: the refusal is the carrier law's E0231`,
       );
     }
   });

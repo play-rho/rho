@@ -84,7 +84,7 @@ The receiverless-member machinery already exists, spelled and proven:
   `packages/compiler/src/checker/core.ts:909`) — and records the generic-call
   surface so it lowers as one direct call (`calls.ts:511-517`).
 - The primitive-impl law: an operator trait impl targeting a primitive refuses
-  ("primitives keep their built-in operators", `E0230`,
+  ("primitives keep their built-in operators", `E0231`,
   `packages/compiler/src/checker/impls.ts:1012-1015`, `:1067`), and the same
   comment names the door this design walks through: **"Non-operator trait
   impls on primitives keep their existing behavior."** A `Zero` impl on `i32`
@@ -111,7 +111,7 @@ table's own coverage, read once, pinned once
 The probes (appendix) compile and run the whole shape through the real
 pipeline today: trait + primitive impls in one module, the generic sum in the
 same or a foreign module, user structs joining through their own `Add`+`Zero`
-impls, refusals firing `E0230` per bound.
+impls, refusals firing `E0231` per bound.
 
 ### (c) Refuse and keep width-named sums — REJECTED
 
@@ -199,8 +199,8 @@ written as impls, pinned to stay equal** (`trait-decls.ts:117-122`,
 | `f32` | yes | `0.0f32` | NEW — first f32 sum | no width twin ever existed |
 | `i8`, `i16`, `u16`, `u32`, `u64`, `byte` | yes | `0<width>` | NEW — first sums at these widths | the release-wrap integer law rides the `+=`, exactly as `sumI64`'s doc records it (`mod.rho:250-251`) |
 | `string` | yes (`+` is the concatenation, `trait-decls.ts:118-122`) | `""` | NEW — left-to-right concat, empty answers `""` | decided below |
-| `bool` | no | none | refuses | `E0230` on `Add` (verified) |
-| `char` | no (`Cmp` only, `trait-decls.ts:152-153`) | none | refuses | `E0230` on both bounds (verified); ordering-carrying folds are `maxBy`/`minBy`'s job |
+| `bool` | no | none | refuses | `E0231` on `Add` (verified) |
+| `char` | no (`Cmp` only, `trait-decls.ts:152-153`) | none | refuses | `E0231` on both bounds (verified); ordering-carrying folds are `maxBy`/`minBy`'s job |
 | `unit`, `v128`, the lane shapes | no | none | refuses | `PRIM_NUMERIC` excludes them; the v128 record is its own (the mask law, `impls.ts:1019-1041`) |
 | `f16`, `bf16` | no (storage-only scalars) | none | refuses | outside `PRIM_NUMERIC`; the `Eq` row's note (`trait-decls.ts:134-151`) names the class |
 | a user type with `impl Add` + `impl Zero` | yes (user impl) | user impl | the generic walk | verified (appendix probe 3); impossible under candidate (a) |
@@ -307,7 +307,7 @@ stated once, the pins holding the two spellings together).
   coverage law, and the empty law per instantiation.
 - **The one boundary law an implementer will meet** (verified while writing
   this note): a generic `pub fn` refuses on a program's EXPORT face —
-  `error[E0236]: exported function 'sum' must not be generic — each call site
+  `error[E0300]: exported function 'sum' must not be generic — each call site
   compiles its own specialized copy, and an export has none (a library build
   that ships the generic item lists its instantiations under
   [lib.instantiate])` — the export/extern boundary family
@@ -320,7 +320,7 @@ stated once, the pins holding the two spellings together).
   library unit carried `pub fn sum[T: Zero + Add]` (appendix probe 3). The
   same declaration in a single-file program's root refuses — an implementer
   smoke-testing through `rho run file.rho` should drop the `pub` or run
-  through a two-unit project, and the law is E0236's, not this design's.
+  through a two-unit project, and the law is E0300's, not this design's.
 
 ### `packages/std/src/iter/lazy.rho` — the view terminals KEEP their width names
 
@@ -332,7 +332,7 @@ current comment, `lazy.rho:61-66`) to three permanent reasons:
    `fn sum[T: Zero + Add](self) -> T` binds its own parameter from the call's
    arguments alone — the generic-method inference law is structural and
    argument-driven, and a parameter nothing binds refuses at the call naming
-   the valve (`spec/reference/generics.md:355-356`, E0225). A terminal's only
+   the valve (`spec/reference/generics.md:355-356`, E0226). A terminal's only
    argument is `self`, whose type carries the element type, not the sum's
    width. Every wide call would need the explicit list — `.sum[i64]()` —
    which is a worse surface than three names.
@@ -343,7 +343,7 @@ current comment, `lazy.rho:61-66`) to three permanent reasons:
    trait impl refuse for any map output without `Zero`, killing `collect`,
    `forEach`, `count` and `first` for exactly the chains that never sum.
    Splitting into a bounded and an unbounded impl of one trait refuses as an
-   overlap (`spec/reference/generics.md:251-252`, E0207). And the trait decl
+   overlap (`spec/reference/generics.md:251-252`, E0208). And the trait decl
    cannot carry the bound on the associated type itself — the bound-constraint
    form exists at use sites only (`T: Iter[Item = i32]`,
    `spec/reference/generics.md:782-786`); there is no `type Item: Zero + Add;`
@@ -392,14 +392,14 @@ story. The terminal bodies stay byte-identical.
 
 ## 6. Diagnostics — what refuses, in which voice
 
-No new diagnostic codes. Every refusal reuses `E0230`'s existing voices
+No new diagnostic codes. Every refusal reuses `E0231`'s existing voices
 (the traits & impls family, `packages/compiler/src/diagnostics.ts:885` and
 the family map at `:36`):
 
 - **A bound miss at the call** — `checkBoundsSatisfied`'s voice
   (`items.ts:1157-1163`), one diagnostic per missed bound. Verified outputs:
-  - `error[E0230]: 'bool' does not implement 'Zero' (bound of parameter 'T' in 'sum')`
-  - `error[E0230]: 'bool' does not implement 'Add' (bound of parameter 'T' in 'sum') — the trait holds on a primitive only where its operator is defined: 'bool' carries none of 'Add'`
+  - `error[E0231]: 'bool' does not implement 'Zero' (bound of parameter 'T' in 'sum')`
+  - `error[E0231]: 'bool' does not implement 'Add' (bound of parameter 'T' in 'sum') — the trait holds on a primitive only where its operator is defined: 'bool' carries none of 'Add'`
     (the operator-trait note is `primitiveBoundNote`,
     `items.ts:1232-1243`; `Zero` is not an operator trait, so its miss keeps
     the plain wording — the trait's own doc comment carries the coverage law
@@ -479,11 +479,11 @@ Run form (from the main checkout, which shares this tree's compiler):
    `sum([0.5,0.25,3.5])` = `4.25`, `sum(["ab","cd","ef"])` = `abcdef`,
    `sum` over an empty `Array[f64]` = `0.0`. Exit 0.
 2. **Refusals** — `sum([true, false])` and `sum(['a','b'])` each refuse with
-   the two `E0230` lines quoted in section 6 (one per bound, the operator
+   the two `E0231` lines quoted in section 6 (one per bound, the operator
    note on the `Add` miss). Exit non-zero, compile-time.
 3. **Cross-module + user types** — a vendor library unit declares the trait
    and the generic (`pub fn sum[T: Zero + Add]` — pub and generic in a
-   dependency module compiles, see the E0236 paragraph in section 5); the
+   dependency module compiles, see the E0300 paragraph in section 5); the
    root module declares `struct P`, `impl Add for P`
    (a user operator impl), `impl Zero for P`, and calls the library's
    `sum` over `Array[P]`: answers `6`, exit 0. The first attempt (an inherent
@@ -495,5 +495,5 @@ Run form (from the main checkout, which shares this tree's compiler):
    width: i32/i64/i8/i16/u16/u32/u64/byte answer `3` over `[1, 2]`, f32/f64
    answer `0.75` over `[0.5, 0.25]`, string answers `ab`, an empty
    `Array[i8]` answers `0`, an empty `Array[string]` answers `""`. Exit 0.
-   (The same file with `pub fn sum` in the single-file root refused E0236 —
+   (The same file with `pub fn sum` in the single-file root refused E0300 —
    the export-face law, section 5.)

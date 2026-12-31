@@ -9,7 +9,7 @@ site. The operations are public core builtins, callable bare in any
 source (`atomic_add_i32(base, 5)`), and `std/atomic` is their typed,
 documented wrapper — nothing about a name, a route or a filename grants
 or gates them; the gate is the build's `threads` feature alone, the same
-E0300 voice the SIMD surface answers (a build whose features list omits
+E0318 voice the SIMD surface answers (a build whose features list omits
 `threads` refuses every direct atomic call at its site, naming the fix).
 This chapter states the memory model those operations carry: the
 orderings everything observes, and the widths the proposal gives.

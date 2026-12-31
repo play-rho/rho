@@ -227,7 +227,7 @@ never re-ordered. The pad defers are balance-verified as a second body
 over a maybe-seeded state (at a trap point every slot is owned or already
 zero); the drop walk is verified structurally — every pad drop names a
 heap slot some completed frame homed, and no slot drops twice in one pad.
-A violation refuses the build with E0901. The inliner refuses callees
+A violation refuses the build with E9001. The inliner refuses callees
 that carry pads (their flag stores would be remapped away from the pad's
 indices); the function stays out of line. The plumbing doors' wrappers
 carry a typed catch for the trap tag — a trap inside a door's own work

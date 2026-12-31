@@ -12,7 +12,7 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * the member. The ordering is lexicographic in declaration order; enums
  * order by tag then payload. The map/set key law and `==` agree: a type the
  * walk can compare is a type the table can hash, by the same member walk —
- * and a user `impl Eq` stays out of the table (E0218) while still owning
+ * and a user `impl Eq` stays out of the table (E0219) while still owning
  * `==`. The `derive` keyword is reserved: the lexer carries it, and every
  * identifier position refuses it with the pin the word is saved for.
  */
@@ -317,7 +317,7 @@ describe("the user impl wins over the walk", () => {
         return 0;
       }
     `;
-    expectOneError(src, "E0218", "user 'impl Eq'");
+    expectOneError(src, "E0219", "user 'impl Eq'");
   });
 });
 
@@ -333,7 +333,7 @@ describe("the member refusal names the member", () => {
         return 0;
       }
     `,
-      "E0230",
+      "E0231",
       "field 'm' of type 'Map[i32, i32]' does not support equality",
     );
   });
@@ -349,7 +349,7 @@ describe("the member refusal names the member", () => {
         return 0;
       }
     `,
-      "E0230",
+      "E0231",
       "the payload of variant 'Node' of type 'Map[i32, i32]' does not support equality",
     );
   });
@@ -365,7 +365,7 @@ describe("the member refusal names the member", () => {
         return 0;
       }
     `,
-      "E0230",
+      "E0231",
       "field 'lines' of type 'Array[string]' does not support ordering",
     );
   });
@@ -391,7 +391,7 @@ describe("the member refusal names the member", () => {
         return 0;
       }
     `,
-      "E0230",
+      "E0231",
       "field 'name' of type 'string' does not support ordering",
     );
   });
@@ -406,7 +406,7 @@ describe("the member refusal names the member", () => {
         return 0;
       }
     `,
-      "E0207",
+      "E0208",
       "element type 'unit' does not support equality",
     );
   });

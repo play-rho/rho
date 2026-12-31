@@ -328,7 +328,7 @@ fn main() -> i32 { let s = "ab"; f(s...) }`);
     assert.equal(out, "3 2\n");
   });
 
-  it("rest escaping through a block keeps the owned array (no E0900)", async () => {
+  it("rest escaping through a block keeps the owned array (no E9000)", async () => {
     const { out } = await run(`fn f(rest: i32...) -> Array[i32] { { rest } }
     fn main() -> i32 {
       let a: Array[i32] = [4, 5];

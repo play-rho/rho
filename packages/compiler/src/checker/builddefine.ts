@@ -5,8 +5,8 @@
 // constant's declared type and synthesizes the literal expression the checker
 // checks in the initializer's place. The value is a literal — an integer, a
 // float, a bool or a string — checked against the declared type at compile
-// time: a mismatch is an E0210 naming both the constant and the value, and an
-// override naming a constant the source does not declare is a W0204 warning.
+// time: a mismatch is an E0211 naming both the constant and the value, and an
+// override naming a constant the source does not declare is a W0005 warning.
 
 import {
   BoolLitExpr,
@@ -18,10 +18,10 @@ import {
 import { Span } from "../span.js";
 import { PrimType, RhoType } from "../types.js";
 
-/** The E0210 refusal: an override value that does not fit the declared type. */
-export const DEFINE_MISMATCH_CODE = "E0210";
-/** The W0204 warning: an override naming a constant the source does not declare. */
-export const DEFINE_UNKNOWN_CODE = "W0204";
+/** The E0211 refusal: an override value that does not fit the declared type. */
+export const DEFINE_MISMATCH_CODE = "E0211";
+/** The W0005 warning: an override naming a constant the source does not declare. */
+export const DEFINE_UNKNOWN_CODE = "W0005";
 
 /**
  * The int families a build override accepts, with the signed/unsigned bounds
@@ -50,7 +50,7 @@ const FLOAT_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
  * Parse one override's raw text against the constant's declared type and
  * synthesize the literal expression the initializer becomes. Returns the
  * expression on success, or the refusal message on a mismatch — the caller
- * reports it under E0210 with the constant's name span, naming both the
+ * reports it under E0211 with the constant's name span, naming both the
  * constant and the offending value.
  *
  * The accepted pairs: an int constant (i8..i64, byte, u16, u32, u64) takes an

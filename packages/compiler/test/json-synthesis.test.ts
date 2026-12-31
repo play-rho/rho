@@ -444,7 +444,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
     `,
       "a FromJson impl decodes into a user struct or enum — 'i32' has no tree decoding to join",
-      "E0230",
+      "E0231",
       56,
       59,
     );
@@ -478,7 +478,7 @@ describe("the synthesized ToJson/FromJson impls", () => {
       }
     `,
       "the FromJson trait must declare one method 'fn fromJson(v: JSON) -> Result[_, JERR]' over the module's Json shape enum",
-      "E0230",
+      "E0231",
       135,
       143,
     );

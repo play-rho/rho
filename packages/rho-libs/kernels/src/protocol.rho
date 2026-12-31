@@ -374,6 +374,7 @@ pub trait Dtype: Cell {
 import "convert";
 import "markers";
 import "std/complex";
+import "std/math";
 
 // ------------------------------------------------------------- f64 row ---
 
@@ -1126,11 +1127,11 @@ impl Numeric for i64 {
 /// `i64` as a real: the ordered numeric row for `i64`.
 impl Real for i64 {
   fn minimum(a: i64, b: i64) -> i64 {
-    return if a < b { a } else { b };
+    return math.min(a, b);
   }
 
   fn maximum(a: i64, b: i64) -> i64 {
-    return if a > b { a } else { b };
+    return math.max(a, b);
   }
 
   fn absolute(x: i64) -> i64 {
@@ -1305,11 +1306,11 @@ impl Numeric for i32 {
 /// `i32` as a real: the ordered numeric row for `i32`.
 impl Real for i32 {
   fn minimum(a: i32, b: i32) -> i32 {
-    return if a < b { a } else { b };
+    return math.min(a, b);
   }
 
   fn maximum(a: i32, b: i32) -> i32 {
-    return if a > b { a } else { b };
+    return math.max(a, b);
   }
 
   fn absolute(x: i32) -> i32 {
@@ -1641,11 +1642,11 @@ impl Numeric for u64 {
 /// `u64` as a real: the ordered numeric row for `u64`.
 impl Real for u64 {
   fn minimum(a: u64, b: u64) -> u64 {
-    return if a < b { a } else { b };
+    return math.min(a, b);
   }
 
   fn maximum(a: u64, b: u64) -> u64 {
-    return if a > b { a } else { b };
+    return math.max(a, b);
   }
 
   fn absolute(x: u64) -> u64 {
@@ -1832,11 +1833,11 @@ impl Numeric for u32 {
 /// `u32` as a real: the ordered numeric row for `u32`.
 impl Real for u32 {
   fn minimum(a: u32, b: u32) -> u32 {
-    return if a < b { a } else { b };
+    return math.min(a, b);
   }
 
   fn maximum(a: u32, b: u32) -> u32 {
-    return if a > b { a } else { b };
+    return math.max(a, b);
   }
 
   fn absolute(x: u32) -> u32 {

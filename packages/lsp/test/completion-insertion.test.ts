@@ -22,14 +22,14 @@ import {
  * arrive as its whole bracket form (`Array[${1:T}]$0`) — a bare `Array` in a
  * type annotation is not a type yet, and rho has no call-site type arguments
  * to mend it with — while a value position keeps its own sugars
- * (`Array.new()$0`). The camelCase lint (W0212) pins cover the warning's
- * exact message shape, the allowlist and the W0201 boundary, the rename
+ * (`Array.new()$0`). The camelCase lint (W0014) pins cover the warning's
+ * exact message shape, the allowlist and the W0002 boundary, the rename
  * quick fix applying into a compiling program, and the publish path carrying
- * the code. The server's own lint codes stay the contiguous W0212-W0215
- * run its voice allocated (W0212 after the checker's first W0200-W0212
+ * the code. The server's own lint codes stay the contiguous W0014-W0017
+ * run its voice allocated (W0014 after the checker's first W0001-W0014
  * run) — the contiguity law the style guide's allocation states; the
  * checker's later struct-reference-cycle lint continues the shared block
- * at W0202.
+ * at W0003.
  */
 
 interface Harness {
@@ -299,7 +299,7 @@ describe("block keyword templates insert whole forms with the cursor placed", ()
   });
 });
 
-describe("the camelCase lint (W0212)", () => {
+describe("the camelCase lint (W0014)", () => {
   const URI = "file:///workspace/camelcase.rho";
 
   /** A compiling program whose declarations break only the camelCase law. */
@@ -418,23 +418,23 @@ describe("the camelCase lint (W0212)", () => {
     assert.deepEqual(lint, []);
   });
 
-  it("an underscore name is W0201's declaration — the camelCase lint does not double-report it", () => {
+  it("an underscore name is W0002's declaration — the camelCase lint does not double-report it", () => {
     const source = "fn text_sub(n: i32) -> i32 {\n  n\n}\n\nfn main() -> i32 {\n  text_sub(1)\n}\n";
     const h = createHarness();
     h.open(URI, source);
     const published = h.lastDiagnostics(URI);
     const codes = published!.diagnostics.map((d) => d.code);
-    assert.ok(codes.includes("W0201"), `expected the W0201, got: ${JSON.stringify(published!.diagnostics)}`);
-    assert.ok(!codes.includes(CAMELCASE_LINT_CODE), `no W0212 on an underscore name: ${JSON.stringify(published!.diagnostics)}`);
+    assert.ok(codes.includes("W0002"), `expected the W0002, got: ${JSON.stringify(published!.diagnostics)}`);
+    assert.ok(!codes.includes(CAMELCASE_LINT_CODE), `no W0014 on an underscore name: ${JSON.stringify(published!.diagnostics)}`);
   });
 
-  it("a non-PascalCase type stays W0201's too — the lint covers values, not types", () => {
+  it("a non-PascalCase type stays W0002's too — the lint covers values, not types", () => {
     const source = "struct csvPlan {\n  n: i32,\n}\n\nfn main() -> i32 {\n  0\n}\n";
     const h = createHarness();
     h.open(URI, source);
     const published = h.lastDiagnostics(URI);
     const codes = published!.diagnostics.map((d) => d.code);
-    assert.ok(codes.includes("W0201"));
+    assert.ok(codes.includes("W0002"));
     assert.ok(!codes.includes(CAMELCASE_LINT_CODE));
   });
 
@@ -450,16 +450,16 @@ describe("the camelCase lint (W0212)", () => {
   });
 
   it("the publish carries the server's lint code at its allocated run head", () => {
-    // The contiguity law: the server's lint voice starts at W0212, the first
+    // The contiguity law: the server's lint voice starts at W0014, the first
     // code its allocation saw after the checker's first run — no gap, no
     // re-use.
-    assert.equal(CAMELCASE_LINT_CODE, "W0212");
+    assert.equal(CAMELCASE_LINT_CODE, "W0014");
     const h = createHarness();
     h.open(URI, "fn Double(n: i32) -> i32 {\n  n\n}\n");
     const published = h.lastDiagnostics(URI);
     const lint = published!.diagnostics.filter((d) => d.code === CAMELCASE_LINT_CODE);
     assert.equal(lint.length, 1);
-    assert.equal(lint[0]!.code, "W0212");
+    assert.equal(lint[0]!.code, "W0014");
   });
 
   it("the rename quick fix applies into a compiling program", () => {
@@ -523,12 +523,12 @@ describe("the camelCase lint (W0212)", () => {
     assert.match(text, /let total = count \* 2;/, "the local and its use carry the suggested spelling");
   });
 
-  it("a W0201 warning still gets its rename fix beside the new one", () => {
+  it("a W0002 warning still gets its rename fix beside the new one", () => {
     const source = "fn text_sub(n: i32) -> i32 {\n  n\n}\n\nfn main() -> i32 {\n  text_sub(1)\n}\n";
     const h = createHarness();
     h.open(URI, source);
     const published = h.lastDiagnostics(URI);
-    const w0201 = published!.diagnostics.find((d) => d.code === "W0201")!;
+    const w0201 = published!.diagnostics.find((d) => d.code === "W0002")!;
     const actions = h.request("textDocument/codeAction", {
       textDocument: { uri: URI },
       range: w0201.range,
@@ -536,7 +536,7 @@ describe("the camelCase lint (W0212)", () => {
     }) as Array<{ title: string }>;
     assert.ok(
       actions.some((action) => action.title === "Rename to 'textSub'"),
-      `expected the W0201 rename fix, got: ${JSON.stringify(actions.map((a) => a.title))}`,
+      `expected the W0002 rename fix, got: ${JSON.stringify(actions.map((a) => a.title))}`,
     );
   });
 });

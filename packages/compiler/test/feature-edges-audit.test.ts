@@ -67,35 +67,35 @@ describe("audit: the slice source law's second rung", () => {
     // A fixed array is an inline value — no heap region to view.
     expectError(
       "fn main() -> i32 {\n  let a: [i32; 3] = [1, 2, 3];\n  let s = a[0..2];\n  return s.len();\n}",
-      "E0221",
+      "E0222",
       "cannot slice a value of type '[i32; 3]'",
     );
     // A `const` item's read is a value, not a binding — the same refusal.
     expectError(
       "const XS: [i32; 3] = [1, 2, 3];\nfn main() -> i32 {\n  let s = XS[0..2];\n  return s.len();\n}",
-      "E0221",
+      "E0222",
       "cannot slice a value of type '[i32; 3]'",
     );
-    // A value struct cannot even hold the array — the E0219 field law fires
+    // A value struct cannot even hold the array — the E0220 field law fires
     // beside the slice law's path law.
     const errs = errorsOf(
       "value struct V { xs: Array[i32] }\nfn main() -> i32 {\n  let v = V { xs: [1, 2] };\n  let s = v.xs[0..1];\n  return 0;\n}",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0221" && e.message.includes("cannot slice this expression")),
+      errs.some((e) => e.code === "E0222" && e.message.includes("cannot slice this expression")),
       JSON.stringify(errs),
     );
     // The inline-enum payload spelled through the constructor refuses like
     // the Option/Result twins (the payload slot lives in a heap layout).
     expectError(
       "enum Small { Empty, Held(Slice[i32]) }\nfn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let s = xs[0..0];\n  let e = Small.Held(s);\n  return 0;\n}",
-      "E0221",
+      "E0222",
       "enum variants cannot carry 'Slice[i32]'",
     );
     // The worker export surface rides the export boundary's refusal.
     expectError(
       "#[export(worker)]\npub fn w(v: Slice[i32]) -> i32 { return v.len(); }\nfn main() -> i32 { return 0; }",
-      "E0221",
+      "E0222",
       "exported functions cannot take or return 'Slice[i32]'",
     );
   });
@@ -165,20 +165,20 @@ describe("audit: the packed-element array's views", () => {
     // Slice[byte], ...)").
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[f16] = [];\n  xs.push(f16.fromBits(0));\n  let s = xs[0..1];\n  let v = s.loadI16x8(0);\n  return 0;\n}",
-      "E0230",
+      "E0231",
       "SIMD method 'loadI16x8' is only defined on Slice[byte] (the byte view reinterprets every lane family), found 'Slice[f16]'",
     );
     // An element view answers its own family beside the byte view.
     expectError(
       "fn main() -> i32 {\n  let mut xs: Array[f32] = [];\n  xs.push(1.0);\n  let s = xs[0..1];\n  let v = s.loadI16x8(0);\n  return 0;\n}",
-      "E0230",
+      "E0231",
       "SIMD method 'loadI16x8' is only defined on Slice[byte] (the byte view reinterprets every lane family), found 'Slice[f32]'",
     );
     // A packed-element view carries no element family of its own: the
     // f32x4 window names the family the view lacks.
     expectError(
       "#[repr(packed)] struct V { x: f32, y: f16 }\nfn main() -> i32 {\n  let mut xs: Array[V] = Array.new();\n  xs.push(V { x: 1.0, y: f16.fromBits(0) });\n  let s = xs[0..1];\n  let v = s.loadF32x4(0);\n  return 0;\n}",
-      "E0230",
+      "E0231",
       "SIMD method 'loadF32x4' is only defined on Slice[f32] (and on Slice[byte], which reinterprets every lane family), found 'Slice[V]'",
     );
   });
@@ -198,13 +198,13 @@ describe("audit: the packed view's source and offset laws", () => {
     // A Slice[byte] is not a Bytes: the view borrows a named Bytes binding.
     expectError(
       "#[repr(packed)] struct V { a: byte }\nfn main() -> i32 {\n  let mut xs: Array[byte] = Array.new();\n  xs.push(1); xs.push(2);\n  let s = xs[0..2];\n  let v = V.view(s, 0);\n  return 0;\n}",
-      "E0221",
+      "E0222",
       "'V.view' borrows a Bytes binding, and 's' is a 'Slice[byte]'",
     );
     // A heap Array[byte] is not a Bytes either.
     expectError(
       "#[repr(packed)] struct V { a: byte }\nfn main() -> i32 {\n  let mut xs: Array[byte] = Array.new();\n  xs.push(1);\n  let v = V.view(xs, 0);\n  return 0;\n}",
-      "E0221",
+      "E0222",
       "'V.view' borrows a Bytes binding, and 'xs' is a 'Array[byte]'",
     );
   });
@@ -255,7 +255,7 @@ describe("audit: the const-argument grammar's edges", () => {
     // happens at the caller, where no N exists.
     expectError(
       "fn f[const N: i32](x: i32 = N) -> i32 { return x; }\nfn main() -> i32 { return 0; }",
-      "E0207",
+      "E0208",
       "must be a constant expression",
     );
   });
@@ -278,7 +278,7 @@ describe("audit: the const-argument grammar's edges", () => {
   it("the scalar family law names the half float and drives bool and char slots", () => {
     expectError(
       "fn f[const H: f16]() -> i32 { return 0; }\nfn main() -> i32 { return f[f16.fromBits(0)](); }",
-      "E0212",
+      "E0213",
       "a const parameter takes an integer type, bool or char",
     );
     // The char family drives a slice window per instantiation.
@@ -321,7 +321,7 @@ describe("audit: the const-argument grammar's edges", () => {
   it("a trait impl's fixed const position refuses beside the free pattern (coherence)", () => {
     expectError(
       "trait Tag { fn tag(self) -> i32; }\nstruct Tile[const N: i32] { v: i32 }\nimpl Tag for Tile[8] { fn tag(self) -> i32 { return 100; } }\nimpl Tag for Tile[N] { fn tag(self) -> i32 { return N; } }\nfn main() -> i32 { return 0; }",
-      "E0207",
+      "E0208",
       "overlap",
     );
   });
@@ -331,7 +331,7 @@ describe("audit: the const-argument grammar's edges", () => {
     // constant is a value, the fixed array's law only refused zero — and
     // the WASM engine refused the function's local budget at instantiate,
     // by its own voice, with no rho diagnostic, span or cure. The width law
-    // (E0219, a fixed array holds at most 8192 laid-out elements — one
+    // (E0220, a fixed array holds at most 8192 laid-out elements — one
     // declared wasm local per element per copy, and the engines cap a
     // function at 50,000 declared locals) now refuses the spelling at
     // compile time, naming the heap cures; the frame-budget backstop
@@ -348,7 +348,7 @@ describe("audit: the const-argument grammar's edges", () => {
     assert.equal(compiled.ok, false);
     const errs = compiled.diagnostics.filter((d) => d.severity === "error");
     assert.ok(
-      errs.some((d) => d.code === "E0219" && d.message.includes("at most 8192 laid-out elements")),
+      errs.some((d) => d.code === "E0220" && d.message.includes("at most 8192 laid-out elements")),
       JSON.stringify(errs),
     );
     // A frame inside the ceiling runs exact: 8,000 f64s inline (three group
@@ -478,7 +478,7 @@ fn main() -> i32 {
 describe("audit: the lint voice over the new spellings", () => {
   const LINTS = { all: true } as const;
   const lintCodes = (diagnostics: readonly Diagnostic[]): string[] =>
-    diagnostics.map((d) => d.code ?? "").filter((c) => c.startsWith("W02"));
+    diagnostics.map((d) => d.code ?? "").filter((c) => c.startsWith("W00"));
 
   it("slices, const generics and packed spellings carry no lint findings", () => {
     const src = `
@@ -548,7 +548,7 @@ describe("audit: the lint voice over the new spellings", () => {
       { lints: LINTS },
     );
     assert.equal(moveResult.ok, false);
-    assert.ok(moveResult.diagnostics.some((d) => d.code === "E0207" && d.message.includes("moved into a slice view")));
+    assert.ok(moveResult.diagnostics.some((d) => d.code === "E0208" && d.message.includes("moved into a slice view")));
     assert.deepEqual(lintCodes(moveResult.diagnostics), []);
     // The unused constants keep the surface's row set honest.
     assert.equal(typeof REDUNDANT_CAST_LINT_CODE, "string");

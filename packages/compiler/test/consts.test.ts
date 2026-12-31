@@ -16,7 +16,7 @@ import { join } from "node:path";
 // Top-level constants: `const NAME: T = EXPR;`
 // - the annotation is part of the grammar; the initializer must be a scalar
 //   literal (number, bool, char, string, or a leading `-` on a number) — the
-//   E0209 family, the same compile-time-value notion the fixed-array index
+//   E0210 family, the same compile-time-value notion the fixed-array index
 //   law evaluates;
 // - every use site inlines the initializer, exactly like the literal it
 //   names: no export, no ABI row, no `--dts` declaration;
@@ -151,12 +151,12 @@ describe("consts: grammar and refusals, exactly worded", () => {
   it("a constant reads only the constants declared before it, exactly like a binding", () => {
     // The constant expression over constants resolves names in declaration
     // order: a forward reference to a later constant is an undefined name
-    // (E0207), while the same two constants in the reverse order compile —
+    // (E0208), while the same two constants in the reverse order compile —
     // the fold reads B's initializer once and inlines it into A's.
     expectDiag(
       "const A: i32 = B;\nconst B: i32 = 1;\nfn main() -> i32 { A }\n",
       "undefined variable 'B'",
-      "E0207",
+      "E0208",
     );
     const ordered = check("const B: i32 = 1;\nconst A: i32 = B;\nfn main() -> i32 { A }\n");
     assert.equal(ordered.ok, true, JSON.stringify(ordered.diagnostics));
@@ -164,24 +164,24 @@ describe("consts: grammar and refusals, exactly worded", () => {
     assert.equal(run.ok, true, JSON.stringify(run.diagnostics));
   });
 
-  it("a non-literal, non-constant-expression initializer is E0209, naming the law", () => {
+  it("a non-literal, non-constant-expression initializer is E0210, naming the law", () => {
     expectDiag(
       "fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { 0 }\n",
-      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0209); a computed value needs a zero-arg function or a local binding",
-      "E0209",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0210); a computed value needs a zero-arg function or a local binding",
+      "E0210",
     );
     // A unit initializer names no value; `N > 2` names a condition, not the
     // value answer the constant law accepts (comparisons are not constant
     // forms — the fold refuses them with this same message).
     expectDiag(
       "const X: i32 = ();\nfn main() -> i32 { 0 }\n",
-      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0209); a computed value needs a zero-arg function or a local binding",
-      "E0209",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0210); a computed value needs a zero-arg function or a local binding",
+      "E0210",
     );
     expectDiag(
       "const N: i32 = 2;\nconst X: bool = N > 2;\nfn main() -> i32 { 0 }\n",
-      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0209); a computed value needs a zero-arg function or a local binding",
-      "E0209",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0210); a computed value needs a zero-arg function or a local binding",
+      "E0210",
     );
   });
 
@@ -189,7 +189,7 @@ describe("consts: grammar and refusals, exactly worded", () => {
     expectDiag(
       "const X: i32 = 1.5;\nfn main() -> i32 { 0 }\n",
       "constant 'X': expected 'i32', found 'f64'",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -197,7 +197,7 @@ describe("consts: grammar and refusals, exactly worded", () => {
     expectDiag(
       "const X: i32 = 1;\nfn X() -> i32 { 0 }\nfn main() -> i32 { 0 }\n",
       "constant 'X' collides with a function of the same name — a name cannot be both a constant and a function, since every use site must resolve to one value",
-      "E0209",
+      "E0210",
     );
   });
 
@@ -205,7 +205,7 @@ describe("consts: grammar and refusals, exactly worded", () => {
     expectDiag(
       "const X: i32 = 1;\nconst X: i64 = 2;\nfn main() -> i32 { 0 }\n",
       "constant 'X' is already defined",
-      "E0209",
+      "E0210",
     );
   });
 
@@ -213,7 +213,7 @@ describe("consts: grammar and refusals, exactly worded", () => {
     expectDiag(
       "const rho_x: i32 = 1;\nfn main() -> i32 { 0 }\n",
       "constant name 'rho_x' is reserved",
-      "E0209",
+      "E0210",
     );
   });
 
@@ -221,7 +221,7 @@ describe("consts: grammar and refusals, exactly worded", () => {
     expectDiag(
       "const X: i32 = 1;\nfn main() -> i32 { X() }\n",
       "'X' is a constant, not a function — a constant is an inlined value and cannot be called",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -399,17 +399,17 @@ describe("consts: the constant law's refusals, exactly worded", () => {
     expectDiag(
       "const T: Array[i32] = [1];\nfn main() -> i32 { T[0] = 5; 0 }\n",
       "receiver of an index write must be a mutable place: 'T' is a constant — constants are not addressable for writing — bind it first ('let mut a = T; a[i] = v;')",
-      "E0216",
+      "E0217",
     );
     expectDiag(
       "struct P { x: i32 }\nconst O: P = P { x: 1 };\nfn main() -> i32 { O.x = 2; 0 }\n",
       "cannot assign to a field of 'O': 'O' is a constant — constants are not addressable for writing — bind it first ('let mut p = O; ...')",
-      "E0216",
+      "E0217",
     );
     expectDiag(
       "const T: Array[i32] = [1];\nfn main() -> i32 { T = [2]; 0 }\n",
       "cannot assign to 'T': 'T' is a constant — constants are not addressable for writing; bind the value to a 'let mut' first",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -417,28 +417,28 @@ describe("consts: the constant law's refusals, exactly worded", () => {
     expectDiag(
       "const T: Array[i32] = [1];\nfn main() -> i32 { T.push(2); 0 }\n",
       "receiver of a mut call must be a mutable place: 'T' is a constant — constants are not addressable for writing, and 'push' writes through the caller's object — bind it first ('let mut c = T; c.push();')",
-      "E0216",
+      "E0217",
     );
   });
 
   it("a constant initializer's division by zero names the compile-time trap", () => {
     expectDiag(
       "const Z: i32 = 0;\nconst X: i32 = 5 / Z;\nfn main() -> i32 { 0 }\n",
-      "constant initializer's '/' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0209)",
-      "E0209",
+      "constant initializer's '/' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0210)",
+      "E0210",
     );
     expectDiag(
       "const Z: i64 = 0i64;\nconst X: i64 = 5i64 % Z;\nfn main() -> i32 { 0 }\n",
-      "constant initializer's '%' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0209)",
-      "E0209",
+      "constant initializer's '%' divides by zero — the value must be computable at compile time, and there is no runtime to trap in (E0210)",
+      "E0210",
     );
   });
 
   it("an aggregate alias and a comparison are not constant forms", () => {
     expectDiag(
       "const T: Array[i32] = [1];\nconst U: Array[i32] = T;\nfn main() -> i32 { 0 }\n",
-      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0209); a computed value needs a zero-arg function or a local binding",
-      "E0209",
+      "constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0210); a computed value needs a zero-arg function or a local binding",
+      "E0210",
     );
   });
 
@@ -446,7 +446,7 @@ describe("consts: the constant law's refusals, exactly worded", () => {
     expectDiag(
       "const N: i32 = 5;\nconst M: f64 = N * 2;\nfn main() -> i32 { 0 }\n",
       "constant 'M': expected 'f64', found 'i32'",
-      "E0207",
+      "E0208",
     );
   });
 });

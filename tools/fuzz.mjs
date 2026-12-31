@@ -3854,7 +3854,7 @@ function genDynClosureProgram(r) {
  * a different member than `text.trim(s)` shows in the value. The pool only
  * draws names unique across the drawn units (a generic like arrays.repeat
  * fits ANY receiver, so `repeat` is never sugared); the rare ambiguity coin
- * emits the E0224 shape deliberately and drops the mirror (a clean
+ * emits the E0225 shape deliberately and drops the mirror (a clean
  * rejection is the expected outcome; a crash is the bug).
  */
 function genSugarProgram(r) {
@@ -3867,7 +3867,7 @@ function genSugarProgram(r) {
   let x0 = 0;
   if (ambig) {
     // Two units provide `repeat` and arrays' is generic (its first parameter
-    // fits every receiver), so the sugar call is ambiguous — E0224, cleanly
+    // fits every receiver), so the sugar call is ambiguous — E0225, cleanly
     // rejected. No mirror: the program must not compile.
     main += `  x0 += "xy".repeat(2).len();\n  return x0;\n}\n`;
     return { src: sprinkleComment(r, src + main), std: units };
@@ -4079,7 +4079,7 @@ function depResolver(table) {
  * vendor tree; the dependency's OWN table routes its files' deeper imports;
  * every module's name stays its file stem in the one project-wide
  * namespace. The rare ambiguity coin makes two dep units publish a name
- * that fits the same receiver and sugared at the call — the E0224
+ * that fits the same receiver and sugared at the call — the E0225
  * ambiguity, a clean rejection (no mirror). Files are keyed by their rooted
  * display paths, exactly the identities the driver hands the resolver.
  */
@@ -4143,7 +4143,7 @@ function genDepProject(r) {
   const withAmbig = r.chance(0.1);
   if (withAmbig) {
     // Two dep units publish `shake` over a string first parameter; the
-    // sugared call fits both — the E0224 ambiguity, cleanly rejected.
+    // sugared call fits both — the E0225 ambiguity, cleanly rejected.
     files.push(["/proj/vendor/geomlib/shakeA.rho", `pub fn shake(s: string) -> i32 {\n  s.len()\n}\n`]);
     files.push(["/proj/vendor/geomlib/shakeB.rho", `pub fn shake(s: string) -> i32 {\n  s.len() * 2\n}\n`]);
     const ambigMain = [
@@ -5158,7 +5158,7 @@ function mutateTargeted(r, src) {
   if (op === 2) {
     // Insert one knob-ish character into one spec at a random position:
     // misplaced flags, unknown letters, doubled dots, out-of-range digit
-    // runs — the E0100/E0207 family with the pointed spans.
+    // runs — the E0100/E0208 family with the pointed spans.
     const sites = all(/\$\{[^}\n]*:([^}\n]*)\}/g);
     if (sites.length === 0) return null;
     const hit = r.pick(sites);
@@ -5200,7 +5200,7 @@ function mutateTargeted(r, src) {
     // Fixed-array aimed: bump one `[T; N]` count (the literal/count match
     // law — too few or too many elements is a clean refusal), or replace a
     // literal index with a computed one (indexing wants a compile-time
-    // literal — the E0220 family).
+    // literal — the E0221 family).
     const counts = all(/\[\s*([a-zA-Z]+(?:\[[a-zA-Z]*\])?)\s*;\s*(\d+)\s*\]/g);
     if (counts.length === 0) return null;
     const hit = r.pick(counts);
@@ -5237,7 +5237,7 @@ function mutateTargeted(r, src) {
   if (op === 9) {
     // Conversion/constant aimed: drop the comptime prefix off one constant's
     // initializer (the runtime call the const law refuses — the pointed
-    // E0211 spelling), or flip one `as?` to the plain `as` (a clean refusal
+    // E0212 spelling), or flip one `as?` to the plain `as` (a clean refusal
     // when only TryFrom carries the pair, a valid conversion when From
     // serves it).
     if (r.chance(0.5)) {
@@ -7330,19 +7330,19 @@ async function fuzzManifest(r, seed, label) {
         spanLaw(pc.result.diagnostics, legSrc, label, seed, "manifest");
         if (!pc.result.ok) {
           // The one lawful refusal this leg can meet: the shared region's
-          // build contract (E0305) — the manifest loader passes the key
+          // build contract (E0323) — the manifest loader passes the key
           // through on purpose, and a manifest that spells it without the
           // threads tier refuses at the compile with the cure named.
           if (regionOrphan) {
-            const diag = pc.result.diagnostics.find((d) => d.code === "E0305");
+            const diag = pc.result.diagnostics.find((d) => d.code === "E0323");
             if (diag === undefined) {
-              failBody(`an orphan shared-region build refused with ${pc.result.diagnostics[0]?.code ?? "nothing"} instead of E0305`);
+              failBody(`an orphan shared-region build refused with ${pc.result.diagnostics[0]?.code ?? "nothing"} instead of E0323`);
             }
           } else {
             failBody(`the manifest's project refused: ${pc.result.diagnostics[0]?.message}`);
           }
         } else {
-          if (regionOrphan) failBody("an orphan shared-region build compiled — the E0305 gate did not fire");
+          if (regionOrphan) failBody("an orphan shared-region build compiled — the E0323 gate did not fire");
           familyCounts.manifestCompiled++;
           // The hook-mode build imports rho.oom — the runner binds it the
           // same way rho run does (the trap build binds nothing).

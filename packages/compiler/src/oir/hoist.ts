@@ -72,13 +72,14 @@
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
 import { userFnNamesOf, type AnalysisCache } from "../analyses.js";
 import { bodyBearsWhile, lowerToOir, OirBail } from "./form.js";
-import type { OirFunc, OirInstr, OirValue } from "./form.js";
+import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
 import { oirFacts } from "./facts.js";
 import type { OirFacts } from "./facts.js";
 
 import { rowWrittenBefore } from "./bounds.js";
+import { SUBSTRATE_INSTR_CAP, countBodyInstrs } from "./cap.js";
 
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirHoistResult {
@@ -254,10 +255,9 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
     if (fn.extern !== undefined) continue; // no body to walk
     if (!bodyBearsWhile(fn.body)) continue; // no loop: the hoist has no target
     if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
-      // The facts layer's own size law: the construction's per-join env
-      // copies make a huge body's conversion cost O(body x env) — above
-      // the cap the conversion declines (named in the tally; never an
-      // unbounded conversion), and the function keeps its original body.
+      // The substrate's shared per-function budget (oir/cap.ts): above it
+      // the conversion declines — the function keeps its original body and
+      // the census names the reason; never an unbounded conversion.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
       result.bailedFuncs++;
       continue;
@@ -278,42 +278,6 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
     }
   }
   return result;
-}
-
-/** The substrate's size cap: the facts layer's own law (its per-function
- * gate answers conservatively above it for the same reason; raised with the
- * measured curve, lab/results/facts-cap-curve.json). */
-const SUBSTRATE_INSTR_CAP = 131072;
-
-/** The body's instruction count, capped early. */
-function countBodyInstrs(body: IrInstr[]): number {
-  let n = 0;
-  const stack: IrInstr[][] = [body];
-  while (stack.length > 0 && n <= SUBSTRATE_INSTR_CAP) {
-    const list = stack.pop()!;
-    for (const instr of list) {
-      n++;
-      if (n > SUBSTRATE_INSTR_CAP) return n;
-      switch (instr.k) {
-        case "if":
-          stack.push(instr.then, instr.else);
-          break;
-        case "while":
-          stack.push(instr.condInstrs, instr.body);
-          break;
-        case "switch":
-          for (const c of instr.cases) stack.push(c.body);
-          stack.push(instr.fallback);
-          break;
-        case "blockScope":
-          stack.push(instr.body);
-          break;
-        default:
-          break;
-      }
-    }
-  }
-  return n;
 }
 
 /** One element-access site and the receiver operand it reads. */
@@ -414,26 +378,16 @@ function hoistOnForm(
   const rowBySlot = new Map<number, IrLocal>();
   for (const l of fn.locals) rowBySlot.set(l.index, l);
 
-  // Per-loop frame block sets, computed once (the per-iteration blocks the
-  // scan and every def-location query read). The tree's own region and
-  // body-frame sets include the loop's EXIT block (the parent-resolution
-  // and homing walks need it there); the hoist's frame is the
-  // per-iteration code only, so the exit is excluded — the legacy scan
-  // read the condition instructions and the body, never the after-loop
-  // code, and the function-end drops live there.
-  const frames = new Map<OirLoop, Set<number>>();
-  const frameOf = (loop: OirLoop): Set<number> => {
-    let ids = frames.get(loop);
-    if (ids === undefined) {
-      ids = new Set<number>();
-      for (const b of oir.blocks) {
-        if (b.id === loop.exit.id) continue;
-        if (tree.inConditionRegion(loop, b) || tree.inBodyFrame(loop, b)) ids.add(b.id);
-      }
-      frames.set(loop, ids);
-    }
-    return ids;
-  };
+  // Per-loop frame block sets: the tree's own precomputed frames (the
+  // per-iteration blocks the scan and every def-location query read —
+  // looptree.ts's frameIdsOf spells the same membership the local scans
+  // rebuilt per loop, one distribution pass per FORM instead of
+  // one all-blocks scan per LOOP). The tree's own region and body-frame
+  // sets include the loop's EXIT block (the parent-resolution and homing
+  // walks need it there); the hoist's frame is the per-iteration code
+  // only, so the exit is excluded — the legacy scan read the condition
+  // instructions and the body, never the after-loop code, and the
+  // function-end drops live there. The tree's frame excludes it too.
   const depthOf = (loop: OirLoop): number => {
     let d = 0;
     for (let cur = loop.parent; cur !== undefined; cur = cur.parent) d++;
@@ -444,7 +398,16 @@ function hoistOnForm(
   // scan reaches them (the MIR pass's claiming order).
   const order = [...tree.loops].sort((a, b) => depthOf(b) - depthOf(a));
   for (const loop of order) {
-    const plan = planLoop(oir, loop, frameOf(loop), facts, fnByName, userFns, rowBySlot, mayNotAlias);
+    const plan = planLoop(
+      oir,
+      loop,
+      { ids: tree.frameIdsOf(loop), blocks: tree.frameBlocksOf(loop) },
+      facts,
+      fnByName,
+      userFns,
+      rowBySlot,
+      mayNotAlias,
+    );
     if (plan !== undefined) report.plans.push(plan);
   }
   void fn;
@@ -456,7 +419,7 @@ function hoistOnForm(
 function planLoop(
   oir: OirFunc,
   loop: OirLoop,
-  frameIds: Set<number>,
+  frame: { ids: Set<number>; blocks: OirBlock[] },
   facts: OirFacts,
   fnByName: Map<string, IrFunc>,
   userFns: Set<string>,
@@ -472,20 +435,21 @@ function planLoop(
     if (v.kind === "instr") {
       const def = v.instr;
       if (def === undefined) return false; // a function parameter
-      return frameIds.has(def.block.id);
+      return frame.ids.has(def.block.id);
     }
-    if (v.kind === "param") return frameIds.has(v.block.id);
+    if (v.kind === "param") return frame.ids.has(v.block.id);
     return true; // undef: refuse
   };
 
   // -- the scan. ----------------------------------------------------------
+  // The frame's own blocks, in block order (the tree's precomputed frame —
+  // the same set, in the same order, the all-blocks filter produced).
   const sites: Site[] = [];
   const judged: JudgedArg[] = [];
   const drops = new Set<OirValue>();
   const writtenSlots = new Set<number>();
   let clean = true;
-  for (const block of oir.blocks) {
-    if (!frameIds.has(block.id)) continue;
+  for (const block of frame.blocks) {
     for (const s of block.instrs) {
       if (s.dead) continue;
       if (s.dst !== null) writtenSlots.add(s.dst.slot);
@@ -540,7 +504,7 @@ function planLoop(
       // The compound-index dup temp: the one-hop resolution reads the dup's
       // own operand — the form's def-use edge. Everything else variant dies.
       const def = recv.kind === "instr" ? recv.instr : undefined;
-      if (def === undefined || def.raw.k !== "dup" || !frameIds.has(def.block.id)) continue;
+      if (def === undefined || def.raw.k !== "dup" || !frame.ids.has(def.block.id)) continue;
       const src = def.operands[0]!;
       if (defInFrame(src)) continue;
       if (!src.heap) continue;

@@ -160,7 +160,7 @@ ${calls.join("\n")}
     assert.ok(!uncapped.diagnostics.some((d) => d.code === DIAGNOSTIC_LIMIT_CODE), "no truncation note under the cap");
     for (let i = 0; i < MAX_DIAGNOSTICS; i++) {
       const diag = uncapped.diagnostics[i]!;
-      assert.equal(diag.code, "E0224");
+      assert.equal(diag.code, "E0225");
       assert.match(diag.message, /^undefined function 'q\d+zHelperx' — did you mean 'q\d+zHelper'\?$/);
       assert.equal(diag.suggestion, `q${i}zHelper`, `site ${i} names its own helper`);
     }
@@ -202,7 +202,7 @@ ${reads.join("\n")}
     assert.ok(!uncapped.diagnostics.some((d) => d.code === DIAGNOSTIC_LIMIT_CODE), "no truncation note under the cap");
     for (let i = 0; i < MAX_DIAGNOSTICS; i++) {
       const diag = uncapped.diagnostics[i]!;
-      assert.equal(diag.code, "E0207");
+      assert.equal(diag.code, "E0208");
       assert.equal(diag.suggestion, `q${i}zHelper`, `read ${i} names its own helper`);
     }
 

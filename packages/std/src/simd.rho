@@ -34,7 +34,7 @@
 /// `simd` compiles this module (and both submodules' gates) to empty
 /// modules — importing any of the three stays clean, and a use of a family
 /// value or a raw mnemonic refuses by name through the feature gate
-/// (E0300). Code offering both shapes marks the accelerated arm
+/// (E0318). Code offering both shapes marks the accelerated arm
 /// `#[cfg(simd)]` and the baseline arm `#[cfg(not(simd))]` —
 /// graphics/image's row copy is the worked example.
 ///

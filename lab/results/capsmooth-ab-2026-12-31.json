@@ -1,0 +1,246 @@
+{
+ "record": "capsmooth-ab-2026-12-31.json",
+ "date": "2026-12-31",
+ "lane": "lane-capsmooth (adopting the capmove lane's landed raise)",
+ "opportunity": "lab/notes/perf-opportunities-2026-12-31.md row 2: the substrate-cap cliff — cost discontinuous at the 131072-instruction gate",
+ "machine": "darwin 25.2.0 arm64 (Apple M4 Pro, 12-core), node v26.15.0",
+ "weather": "fleet-busy both windows: 1-minute loadavg 9.48-21.23 across the A/B (concurrent lanes landing on the shared machine; two burst legs read 10-14 s and stay in the raw legs). The design is the load control: before/after legs ALTERNATE within every rep (3 reps per rung per side per window, two windows pooled = 6 per side), and min per side is the statistic. Absolute walls carry weather and read high against a quiet machine; the ratios and the per-2x class are the claim",
+ "cure": "the substrate's per-function budget moves to the measured-linear range's edge: one shared constant and one capped counter (packages/compiler/src/oir/cap.ts, SUBSTRATE_INSTR_CAP 131072 -> 262144) across the facts substrate gate and the three per-pass pre-gates (hoist, strength, unroll); the move-repair walk keeps its own REPAIR_INSTR_CAP at 131072 (the O(arms^2) join-union shape's hard decline, its own measured law). The raise turned the strength scaling pin live and it red on re-introduced per-loop rescans, cured with the raise: the loop tree owns the per-loop frames (looptree.ts frameIdsOf/frameBlocksOf, one distribution pass per form), strength's pointer-row memo builds per form, bounds' straight-stretch predecessor table builds once per pass run",
+ "commands": {
+  "beforeDist": "git worktree add --detach /tmp/rho-capmove-before master (2f99ddd60); node_modules symlinked; pnpm --filter @play-rho/compiler build; master's facts.ts still spells 131072 and carries no oir/cap.ts — the exact pre-lane face; the current tree's lab/perfscan-ladders.mjs overlaid onto that worktree so both faces ride one yardstick",
+  "afterDist": "this tree (the raised budget + the rescan cures), pnpm build",
+  "leg": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 8192 --tree-mib 16384 --timeout 600 -- node <tree>/lab/perfscan-ladders.mjs --phase match <rung>"
+ },
+ "method": "the perf-opportunities note's own ladder command, phase mode: one JSON line of per-pass walls per leg. The claim metric is the GATED LAYER's wall sum — oir-bounds + oir-lcgunroll + oir-unroll + oir-hoist + oir-strength, the five passes the budget gates. Rung bodies: 5000 arms = 110063 lowered instructions, 10000 = 110232 (the two near-equal-size rungs — the under-cap pair), 20000 = 220425 (the 2x step over the pair). 6 interleaved reps per side per rung, min per side",
+ "before": {
+  "5000": {
+   "layerMs": [
+    1273.9,
+    2721.7,
+    1469.1,
+    2578.4,
+    2296.7,
+    1976.0
+   ],
+   "min": 1273.9,
+   "median": 2136.35,
+   "perPassMinMs": {
+    "oir-bounds": 353.6,
+    "oir-lcgunroll": 246.5,
+    "oir-unroll": 199.3,
+    "oir-hoist": 203.1,
+    "oir-strength": 260.1
+   },
+   "wasmBytes": 672017,
+   "peakProcessMib": [
+    688.6,
+    753.5,
+    724.0,
+    587.2,
+    601.8,
+    746.0
+   ]
+  },
+  "10000": {
+   "layerMs": [
+    2676.8,
+    1747.3,
+    2059.1,
+    1507.3,
+    1444.1,
+    1868.5
+   ],
+   "min": 1444.1,
+   "median": 1807.9,
+   "perPassMinMs": {
+    "oir-bounds": 395.2,
+    "oir-lcgunroll": 256.3,
+    "oir-unroll": 258,
+    "oir-hoist": 230.1,
+    "oir-strength": 288
+   },
+   "wasmBytes": 528704,
+   "peakProcessMib": [
+    801.2,
+    911.4,
+    907.7,
+    941.2,
+    787.3,
+    883.8
+   ]
+  },
+  "20000": {
+   "layerMs": [
+    44.0,
+    101.5,
+    38.7,
+    44.0,
+    40.2,
+    36.5
+   ],
+   "min": 36.5,
+   "median": 42.1,
+   "perPassMinMs": {
+    "oir-bounds": 7.1,
+    "oir-lcgunroll": 2.6,
+    "oir-unroll": 2.2,
+    "oir-hoist": 11.1,
+    "oir-strength": 8.6
+   },
+   "wasmBytes": 1067463,
+   "peakProcessMib": [
+    763.9,
+    845.0,
+    961.4,
+    765.5,
+    964.1,
+    764.9
+   ]
+  }
+ },
+ "after": {
+  "5000": {
+   "layerMs": [
+    3432.9,
+    1840.2,
+    2397.0,
+    2359.7,
+    1816.5,
+    1950.1
+   ],
+   "min": 1816.5,
+   "median": 2154.8999999999996,
+   "perPassMinMs": {
+    "oir-bounds": 396.6,
+    "oir-lcgunroll": 248.3,
+    "oir-unroll": 261.7,
+    "oir-hoist": 281,
+    "oir-strength": 343.1
+   },
+   "wasmBytes": 672017,
+   "peakProcessMib": [
+    691.3,
+    766.8,
+    628.2,
+    614.3,
+    586.2,
+    658.7
+   ]
+  },
+  "10000": {
+   "layerMs": [
+    2556.6,
+    1756.1,
+    2441.4,
+    1476.5,
+    1463.7,
+    1770.4
+   ],
+   "min": 1463.7,
+   "median": 1763.25,
+   "perPassMinMs": {
+    "oir-bounds": 448.1,
+    "oir-lcgunroll": 258.9,
+    "oir-unroll": 228.8,
+    "oir-hoist": 231.7,
+    "oir-strength": 252
+   },
+   "wasmBytes": 528704,
+   "peakProcessMib": [
+    822.6,
+    903.2,
+    897.4,
+    782.6,
+    749.0,
+    849.6
+   ]
+  },
+  "20000": {
+   "layerMs": [
+    3313.4,
+    3790.9,
+    14208.8,
+    3263.3,
+    3350.9,
+    3555.4
+   ],
+   "min": 3263.3,
+   "median": 3453.15,
+   "perPassMinMs": {
+    "oir-bounds": 903.9,
+    "oir-lcgunroll": 570.8,
+    "oir-unroll": 573.5,
+    "oir-hoist": 540.1,
+    "oir-strength": 514.4
+   },
+   "wasmBytes": 1059904,
+   "peakProcessMib": [
+    1210.2,
+    1244.7,
+    1506.6,
+    1259.4,
+    1387.9,
+    1252.2
+   ]
+  }
+ },
+ "ratios": {
+  "cliff": "before 10000->20000 per 2x body: 0.025 x — the 220k body pays 36.5 ms where the 110k body beside it pays 1444.1 ms (the layer DECLINES; the 220k body compiles cheaper than the 110k body)",
+  "raised": "after 10000->20000 per 2x body: 2.23 x — proportional, the measured-linear class (the construction's own curve reads 2.2x per 2x scalar / 2.4-2.6x match through this range, facts-cap-curve.json)",
+  "sameSizeRungs": "5k vs 10k (~equal bodies): before 1.13, after 0.81 — equal within weather, and the wasm modules are BYTE-IDENTICAL across the faces at both rungs (672017 and 528704 bytes) — the under-cap face compiles identically",
+  "perPassPer2xAfter": {
+   "oir-bounds": 2.02,
+   "oir-lcgunroll": 2.2,
+   "oir-unroll": 2.51,
+   "oir-hoist": 2.33,
+   "oir-strength": 2.04
+  },
+  "ungatedContext": "the ungated faces scale through both faces on both dists (before: constprop 1.89, vectorize 1.83, emit 1.61 per 2x — the discontinuity's control; after: constprop 1.80, vectorize 1.95, emit 1.55)"
+ },
+ "ungatedWalls": {
+  "oir-constprop": {
+   "before": {
+    "10000": 463.2,
+    "20000": 873.2,
+    "per2x": 1.89
+   },
+   "after": {
+    "10000": 478.3,
+    "20000": 862.8,
+    "per2x": 1.8
+   }
+  },
+  "oir-vectorize": {
+   "before": {
+    "10000": 252.9,
+    "20000": 463.7,
+    "per2x": 1.83
+   },
+   "after": {
+    "10000": 250.6,
+    "20000": 487.6,
+    "per2x": 1.95
+   }
+  },
+  "emit": {
+   "before": {
+    "10000": 189.3,
+    "20000": 304.2,
+    "per2x": 1.61
+   },
+   "after": {
+    "10000": 184.8,
+    "20000": 286,
+    "per2x": 1.55
+   }
+  }
+ },
+ "identity": {
+  "underCapRungs": "wasm byte-identical across the faces at 5000 (672017) and 10000 (528704) — the raise touches only over-budget bodies",
+  "overCapRung": "at 20000 the module shrinks 1067463 -> 1059904 bytes: the optimization face changed (the layer now runs), the behavior face held — the differential pair (capsmooth-diff-before2.json / capsmooth-diff-after2.json, ONE std tree, two compiler faces) holds 472 corpus programs plus the match rungs zero-drift",
+  "stdDriftIsolation": "the corpus grew 354 -> 472 mid-lane (master's merges landed tensors/kernels/syntax test files and std changes while the lane ran); the first before take rode the pre-mathtwins std, so a cross-take comparison against it flags one stdout line on std/tests/iter_api.rho — isolated to the std tree, not the raise: the OLD compiler dist (131072, no cures) compiled against the merged std reproduces the raised face's stdout sha byte-identical (e86541ea9b35e328, 2599 bytes, exit 0, live 0), and the before2 re-take puts both faces on the same std",
+  "censusFaces": "before match-20000: oir-bounds/oir-lcgunroll/oir-unroll/oir-hoist each decline substrate-cap (the cliff face; strength's pre-gate skips the shape — no hoisted sites on a declined body); after match-20000: no substrate-cap anywhere, oir-bounds declines wholesale adoption at substrate-locals-ceiling (the binding constraint the re-pinned stack-safety pins name)"
+ },
+ "pins": "strength.test.ts's scaling pin re-derives live (the timed wall now carries the pass's own construction; ceiling 5000 ms at 8000 loops — a rescan slip still breaches); stack-safety.test.ts's two 20000-arm pins re-pin to substrate-locals-ceiling, the constraint that actually binds their shapes",
+ "verdict": "the cliff cures: the gated layer's cost goes from 0.025x per 2x body (a free decline that made a 220k body compile FASTER than the 110k body beside it) to 2.23x per 2x body — the ungated faces' own class — with the under-cap face byte-identical and the whole corpus's behavior zero-drift. The over-budget body now pays a proportional wall (3263.3 ms min at the 20k rung under load; the earlier quieter-window take read 2268.6 ms, the commit message's numbers) inside every named budget (peak 1507 MiB process)"
+}

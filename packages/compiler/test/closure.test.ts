@@ -27,11 +27,11 @@ function expectError(source: string, text: string, label = ""): void {
 
 /**
  * Compile failure reporting `message` exactly, with `code` (default: the
- * checker's general E0207 voice; the same pin shape as checker.test.ts's
+ * checker's general E0208 voice; the same pin shape as checker.test.ts's
  * expectCheckerError). Used by the use-after-move family, whose wording the
  * census pins.
  */
-function expectExactError(source: string, message: string, code = "E0207"): void {
+function expectExactError(source: string, message: string, code = "E0208"): void {
   const result = check(source);
   const hit = result.diagnostics.find((d) => d.message === message);
   assert.ok(
@@ -285,7 +285,7 @@ describe("closures: method values", () => {
   it("binds a trait impl method and an enum receiver method", async () => {
     // The enum carries a heap payload so the method value's receiver capture
     // rides the boxed layout — an INLINE enum refuses closure captures
-    // (E0222: the environment stores reference-sized slots).
+    // (E0223: the environment stores reference-sized slots).
     const { value } = await runMain(`
       trait Greeter {
         fn greet(self) -> string;
@@ -359,7 +359,7 @@ describe("closures: method values", () => {
         c.n
       }
       `,
-      "cannot use 'c': it was moved into a closure and is no longer usable here", "E0229",
+      "cannot use 'c': it was moved into a closure and is no longer usable here", "E0230",
     );
   });
 
@@ -375,7 +375,7 @@ describe("closures: method values", () => {
         s.len()
       }
       `,
-      "cannot use 's': it was moved into a closure and is no longer usable here", "E0229",
+      "cannot use 's': it was moved into a closure and is no longer usable here", "E0230",
     );
   });
 
@@ -411,7 +411,7 @@ describe("closures: method values", () => {
         f() + g()
       }
       `,
-      "cannot use 'c': it was moved into a closure and is no longer usable here", "E0229",
+      "cannot use 'c': it was moved into a closure and is no longer usable here", "E0230",
     );
   });
 
@@ -880,7 +880,7 @@ describe("closures: checker diagnostics", () => {
         p.y
       }
       `,
-      "cannot use 'p': it was moved into a closure and is no longer usable here", "E0229",
+      "cannot use 'p': it was moved into a closure and is no longer usable here", "E0230",
     );
   });
 
@@ -895,7 +895,7 @@ describe("closures: checker diagnostics", () => {
         f() + g()
       }
       `,
-      "cannot use 'p': it was moved into a closure and is no longer usable here", "E0229",
+      "cannot use 'p': it was moved into a closure and is no longer usable here", "E0230",
     );
   });
 

@@ -62,13 +62,13 @@ return class extends Base {
     const famName = typeName(famType);
     // The build's SIMD feature gate is the operator paths' law too: a build
     // whose features omit 'simd' refuses the operator spelling at its site
-    // (E0300, the same voice the method spellings answer) — an operator
+    // (E0318, the same voice the method spellings answer) — an operator
     // lowering to a 0xFD instruction must never survive a simd-off build.
     if (this.simdDisabled) {
       this.error(
         `SIMD operator '${op}' on '${famName}' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
         span,
-        "E0300",
+        "E0318",
         {
           help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
         },
@@ -81,19 +81,19 @@ return class extends Base {
         this.error(
           `operator '${op}' is not defined for '${famName}': the wasm SIMD set has no lane ${op === "%" ? "remainder" : "division"} — extract the lanes, divide as scalars, and re-pack with withLane, or work in a wider family`,
           span,
-          "E0230",
+          "E0231",
         );
       } else if (op === "&" || op === "|" || op === "^") {
         this.error(
           `operator '${op}' is not defined for '${famName}': the lane-blind bit instructions are the wide integer families' spellings (i32x4/i64x2) — work in I32x4, or blend lane values with 'a.select(b, mask)'`,
           span,
-          "E0230",
+          "E0231",
         );
       } else {
         this.error(
           `operator '${op}' is not defined for '${famName}': the float families carry '+ - * /' and the integer families '+ - *' with '<< >>' on every family and '& | ^' on the wide ones`,
           span,
-          "E0230",
+          "E0231",
         );
       }
       return false;
@@ -302,7 +302,7 @@ return class extends Base {
           this.error(
             `type '${tName}' has no impl of '${dispatch.trait}'; 'x ${op} y' needs one`,
             stmt.span,
-            "E0230",
+            "E0231",
           );
           return;
         }
@@ -324,7 +324,7 @@ return class extends Base {
         this.error(
           this.operatorPairRefusal(binaryOp, dispatch.trait, tName, valueType, candidates),
           stmt.span,
-          "E0230",
+          "E0231",
         );
         return;
       }
@@ -332,7 +332,7 @@ return class extends Base {
         const diag = this.error(
           `the operand pair ('${tName}', '${typeName(valueType)}') matches two impls of '${dispatch.trait}' for '${tName}' — '${matches[0]!.header}' and '${matches[1]!.header}' both bind 'Rhs' to '${typeName(valueType)}' for this instance, and the call cannot pick (equally specific) — give one a different right-hand type or remove one`,
           stmt.span,
-          "E0207",
+          "E0208",
           { data: { fix: "remove-impl" } },
         );
         this.noteOn(diag, matches[1]!.span, "the second impl of the same binding sits here");
@@ -577,7 +577,7 @@ return class extends Base {
       sig = dispatch.trait === "Eq" ? this.ensureEqDefault(r, expr.span) : this.ensureCmpDefault(r, expr.span);
     }
     if (sig === undefined && candidates.length <= 1) {
-      this.error(this.operatorRefusal(op, dispatch.trait, tName, leftType, expr.span), expr.span, "E0230");
+      this.error(this.operatorRefusal(op, dispatch.trait, tName, leftType, expr.span), expr.span, "E0231");
       this.checkExpr(expr.right, undefined);
       return { kind: "error" };
     }
@@ -603,7 +603,7 @@ return class extends Base {
       this.error(
         this.operatorPairRefusal(op, dispatch.trait, tName, rightType, candidates),
         expr.span,
-        "E0230",
+        "E0231",
       );
       return { kind: "error" };
     }
@@ -615,7 +615,7 @@ return class extends Base {
       const diag = this.error(
         `the operand pair ('${tName}', '${typeName(rightType)}') matches two impls of '${dispatch.trait}' for '${tName}' — '${matches[0]!.header}' and '${matches[1]!.header}' both bind 'Rhs' to '${typeName(rightType)}' for this instance, and the call cannot pick (equally specific) — give one a different right-hand type or remove one`,
         expr.span,
-        "E0207",
+        "E0208",
         { data: { fix: "remove-impl" } },
       );
       this.noteOn(diag, matches[1]!.span, "the second impl of the same binding sits here");
@@ -691,7 +691,7 @@ return class extends Base {
           this.error(
             `cannot negate '${tName}'; write 'impl Neg for ${tName}' to use unary '-'`,
             expr.span,
-            "E0230",
+            "E0231",
           );
           return { kind: "error" };
         }
@@ -711,7 +711,7 @@ return class extends Base {
           this.error(
             `cannot negate '${tName}'; write 'impl Neg for ${tName}' to use unary '-'`,
             expr.span,
-            "E0230",
+            "E0231",
           );
           return { kind: "error" };
         }
@@ -722,7 +722,7 @@ return class extends Base {
       // the scalar law per lane); the integer families have no lane neg
       // instruction (the wasm set has none) — the refusal names the
       // splat-and-subtract spelling. The feature gate reads the family
-      // first: a simd-off build refuses the operator spelling (E0300)
+      // first: a simd-off build refuses the operator spelling (E0318)
       // before any per-family shape question.
       const negLanes = simdFamilyOf(operandType);
       if (negLanes !== undefined) {
@@ -730,7 +730,7 @@ return class extends Base {
           this.error(
             `SIMD operator '-' on '${typeName(operandType)}' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
             expr.span,
-            "E0300",
+            "E0318",
             {
               help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
             },
@@ -742,7 +742,7 @@ return class extends Base {
           this.error(
             `cannot negate '${typeName(operandType)}': the wasm SIMD set has no integer lane neg — spell '${surface}.splat(0).sub(v)'`,
             expr.span,
-            "E0230",
+            "E0231",
           );
           return { kind: "error" };
         }
@@ -791,7 +791,7 @@ return class extends Base {
         this.error(
           `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}': a SIMD compare answers the family's lane mask, not bool — the masks are the methods ('a.eq(b)', 'a.lt(b)', ...), and 'a.select(b, mask)' blends through one`,
           resultSpan,
-          "E0230",
+          "E0231",
         );
         return { kind: "error" };
       }
@@ -913,7 +913,7 @@ return class extends Base {
         this.error(
           `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}': a SIMD compare answers the family's lane mask, not bool — the ordering masks are the methods ('a.ltS(b)'/'a.ltU(b)' on the integer families, 'a.lt(b)' on the floats)`,
           resultSpan,
-          "E0230",
+          "E0231",
         );
         return { kind: "error" };
       }

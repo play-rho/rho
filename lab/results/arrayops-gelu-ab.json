@@ -1,0 +1,47 @@
+{
+  "name": "arrayops-gelu-ab",
+  "date": "2026-12-31T17:05:38.998Z",
+  "note": "ndarray numeric.gelu (the fused activation row) vs the hand-composed mulScalar+map(erf)+addScalar+mulScalar+mul spelling; f32 [512,1024] activations, 5 forwards per round; the composed arm spells the row's own multiply order so the checksum law can hold — the only difference is the walk count; both arms compiled by this tree's compiler, interleaved rounds in one process, min-of-rounds; each round re-instantiates the module and calls main once, so the wall carries the instantiate overhead both arms ride equally; the checksum and leak laws hold before the walls are read (see gate) — the within-record ratio is the claim, the absolute walls provisional under the sampled load",
+  "shape": {
+    "rows": 512,
+    "cols": 1024,
+    "reps": 5,
+    "rounds": 3
+  },
+  "gate": {
+    "checksum": "1183204745",
+    "liveObjects": {
+      "composed": 0,
+      "fused": 0
+    }
+  },
+  "loadAvg": {
+    "atStart": [
+      6.07421875,
+      6.90234375,
+      6.6572265625
+    ],
+    "atEnd": [
+      6.07421875,
+      6.90234375,
+      6.6572265625
+    ]
+  },
+  "composed": {
+    "roundsMs": [
+      65.23,
+      53.38,
+      51.28
+    ],
+    "minMs": 51.28
+  },
+  "fused": {
+    "roundsMs": [
+      51.76,
+      44.36,
+      49.61
+    ],
+    "minMs": 44.36
+  },
+  "ratioFusedOverComposed": 0.865
+}

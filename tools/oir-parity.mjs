@@ -65,7 +65,7 @@
  *   vectorizer's by-capability refusal both read it). The off axis is
  *   the loop passes' own regression net: the vectorizer stands down and
  *   every loop still runs through the substrate-converted bodies. A
- *   program that CALLS the SIMD surface refuses with E0300 under the
+ *   program that CALLS the SIMD surface refuses with E0318 under the
  *   off build; the flipped tree must refuse exactly as the recorded
  *   oracle refused (the refusal is the surface law, and a drift in the
  *   refusal is a divergence).
@@ -537,7 +537,7 @@ function dirSuite(group, file, extra) {
  * the suite text appended after it — one namespace, no std dependency
  * and no manifest (the suite drives the module's functions with the
  * language's own vocabulary alone; the module's one import is the
- * compiler's own `core/raw` door). The suite file alone refuses (E0224 —
+ * compiler's own `core/raw` door). The suite file alone refuses (E0225 —
  * its checks call the module's functions), so the corpus carries the
  * CONCAT, the shape its leg runs green and leak-free. */
 function coreBuiltinsConcat(extra) {
@@ -775,7 +775,7 @@ export function differentialCorpus() {
     }
   }
   // The core-builtins pin suite in its concat shape — the suite file
-  // alone refuses (E0224); its leg's lawful shape is the module source
+  // alone refuses (E0225); its leg's lawful shape is the module source
   // with the suite appended (coreBuiltinsConcat's doc names it).
   for (const opt of ["speed", "size", "none"]) {
     programs.push({
@@ -917,7 +917,7 @@ function head(buf, at = 0) {
 /**
  * The SIMD-off axis's build options: the baseline surface — a build
  * whose features list omits "simd" rejects every SIMD call at its site
- * (the checker's E0300) and stands the vectorizer down by capability.
+ * (the checker's E0318) and stands the vectorizer down by capability.
  * Exported for the face-hash migration (tools/oir-parity-hashmigrate.mjs),
  * which re-runs the recorded rows' compiles on both axes.
  */
@@ -941,7 +941,7 @@ function refusalCodes(diagnostics) {
  *   ok-trap           — both pipelines failed the run the same way; the
  *                       pre-failure stdout agrees bit-for-bit
  *   simd-refused-both — the off build refuses the program's SIMD calls
- *                       (E0300) under BOTH engines identically — the
+ *                       (E0318) under BOTH engines identically — the
  *                       surface law, named and excluded, never counted
  *                       green silently
  *   unbind-both       — both pipelines' modules declare an import set the
@@ -1684,7 +1684,7 @@ export async function runDifferential(programs, onResult = undefined, axes = ["o
  * the wasmtime leg's face where the reference runtime ran. The laws the
  * comparison reads hold here too: the census (a declined function fails
  * the run — the writer refuses a red run whole), the leak law, and the
- * surface law (an E0300 refusal under the off build is a named row,
+ * surface law (an E0318 refusal under the off build is a named row,
  * never a failure). Everything else a compile refusal spells is a
  * failure: the baseline is only the green run's face.
  */
@@ -1694,7 +1694,7 @@ export async function recordBaselineEntry(entry, simd, wasmtimeBin, sink) {
   const r = entry.compile(extra);
   if (!r.ok) {
     const codes = refusalCodes(r.diagnostics);
-    if (codes.includes("E0300")) {
+    if (codes.includes("E0318")) {
       sink.set(key, { class: "simd-refused-both", refusalCodes: codes });
       return { label: entry.label, simd, class: "simd-refused", detail: `the off build refuses the SIMD surface (${codes})` };
     }
@@ -1984,10 +1984,10 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
     method: {
       parity: "stdout bytes, stderr bytes, exit status, trap agreement (pre-failure stdout bit-for-bit), __rho_live_objects at exit (in-process only) — each held to the recorded row's digest, not to a live second engine",
       wasmtime_leg: "each eligible module re-runs under `wasmtime run` and its face held to the recorded wasmtime row (status, stdout digest); __rho_live_objects is observable only in-process, so the leak law rides the node leg alone",
-      axes: ["simd on: the default build", "simd off: build.features = [] — the baseline surface; the checker refuses every SIMD call (E0300) and the vectorizer stands down by capability"],
+      axes: ["simd on: the default build", "simd off: build.features = [] — the baseline surface; the checker refuses every SIMD call (E0318) and the vectorizer stands down by capability"],
       opt_levels: ["speed", "size", "none"],
       none_law: "at the none level no optimizing pass runs on either side of the record — the flipped tree's bytes must EQUAL the recorded module hash exactly, both SIMD axes; the named exemption is the host-clock class, whose compile folds the clock its module imports, so its bytes differ between any two runs by construction and its behavior digests carry the law there",
-      refusal_law: "an E0300 refusal under the off build must carry the recorded diagnostic codes; any other compile refusal is a gate failure",
+      refusal_law: "an E0318 refusal under the off build must carry the recorded diagnostic codes; any other compile refusal is a gate failure",
       census_law: "every corpus program's compile reports zero declined functions — a bail reason of any spelling is a census-red verdict, a gate failure of its own (a declined function would ride its unoptimized original body unwatched by the differential)",
       exclusions: "unbind (an import set the host leg cannot bind, as recorded) and no-main (library units) are named, never counted green silently; wasmtime skips the non-eligible classes (oom-hook, host-clock, extern) by the same classification rho run --wasmtime applies",
       oracle_note: "with the legacy pass files gone, --opt none remains the LIVE oracle the repo's own suites always had: its bytes were pinned exactly by the baseline record, and the optimizing levels' observable behavior is held to the recorded face",

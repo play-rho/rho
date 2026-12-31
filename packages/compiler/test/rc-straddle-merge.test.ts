@@ -9,7 +9,7 @@ import type { IrFunc, IrLocal, IrModule } from "../src/index.js";
 // predates the carrier's declare, the region's exit folded (absent, uninit)
 // — two states that both hold no reference — and the old merge law read that
 // pair as "present on one path only", minting a false `maybe` that survived
-// to the function's exit and refused the program (E0900 internal RC balance
+// to the function's exit and refused the program (E9000 internal RC balance
 // error) on a perfectly balanced shape: a NON-generic unit fn whose callee
 // (inlined) chains two `?`s over a boxed Result, with the caller matching the
 // result in expression arms and returning early from the Err arm. The cure

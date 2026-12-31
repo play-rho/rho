@@ -236,7 +236,7 @@ describe("multi-file: qualified access", () => {
     assert.ok(
       diagnostics.some(
         (d) =>
-          d.code === "E0235" &&
+          d.code === "E0236" &&
           d.message.includes("an inherent impl of 'geo.Point' must be written in the type's own module 'geo'") &&
           d.message.includes("this block sits in the root module"),
       ),
@@ -2028,7 +2028,7 @@ describe("multi-file: bare ctors — shadow, value, and nested-payload edges", (
     // the foreign unit's Option[string] struct field sits in the shared
     // bare-name index the whole time — the root's own expected payloads must
     // still win. (The old array-literal row moved: inline enums refuse
-    // collection slots — E0222 — so the composition rides locals and the
+    // collection slots — E0223 — so the composition rides locals and the
     // struct field instead.)
     const { value, live } = await runProject(
       `
@@ -2133,7 +2133,7 @@ describe("multi-file: the fixed resolution order around module names", () => {
       }) },
     );
     assert.equal(checked.check.ok, true, "the shadow is a warning, not a refusal");
-    const lint = checked.check.diagnostics.find((d) => d.code === "W0217");
+    const lint = checked.check.diagnostics.find((d) => d.code === "W0009");
     assert.ok(lint !== undefined, JSON.stringify(checked.check.diagnostics));
     assert.equal(lint.severity, "warning");
     assert.match(lint.message, /'lib' shadows the imported module 'lib'/);
@@ -2327,8 +2327,8 @@ describe("multi-file: directory modules", () => {
       }),
     });
     assert.equal(project.ok, false);
-    const dup = project.diagnostics.find((d) => d.code === "E0207");
-    assert.ok(dup, `expected the E0207 duplicate: ${JSON.stringify(project.diagnostics.map((d) => d.message))}`);
+    const dup = project.diagnostics.find((d) => d.code === "E0208");
+    assert.ok(dup, `expected the E0208 duplicate: ${JSON.stringify(project.diagnostics.map((d) => d.message))}`);
     assert.ok(dup.message.includes("duplicate name 'helper' in module 'geo'"), dup.message);
     assert.ok(dup.message.includes("geo/other.rho:1:8"), dup.message);
     assert.ok(dup.message.includes("geo/mod.rho:1:8"), dup.message);
@@ -2894,7 +2894,7 @@ describe("multi-file: pub is the import gate", () => {
 
   it("a name the module declares nowhere keeps its own diagnostic: the boundary speaks only about declared names", () => {
     // `pair.addI8` names no declaration of the module — the refusal is the
-    // checker's unknown-member voice (E0224), never the visibility gate's
+    // checker's unknown-member voice (E0225), never the visibility gate's
     // E0205, which would invent a declaration that does not exist.
     const refused = checkProject(
       'import "pair";\nfn main() -> i32 {\n  return pair.addI8(0, 1);\n}',
@@ -2912,7 +2912,7 @@ describe("multi-file: pub is the import gate", () => {
       0,
       JSON.stringify(refused.diagnostics),
     );
-    const hit = refused.diagnostics.find((d) => d.code === "E0224");
+    const hit = refused.diagnostics.find((d) => d.code === "E0225");
     assert.ok(hit !== undefined, JSON.stringify(refused.diagnostics));
     assert.match(hit.message, /addI8/);
   });

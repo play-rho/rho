@@ -1,5 +1,5 @@
 /// Sums an array the long way: the manual index loop the lint voice names
-/// (W0210, the declared hint — the conversion is the editor's opt-in quick
+/// (W0012, the declared hint — the conversion is the editor's opt-in quick
 /// fix). Kept deliberately so the SARIF and JSON reporters have a real
 /// advisory to serialize; everything else about the file is clean —
 /// documented, formatted, compiling.

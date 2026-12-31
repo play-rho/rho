@@ -45,7 +45,7 @@ through `rho build --web`.
   reserved intrinsic module `core/raw` — the raw implementation
   vocabulary's one door, answered by `import "core/raw"` in a manifest
   project and a manifest-less single file alike — and the bare spelling
-  refuses at every other site with that door named (E0224). Nothing
+  refuses at every other site with that door named (E0225). Nothing
   about a name, a route, a directory or a filename resolves one, the
   standard library's own files included: a std unit calls the builtin
   surface exactly the way a user program does, because every primitive
@@ -57,13 +57,13 @@ through `rho build --web`.
   `assert`, `debug_assert`, `unreachable`) are the language's own
   vocabulary and resolve everywhere; beside them the public builtin
   families — the threads tier's atomic operations, gated on the build's
-  `threads` feature alone (E0300), and the memory statistics' readers —
+  `threads` feature alone (E0318), and the memory statistics' readers —
   resolve bare in every source. The primitives themselves are
   documented in spec/internals/primitives.md, never in the user-facing
   builtin pages. `Weak[T]` is the weak-reference type's only spelling —
   the type names are PascalCase like every other type, and the lowercase
   `weak[T]` form refuses with the pointed error naming `Weak[T]`. The
-  checker's naming lint (W0201) warns on the
+  checker's naming lint (W0002) warns on the
   underscore shapes this section outlaws.
 
 ## Files and imports
@@ -188,13 +188,13 @@ through `rho build --web`.
   `Result[string, NetErr]` there, and no qualification rides along.
   The checker proves the resolution at every site; a qualified
   spelling the bare form would carry identically — `Option.Some(x)`
-  where `Some(x)` builds the same value — is a style warning (W0207),
+  where `Some(x)` builds the same value — is a style warning (W0008),
   and the language server's quick fix deletes the `Option.`/`Result.`
   head.
 - **The qualified forms are the fallbacks, and three shapes need
   them.** Write `Option.Some[T](...)`/`Result.Err[T, E](e)` where the
   call carries explicit type arguments (a bare constructor takes no
-  list — E0226 names the qualified spelling); write the qualified path
+  list — E0227 names the qualified spelling); write the qualified path
   where a name you declared shadows a constructor (a fn, or a user
   enum's variant, named `Some`/`None`/`Ok`/`Err` — the bare spelling
   is theirs there); and write it where the constructor itself is a
@@ -219,7 +219,7 @@ through `rho build --web`.
   it would say nothing. The annotated block `fn(x: i32) -> i32 { ... }`
   carries its own types and its own statements, so it is the spelling
   where no expectation exists or the body has more than one step — the
-  checker refuses a light form it cannot type (E0228 names the missing
+  checker refuses a light form it cannot type (E0229 names the missing
   expectation).
 - **Pun a field the scope already names.** `Point { x, y: 2 }` spells
   `x: x` once; where no binding of that name exists, spell the
@@ -356,16 +356,16 @@ through `rho build --web`.
 
 - Formatting is enforced mechanically (`rho fmt --check` and the test
   suites that re-format every example).
-- Naming is checked by the compiler's naming lint, warning `W0201`: an
+- Naming is checked by the compiler's naming lint, warning `W0002`: an
   underscore inside a function, method, parameter or local name; a type,
   trait or enum member that is not PascalCase with acronyms capitalized
   once. The warning cites this file's naming laws and never fails a
   compile — naming stays convention in 0.1.x, reported rather than
   rejected. File and module names stay with the project driver.
 - The camelCase spelling of functions, methods, parameters and local
-  bindings is checked by the language server's lint, warning `W0212`: a
+  bindings is checked by the language server's lint, warning `W0014`: a
   declared name that starts uppercase (`fn Double(...)`, `let Total = ...`)
-  — the shape neither W0201 check names, since the checker's lint owns the
+  — the shape neither W0002 check names, since the checker's lint owns the
   underscore shapes and the PascalCase type law.
 - The lint's edges: reported on declarations only, never on uses;
   single-letter names of either case (`x`, `i`, `T` as a value), `self`
@@ -374,7 +374,7 @@ through `rho build --web`.
   Like the other lints it never fails a compile — the name works,
   reported rather than rejected.
 - A value a statement computes and drops is checked by the language
-  server's lint, warning `W0213`: an expression statement whose value is
+  server's lint, warning `W0015`: an expression statement whose value is
   neither `unit` nor a call's result (`1 + 2;`, `n;`, `order.total;`) —
   a value no call produced, so nothing else can ever read it. The explicit
   discard spelling — `let _ = expr;` — is the fix the warning names.
@@ -385,7 +385,7 @@ through `rho build --web`.
   ignore its return (`a.pop();` in a shrink loop), and a bare constant
   statement (`0;`) is a no-op filler, not a lost value.
 - Exact equality between two computed floats is checked by the language
-  server's lint, warning `W0214`: `==` or `!=` whose operands are both
+  server's lint, warning `W0016`: `==` or `!=` whose operands are both
   computed `f32`/`f64` values — two numbers rounding built on separate
   paths, where exact equality almost never holds. rho's deliberate exact
   comparisons stay quiet: a written constant anchors one side (`x == 0.0`,
@@ -396,7 +396,7 @@ through `rho build --web`.
   never fails a compile — the comparison runs, reported rather than
   rejected.
 - An object stored into a slot of itself is checked by the language
-  server's lint, warning `W0215`: an assignment or `push` that puts a
+  server's lint, warning `W0017`: an assignment or `push` that puts a
   struct value into a field, element or buffer of that same object
   (`a.next = Some(a);`, `a.kids.push(a);`) — a reference cycle the
   reference counter cannot free, since the object is reachable from itself
@@ -420,26 +420,29 @@ through `rho build --web`.
   block is the phase-wide report-limit note, not a family), the parser
   owns `E0100` (one family, one code).
 - The type checker and the project driver own `E02xx`, allocated
-  contiguously through `E0256` (E0207 the checker's fallback voice; among
-  the families the registry's table carries: E0238–E0241 the `#[export]`
-  attribute and the export-closure families, E0211 the comptime
-  evaluation law, E0212 the const generic arguments, E0244 the real-time
-  allocation law, E0245–E0247 the throws extern's wrap families, E0248
-  the fn-value positions, E0250 the worker export's module law, E0252
-  the async marks' laws, E0253 the trap entry's surface, E0254 the impl
-  block bounds, E0255 the index overload surface, E0256 the ambiguous
-  imported trait family), and the
-  next checker family takes `E0257`; emit owns `E0900` (the internal RC balance
+  contiguously through `E0238` (E0208 the checker's fallback voice; among
+  the families the registry's table carries: E0212 the comptime
+  evaluation law, E0213 the const generic arguments, E0237 the impl
+  block bounds, E0238 the index overload surface, E0206 the ambiguous
+  imported trait family); the module boundary families — the export and
+  extern boundaries and their closure (`E0302`–`E0305`), the
+  instantiation and link doors (`E0306`–`E0307`), the real-time
+  allocation law (`E0308`), the throws extern's wrap families
+  (`E0309`–`E0311`), the fn-value positions (`E0312`), the worker
+  export's module law (`E0314`), the async marks' laws (`E0316`), the
+  trap entry's surface (`E0317`) — sit in the `E03xx` block beside the
+  capability gates (`E0318`–`E0323`), and the
+  next checker family takes `E0239`; emit owns `E9000` (the internal RC balance
   tripwire — runtime failures are wasm traps and carry no codes); the
-  warnings block `W02xx` is one append-only table the checker's lint
+  warnings block `W00xx` is one append-only table the checker's lint
   voice and the language server's lint voice share, allocated through
-  `W0217` (W0202 the struct-reference-cycle lint, W0216 the oversized
-  document, W0205 the worker's discarded stdout, W0206 the unawaited
-  future, W0207 the qualified-builtin-constructor style lint among
+  `W0018` (W0003 the struct-reference-cycle lint, W0018 the oversized
+  document, W0006 the worker's discarded stdout, W0007 the unawaited
+  future, W0008 the qualified-builtin-constructor style lint among
   them), a family taking the next free code whichever voice owns it.
 - A new family takes the next unallocated number in its block —
   never a skipped number, never a re-use; a block that fills to the next
-  hundreds boundary opens the next one (`E0900` did for emit) and this
+  hundreds boundary opens the next one (`E9000` did for emit) and this
   allocation moves with it. The census keeps the law: the compiler's
   table, `spec/internals/diagnostics.md`, `docs/errors.md` (regenerated
   from the registry), spec/overview.md's Diagnostics section and the

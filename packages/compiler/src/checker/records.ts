@@ -453,7 +453,7 @@ export interface ClosureInfo {
    * body can emit is one-per-site, so the replay stays warning-silent too),
    * a check that added any error is refused the replay so nothing fires
    * twice. Warnings never count (a style lint is not a refusal) — counting
-   * them refused well-typed programs whose only mark was a W0201 naming
+   * them refused well-typed programs whose only mark was a W0002 naming
    * lint inside the closure.
    */
   errorDelta: number;
@@ -480,7 +480,7 @@ export interface GenericImplEntry {
    * The block's own bounds (`impl[T: Dtype] NdArray[T]`'s `[T: Dtype]`) —
    * additional to the declaration's. A bounded block is a candidate only
    * where the instance's type argument carries the bounds: the match gate
-   * reads this, and the E0254 voice names the missing bound from it.
+   * reads this, and the E0237 voice names the missing bound from it.
    * Absent on an unbounded block.
    */
   bounds?: TypeParamBound[];
@@ -1112,7 +1112,7 @@ export interface CheckResult {
    */
   widenings: Map<Expr, WideningInfo>;
   /**
-   * Scalar casts the widening law made redundant, for the W0203 lint voice:
+   * Scalar casts the widening law made redundant, for the W0004 lint voice:
    * a cast whose operand already widens to (or already carries) the cast's
    * target, recorded at a consumption the checker proved absorbs the removal
    * (a slot unify, a binary operand, a comparison). Overload call arguments
@@ -1120,13 +1120,13 @@ export interface CheckResult {
    * the member), so its removal is not semantics-preserving.
    */
   redundantCasts: RedundantCast[];
-  /** Matches the checker proved spell the builtin unwrapOr by hand (W0211). */
+  /** Matches the checker proved spell the builtin unwrapOr by hand (W0013). */
   unwrapOrMatches: UnwrapOrMatch[];
 }
 
 /**
  * One `match` the checker resolved over the builtin `Option`/`Result` in the
- * exact `unwrapOr` shape (the W0211 lint): exactly two unguarded arms, the
+ * exact `unwrapOr` shape (the W0013 lint): exactly two unguarded arms, the
  * carrying variant (`Some`/`Ok`) binding its payload and answering it bare,
  * the absent variant (`None`, or `Err(_)` with a wildcard payload) answering
  * the fallback expression. The checker records only what it PROVED — the
@@ -1147,7 +1147,7 @@ export interface UnwrapOrMatch {
   base: "Option" | "Result";
 }
 
-/** One scalar cast the implicit widening made redundant (the W0203 lint). */
+/** One scalar cast the implicit widening made redundant (the W0004 lint). */
 export interface RedundantCast {
   /** The cast expression (its span's tail is the removable `as T` text). */
   cast: CastExpr;
@@ -1315,7 +1315,7 @@ export interface ForIteratorRecord {
 }
 
 /**
- * The carriers of the E0219 refusal set — every placement a value struct
+ * The carriers of the E0220 refusal set — every placement a value struct
  * (or a fixed array, the same group family) cannot travel to (see
  * `refuseValueStructPlacement` for the messages). Function returns are
  * absent — the multi-value wasm ABI carries a group result as one flattened
@@ -1334,7 +1334,7 @@ export type ValueStructCarrier =
   | "link door boundary";
 
 /**
- * The carriers of the E0221 refusal set — every law a slice view cannot
+ * The carriers of the E0222 refusal set — every law a slice view cannot
  * satisfy (see `refuseSlicePlacement` for the messages). The value-struct
  * list plus four slice-only rows: struct fields (a value struct embeds
  * inline, a slice must not outlive one scope), fixed array elements (the
@@ -1433,12 +1433,12 @@ export interface ConstDef {
    * has checked, under the build's stated budgets. The value lands in the
    * same `value` slot the aggregate family reads — the mention and pool
    * paths are the aggregate family's, byte for byte. A refused evaluation
-   * is a compile error (E0211), so no value-less mention ever lowers.
+   * is a compile error (E0212), so no value-less mention ever lowers.
    */
   comptime?: boolean;
   /**
    * The wasm tiers the declaration's `#[requires(...)]` contract states
-   * (capabilities.ts carries the vocabulary). The checker's E0300 enforces
+   * (capabilities.ts carries the vocabulary). The checker's E0318 enforces
    * the contract at every use site — a constant is its inlined value, so
    * using one under a build whose features lack the tier refuses there.
    */

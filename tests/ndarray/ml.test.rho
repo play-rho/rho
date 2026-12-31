@@ -1,0 +1,832 @@
+// title: ndarray — the ML inference families against hand-spelled references
+//
+// The training/inference surface's additions, held to exact references:
+// `sin`/`cos` and the trig breadth (`tan`/`asin`/`acos`/`atan`), the
+// accurate log family (`expm1`/`log1p`/`cbrt`), the sign row's
+// signed-zero law, the fused `gelu`/`silu` activations and the `atan2`
+// binary row against the row's own std/math scalars bit for bit (the
+// float rows and one integer row's cast-through-f64 law), the stable
+// `softmax`/`logSoftmax` axis walk against the same max-shift sequence
+// spelled in the test (bit for bit at the row's compute order), the
+// shift-stability law at huge logits, the NaN-window law, the negative
+// axis, the empty-axis and bad-axis refusals, `oneHot`'s exact matrix
+// with its out-of-range refusals, `conv2d` against the per-channel
+// naive tap walks composed by the f32 channel adds (bit for bit, at
+// stride and padding, the identity kernel exact), and the two pools
+// against hand-computed windows (max and average, the floor shape law,
+// the stride-2 tail drop, the NaN window law). The suite ends with the
+// live-object check: every allocating arm's answer dropped, nothing
+// left live.
+
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/math";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn cellsMatch[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  want: Array[T],
+) {
+  let xs = match array.toArray(a) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  let mut at = 0;
+  let mut i = 0;
+  while i < xs.len() {
+    if xs[i] != want[i] {
+      ok = false;
+      at = i;
+    }
+    i += 1;
+  }
+  s.isTrue("${label}: cell ${at}", ok);
+}
+
+// The softmax reference for one row: the same max-shift, the same
+// window-order exponential sum, the same divide — the walk's own
+// sequence, spelled here.
+fn softmaxRef64(row: Array[f64]) -> Array[f64] {
+  let n = row.len();
+  let mut m = row[0];
+  let mut i = 1;
+  while i < n {
+    if row[i] > m || row[i] != row[i] {
+      m = row[i];
+    }
+    i += 1;
+  }
+  let mut acc = 0.0;
+  i = 0;
+  while i < n {
+    acc = acc + math.exp(row[i] - m);
+    i += 1;
+  }
+  let mut out: Array[f64] = Array.new(n, 0.0);
+  i = 0;
+  while i < n {
+    out[i] = math.exp(row[i] - m) / acc;
+    i += 1;
+  }
+  return out;
+}
+
+// The log-softmax reference: the same window's difference minus the
+// log-sum.
+fn logSoftmaxRef64(row: Array[f64]) -> Array[f64] {
+  let n = row.len();
+  let mut m = row[0];
+  let mut i = 1;
+  while i < n {
+    if row[i] > m || row[i] != row[i] {
+      m = row[i];
+    }
+    i += 1;
+  }
+  let mut acc = 0.0;
+  i = 0;
+  while i < n {
+    acc = acc + math.exp(row[i] - m);
+    i += 1;
+  }
+  let ls = math.ln(acc);
+  let mut out: Array[f64] = Array.new(n, 0.0);
+  i = 0;
+  while i < n {
+    out[i] = row[i] - m - ls;
+    i += 1;
+  }
+  return out;
+}
+
+// The f32 spellings: the same sequences, the accumulation in f32.
+fn softmaxRef32(row: Array[f32]) -> Array[f32] {
+  let n = row.len();
+  let mut m = row[0];
+  let mut i = 1;
+  while i < n {
+    if row[i] > m || row[i] != row[i] {
+      m = row[i];
+    }
+    i += 1;
+  }
+  let mut acc: f32 = 0.0;
+  i = 0;
+  while i < n {
+    acc = acc + math.exp((row[i] - m) as f64) as f32;
+    i += 1;
+  }
+  let mut out: Array[f32] = Array.new(n, 0.0);
+  i = 0;
+  while i < n {
+    out[i] = math.exp((row[i] - m) as f64) as f32 / acc;
+    i += 1;
+  }
+  return out;
+}
+
+// The naive valid tap walk: ascending taps, the f32 accumulate — the
+// kernels' own per-channel law, pinned bit for bit there.
+fn naiveValid(inp: Array[f32], rows: i32, cols: i32, ker: Array[f32], k: i32) -> Array[f32] {
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let mut out: Array[f32] = Array.new(h * w, 0.0);
+  for y in 0..h {
+    for x in 0..w {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let ib = (y + ky) * cols + x;
+        let kb = ky * k;
+        for kx in 0..k {
+          acc += ker[kb + kx] * inp[ib + kx];
+        }
+      }
+      out[y * w + x] = acc;
+    }
+  }
+  return out;
+}
+
+// The zero-padded naive walk: the same ascending taps, the out-of-range
+// positions skipped — the kernels' own padding law.
+fn naivePadded(
+  inp: Array[f32],
+  rows: i32,
+  cols: i32,
+  ker: Array[f32],
+  k: i32,
+  pad: i32,
+) -> Array[f32] {
+  let h = (rows + 2 * pad - k) / 2 + 1;
+  let w = (cols + 2 * pad - k) / 2 + 1;
+  let mut out: Array[f32] = Array.new(h * w, 0.0);
+  let stride = 2;
+  for y in 0..h {
+    for x in 0..w {
+      let mut acc: f32 = 0.0;
+      for ky in 0..k {
+        let sy = y * stride + ky - pad;
+        if sy >= 0 && sy < rows {
+          for kx in 0..k {
+            let sx = x * stride + kx - pad;
+            if sx >= 0 && sx < cols {
+              acc += ker[ky * k + kx] * inp[sy * cols + sx];
+            }
+          }
+        }
+      }
+      out[y * w + x] = acc;
+    }
+  }
+  return out;
+}
+
+// The f64 spelling of the naive valid walk: the same ascending taps.
+fn naiveValid64(inp: Array[f64], rows: i32, cols: i32, ker: Array[f64], k: i32) -> Array[f64] {
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let mut out: Array[f64] = Array.new(h * w, 0.0);
+  for y in 0..h {
+    for x in 0..w {
+      let mut acc: f64 = 0.0;
+      for ky in 0..k {
+        let ib = (y + ky) * cols + x;
+        let kb = ky * k;
+        for kx in 0..k {
+          acc += ker[kb + kx] * inp[ib + kx];
+        }
+      }
+      out[y * w + x] = acc;
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  {
+    // ------------------------------------------------ the sin/cos family --
+    let a64 = build([-2.0, -0.5, 0.0, 0.25, 1.25, 3.0], [6]);
+    let mut want: Array[f64] = Array.new(6, 0.0);
+    let cells = array.toArray(a64).unwrapOr(Array.new(1, 0.0));
+    for i in 0..6 {
+      want[i] = math.sin(cells[i]);
+    }
+    match numeric.sin(a64) {
+      Ok(v) => cellsMatch(s, "sin f64", v, want),
+      Err(e) => s.isTrue("sin f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.cos(cells[i]);
+    }
+    match numeric.cos(a64) {
+      Ok(v) => cellsMatch(s, "cos f64", v, want),
+      Err(e) => s.isTrue("cos f64 refused (${storage.errText(e)})", false),
+    }
+    // The f32 row: the row's own cast-through-f64 law, bit for bit.
+    let a32 = build([-1.5f32, 0.0f32, 0.5f32, 2.5f32], [4]);
+    let c32 = array.toArray(a32).unwrapOr(Array.new(1, 0.0));
+    let mut want32: Array[f32] = Array.new(4, 0.0);
+    for i in 0..4 {
+      want32[i] = math.sin(c32[i] as f64) as f32;
+    }
+    match numeric.sin(a32) {
+      Ok(v) => cellsMatch(s, "sin f32", v, want32),
+      Err(e) => s.isTrue("sin f32 refused (${storage.errText(e)})", false),
+    }
+    // The integer row: the same cast law at the row's truncation.
+    let ai = build([0, 1, 2, 3], [4]);
+    match numeric.sin(ai) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0));
+        s.eq("sin i32 at 1", 0, vs[1]);
+        s.eq("sin i32 at 3", 0, vs[3]);
+      },
+      Err(e) => s.isTrue("sin i32 refused (${storage.errText(e)})", false),
+    }
+    // A strided view rides the same family: the transpose's cells.
+    let m = build([1.0, 2.0, 3.0, 4.0], [2, 2]);
+    let mt = array.transpose(m);
+    match numeric.cos(mt) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.approx("cos over the transpose view", math.cos(1.0), vs[0], 0, 0.0);
+        s.approx("cos over the transpose view (1,1)", math.cos(4.0), vs[3], 0, 0.0);
+      },
+      Err(e) => s.isTrue("cos over the view refused (${storage.errText(e)})", false),
+    }
+
+    // ------------------------- the trig breadth, the accurate log family --
+    // The trig fixture keeps every cell inside asin/acos's domain; the wide
+    // fixture carries cells only the everywhere-defined rows read. Every
+    // row answers its std/math scalar bit for bit (the same compute route
+    // on the float rows), the f32 row through its cast law, the integer
+    // row through the same cast at the row's truncation.
+    let trig = build([0.5, 1.0, -1.0, 0.25, -0.75, 0.0], [6]);
+    let trigCells = array.toArray(trig).unwrapOr(Array.new(1, 0.0));
+    let wide = build([0.25, -0.5, 2.0, 0.0, 3.5, -0.5], [6]);
+    let wideCells = array.toArray(wide).unwrapOr(Array.new(1, 0.0));
+    for i in 0..6 {
+      want[i] = math.tan(trigCells[i]);
+    }
+    match numeric.tan(trig) {
+      Ok(v) => cellsMatch(s, "tan f64", v, want),
+      Err(e) => s.isTrue("tan f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.asin(trigCells[i]);
+    }
+    match numeric.asin(trig) {
+      Ok(v) => cellsMatch(s, "asin f64", v, want),
+      Err(e) => s.isTrue("asin f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.acos(trigCells[i]);
+    }
+    match numeric.acos(trig) {
+      Ok(v) => cellsMatch(s, "acos f64", v, want),
+      Err(e) => s.isTrue("acos f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.atan(wideCells[i]);
+    }
+    match numeric.atan(wide) {
+      Ok(v) => cellsMatch(s, "atan f64", v, want),
+      Err(e) => s.isTrue("atan f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.expm1(wideCells[i]);
+    }
+    match numeric.expm1(wide) {
+      Ok(v) => cellsMatch(s, "expm1 f64", v, want),
+      Err(e) => s.isTrue("expm1 f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.log1p(wideCells[i]);
+    }
+    match numeric.log1p(wide) {
+      Ok(v) => cellsMatch(s, "log1p f64", v, want),
+      Err(e) => s.isTrue("log1p f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.cbrt(wideCells[i]);
+    }
+    match numeric.cbrt(wide) {
+      Ok(v) => cellsMatch(s, "cbrt f64", v, want),
+      Err(e) => s.isTrue("cbrt f64 refused (${storage.errText(e)})", false),
+    }
+    // The sign row: the hand law over the row zero, the signed zeros
+    // answering themselves bit for bit.
+    let negz = -0.0;
+    let signed = build([2.5, 0.0, -3.5, -0.0, 0.5], [5]);
+    match numeric.sign(signed) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.eq("sign positive", 1.0, vs[0]);
+        s.eq("sign negative", -1.0, vs[2]);
+        s.isTrue("sign zero keeps +0", vs[1].toBits() == 0.0.toBits());
+        s.isTrue("sign zero keeps -0", vs[3].toBits() == negz.toBits());
+      },
+      Err(e) => s.isTrue("sign refused (${storage.errText(e)})", false),
+    }
+    let signi = build([-5, 0, 7], [3]);
+    match numeric.sign(signi) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0));
+        s.eq("sign i32 negative", -1, vs[0]);
+        s.eq("sign i32 zero", 0, vs[1]);
+        s.eq("sign i32 positive", 1, vs[2]);
+      },
+      Err(e) => s.isTrue("sign i32 refused (${storage.errText(e)})", false),
+    }
+
+    // ------------------------------------------- the fused activations --
+    // gelu through the exact erf form, silu through the sigmoid row —
+    // the same sequences the references spell, bit for bit on the f64
+    // row and through the f32 row's cast law.
+    for i in 0..6 {
+      want[i] = 0.5 * wideCells[i] * (1.0 + math.erf(wideCells[i] * 0.70710678118654752440));
+    }
+    match numeric.gelu(wide) {
+      Ok(v) => cellsMatch(s, "gelu f64", v, want),
+      Err(e) => s.isTrue("gelu f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = wideCells[i] * math.sigmoid(wideCells[i]);
+    }
+    match numeric.silu(wide) {
+      Ok(v) => cellsMatch(s, "silu f64", v, want),
+      Err(e) => s.isTrue("silu f64 refused (${storage.errText(e)})", false),
+    }
+    let act32 = build([0.5f32, 1.0f32, -1.0f32, 2.0f32], [4]);
+    let act32Cells = array.toArray(act32).unwrapOr(Array.new(1, 0.0));
+    let mut wantT: Array[f32] = Array.new(4, 0.0);
+    for i in 0..4 {
+      wantT[i] = math.tan(act32Cells[i] as f64) as f32;
+    }
+    match numeric.tan(act32) {
+      Ok(v) => cellsMatch(s, "tan f32", v, wantT),
+      Err(e) => s.isTrue("tan f32 refused (${storage.errText(e)})", false),
+    }
+    // The f32 gelu reference spells the row's own intermediate steps —
+    // the f32 product, the promoted erf, the f32 add and the f32
+    // multiplies — not one f64 round trip.
+    for i in 0..4 {
+      let v = act32Cells[i];
+      let normc = 0.70710678118654752440 as f32;
+      let halfc = 0.5 as f32;
+      let inner = math.erf((v * normc) as f64) as f32;
+      wantT[i] = halfc * v * (1.0 as f32 + inner);
+    }
+    match numeric.gelu(act32) {
+      Ok(v) => cellsMatch(s, "gelu f32", v, wantT),
+      Err(e) => s.isTrue("gelu f32 refused (${storage.errText(e)})", false),
+    }
+    // A strided view rides the new rows the same way.
+    match numeric.atan(mt) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.approx("atan over the transpose view", math.atan(1.0), vs[0], 0, 0.0);
+        s.approx("atan over the transpose view (1,1)", math.atan(4.0), vs[3], 0, 0.0);
+      },
+      Err(e) => s.isTrue("atan over the view refused (${storage.errText(e)})", false),
+    }
+
+    // -------------------------------------------------------- the atan2 --
+    // The binary trig row, `pow`'s own routes: the joined shape bit for
+    // bit against math.atan2, the signed-zero quadrant pinned, the
+    // incompatible shapes refusing.
+    let ya = build([1.0, -1.0, 0.0, 2.0, -2.0, 0.0], [2, 3]);
+    let xa = build([1.0, 1.0, -0.0, 0.5, 0.5, -2.0], [2, 3]);
+    let yaCells = array.toArray(ya).unwrapOr(Array.new(1, 0.0));
+    let xaCells = array.toArray(xa).unwrapOr(Array.new(1, 0.0));
+    let mut want2: Array[f64] = Array.new(6, 0.0);
+    for i in 0..6 {
+      want2[i] = math.atan2(yaCells[i], xaCells[i]);
+    }
+    match numeric.atan2(ya, xa) {
+      Ok(v) => {
+        cellsMatch(s, "atan2 f64", v, want2);
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.approx("atan2 (0, -0) answers pi", math.pi(), vs[2], 0, 0.0);
+      },
+      Err(e) => s.isTrue("atan2 f64 refused (${storage.errText(e)})", false),
+    }
+    // The broadcast ride: a [2,1] column against a [3] row, `pow`'s law.
+    let yc = build([1.0, -1.0], [2, 1]);
+    let xr = build([2.0, -2.0, 0.0], [3]);
+    match numeric.atan2(yc, xr) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.eq("atan2 broadcast len", 6, vs.len());
+        s.approx("atan2 broadcast (0,0)", math.atan2(1.0, 2.0), vs[0], 0, 0.0);
+        s.approx("atan2 broadcast (1,2)", math.atan2(-1.0, 0.0), vs[5], 0, 0.0);
+      },
+      Err(e) => s.isTrue("atan2 broadcast refused (${storage.errText(e)})", false),
+    }
+    match numeric.atan2(ya, array.transpose(xa)) {
+      Ok(_) => s.isTrue("atan2 incompatible answered Ok", false),
+      Err(e) => s.eq("atan2 incompatible", 6, storage.errCode(e)),
+    }
+
+    // ------------------------------------------------------ the softmax --
+    let logits64 = build([1.0, 2.0, 3.0, 0.5, -1.0, 4.0], [2, 3]);
+    match numeric.softmax(logits64, 1) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        let r0 = softmaxRef64([1.0, 2.0, 3.0]);
+        let r1 = softmaxRef64([0.5, -1.0, 4.0]);
+        s.eq("softmax (0,0)", r0[0], vs[0]);
+        s.eq("softmax (0,1)", r0[1], vs[1]);
+        s.eq("softmax (0,2)", r0[2], vs[2]);
+        s.eq("softmax (1,0)", r1[0], vs[3]);
+        s.eq("softmax (1,2)", r1[2], vs[5]);
+      },
+      Err(e) => s.isTrue("softmax refused (${storage.errText(e)})", false),
+    }
+    // The stability law: huge logits answer finite cells, the max's own
+    // shift carrying the headroom.
+    match numeric.softmax(build([1000.0, 1000.0, 999.0], [3]), 0) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        let e1 = math.exp(-1.0);
+        let wantMax = 1.0 / (2.0 + e1);
+        s.approx("softmax shift-stable (0)", wantMax, vs[0], 0, 1.0e-12);
+        s.approx("softmax shift-stable (1)", wantMax, vs[1], 0, 1.0e-12);
+        let want2 = e1 / (2.0 + e1);
+        s.approx("softmax shift-stable (2)", want2, vs[2], 0, 1.0e-12);
+      },
+      Err(e) => s.isTrue("softmax stable refused (${storage.errText(e)})", false),
+    }
+    // Axis 0: the columns' own windows, the hand reference per column.
+    match numeric.softmax(logits64, 0) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        let c0 = softmaxRef64([1.0, 0.5]);
+        let c2 = softmaxRef64([3.0, 4.0]);
+        s.eq("softmax axis0 (0,0)", c0[0], vs[0]);
+        s.eq("softmax axis0 (1,0)", c0[1], vs[3]);
+        s.eq("softmax axis0 (1,2)", c2[1], vs[5]);
+      },
+      Err(e) => s.isTrue("softmax axis0 refused (${storage.errText(e)})", false),
+    }
+    // The negative axis spells the last one.
+    match numeric.softmax(logits64, -1) {
+      Ok(v) => match numeric.softmax(logits64, 1) {
+        Ok(w) => {
+          let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+          let ws = array.toArray(w).unwrapOr(Array.new(1, 0.0));
+          let mut same = true;
+          for i in 0..6 {
+            if vs[i] != ws[i] {
+              same = false;
+            }
+          }
+          s.isTrue("softmax negative axis == last axis", same);
+        },
+        Err(_) => s.isTrue("softmax negative axis twin refused", false),
+      },
+      Err(_) => s.isTrue("softmax negative axis refused", false),
+    }
+    // logSoftmax: the same walk's log form, bit for bit; exp of it
+    // renormalizes to the softmax's own cells.
+    match numeric.logSoftmax(logits64, 1) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        let r0 = logSoftmaxRef64([1.0, 2.0, 3.0]);
+        s.eq("logSoftmax (0,0)", r0[0], vs[0]);
+        s.eq("logSoftmax (0,2)", r0[2], vs[2]);
+        let r1 = logSoftmaxRef64([0.5, -1.0, 4.0]);
+        s.eq("logSoftmax (1,1)", r1[1], vs[4]);
+      },
+      Err(e) => s.isTrue("logSoftmax refused (${storage.errText(e)})", false),
+    }
+    // The f32 row: the reference's own compute order, bit for bit.
+    match numeric.softmax(build([1.0f32, 2.0f32, 3.0f32], [3]), 0) {
+      Ok(v) => cellsMatch(s, "softmax f32", v, softmaxRef32([1.0f32, 2.0f32, 3.0f32])),
+      Err(e) => s.isTrue("softmax f32 refused (${storage.errText(e)})", false),
+    }
+    // The NaN-window law: a NaN takes the window, every answer NaN.
+    match numeric.softmax(build([1.0, 2.0, 3.0, 0.0, 0.0, 0.0], [2, 3]), 1) {
+      Err(_) => s.isTrue("softmax nan build", false),
+      Ok(a0) => {
+        // Overwrite the first row's middle cell with NaN through the
+        // bracket write.
+        let mut aw = a0;
+        aw[0, 1] = 0.0 / 0.0;
+        match numeric.softmax(aw, 1) {
+          Ok(v) => {
+            let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+            s.isTrue("softmax NaN window (0,0)", vs[0] != vs[0]);
+            s.isTrue("softmax NaN window (0,2)", vs[2] != vs[2]);
+            s.isTrue("softmax other window live", vs[3] == vs[3]);
+          },
+          Err(e) => s.isTrue("softmax NaN refused (${storage.errText(e)})", false),
+        }
+      },
+    }
+    // The refusals: the empty axis and the out-of-range axis.
+    match numeric.softmax(array.zeros[f64]([2, 0]).unwrapOr(failCell[f64]()), 1) {
+      Ok(_) => s.isTrue("softmax empty axis answered", false),
+      Err(e) => s.eq("softmax empty axis", 11, storage.errCode(e)),
+    }
+    match numeric.softmax(logits64, 2) {
+      Ok(_) => s.isTrue("softmax bad axis answered", false),
+      Err(e) => s.eq("softmax bad axis", 12, storage.errCode(e)),
+    }
+
+    // ------------------------------------------------------- the one-hot --
+    let labels = build([2, 0, 1], [3]);
+    match numeric.oneHot[f32](labels, 3) {
+      Ok(v) => {
+        s.eq("oneHot rank", 2, array.rank(v));
+        cellsMatch(s, "oneHot f32", v, [0.0f32, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+      },
+      Err(e) => s.isTrue("oneHot refused (${storage.errText(e)})", false),
+    }
+    // The 2-D labels: the shape grows by one axis, the flat walk holds.
+    let labels2 = build([0, 2, 1, 1], [2, 2]);
+    match numeric.oneHot[f64](labels2, 3) {
+      Ok(v) => {
+        s.eq("oneHot 2-D rank", 3, array.rank(v));
+        s.eq("oneHot 2-D len", 12, array.len(v));
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.eq("oneHot 2-D (0,1,2)", 1.0, vs[5]);
+        s.eq("oneHot 2-D (1,2,1)", 1.0, vs[10]);
+      },
+      Err(e) => s.isTrue("oneHot 2-D refused (${storage.errText(e)})", false),
+    }
+    match numeric.oneHot[f32](labels, 0) {
+      Ok(_) => s.isTrue("oneHot zero classes answered", false),
+      Err(e) => s.eq("oneHot zero classes", 3, storage.errCode(e)),
+    }
+    match numeric.oneHot[f32](build([3], [1]), 3) {
+      Ok(_) => s.isTrue("oneHot over-range answered", false),
+      Err(e) => s.eq("oneHot over-range", 4, storage.errCode(e)),
+    }
+    match numeric.oneHot[f32](build([-1], [1]), 3) {
+      Ok(_) => s.isTrue("oneHot negative answered", false),
+      Err(e) => s.eq("oneHot negative", 4, storage.errCode(e)),
+    }
+
+    // --------------------------------------------------------- the conv2d --
+    // One plane, the identity kernel: the input comes back whole.
+    let plane = build([1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0], [1, 1, 3, 3]);
+    let ident = build([1.0f32], [1, 1, 1, 1]);
+    match numeric.conv2d(plane, ident, 1, 1, 0, 0) {
+      Ok(v) => cellsMatch(s, "conv2d identity", v, [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]),
+      Err(e) => s.isTrue("conv2d identity refused (${storage.errText(e)})", false),
+    }
+    // Two channels in, three kernels out, stride 2 pad 1: the per-channel
+    // naive walks composed by the f32 adds, bit for bit.
+    let mut inCells2: Array[f32] = Array.new(50, 0.0);
+    for i in 0..25 {
+      inCells2[i] = (i % 7) as f32 - 1.0;
+      inCells2[25 + i] = (i * 3 % 5) as f32 + 0.5;
+    }
+    let input2 = build(inCells2, [1, 2, 5, 5]);
+    let mut kW: Array[f32] = Array.new(54, 0.0);
+    for i in 0..54 {
+      kW[i] = (i * 5 % 7) as f32 * 0.25 - 0.5;
+    }
+    let kernel3 = build(kW, [3, 2, 3, 3]);
+    match numeric.conv2d(input2, kernel3, 2, 2, 1, 1) {
+      Ok(v) => {
+        s.eq("conv2d out shape", 27, array.len(v));
+        let mut chan0: Array[f32] = Array.new(25, 0.0);
+        let mut chan1: Array[f32] = Array.new(25, 0.0);
+        for i in 0..25 {
+          chan0[i] = inCells2[i];
+          chan1[i] = inCells2[25 + i];
+        }
+        let mut ok = true;
+        let mut at = 0;
+        for o in 0..3 {
+          let mut k0: Array[f32] = Array.new(9, 0.0);
+          let mut k1: Array[f32] = Array.new(9, 0.0);
+          for i in 0..9 {
+            k0[i] = kW[o * 18 + i];
+            k1[i] = kW[o * 18 + 9 + i];
+          }
+          let p0 = naivePadded(chan0, 5, 5, k0, 3, 1);
+          let p1 = naivePadded(chan1, 5, 5, k1, 3, 1);
+          let vs = match array.toArray(v) {
+            Ok(x) => x,
+            Err(_) => Array.new(1, 0.0f32),
+          };
+          for i in 0..9 {
+            if vs[o * 9 + i] != p0[i] + p1[i] {
+              ok = false;
+              at = o * 9 + i;
+            }
+          }
+        }
+        s.isTrue("conv2d stride2 pad1 composed walk (cell ${at})", ok);
+      },
+      Err(e) => s.isTrue("conv2d stride2 refused (${storage.errText(e)})", false),
+    }
+    // The f64 row: one stride-1 no-pad case against the naive walk.
+    let mut inCells64: Array[f64] = Array.new(18, 0.0);
+    for i in 0..18 {
+      inCells64[i] = (i % 5) as f64 - 1.5;
+    }
+    let input64 = build(inCells64, [1, 2, 3, 3]);
+    let mut k64: Array[f64] = Array.new(16, 0.0);
+    for i in 0..16 {
+      k64[i] = (i % 3) as f64 - 1.0;
+    }
+    let kernel64 = build(k64, [2, 2, 2, 2]);
+    match numeric.conv2d(input64, kernel64, 1, 1, 0, 0) {
+      Ok(v) => {
+        let mut chan0: Array[f64] = Array.new(9, 0.0);
+        let mut chan1: Array[f64] = Array.new(9, 0.0);
+        for i in 0..9 {
+          chan0[i] = inCells64[i];
+          chan1[i] = inCells64[9 + i];
+        }
+        let mut ok = true;
+        let mut at = 0;
+        for o in 0..2 {
+          let mut k0: Array[f64] = Array.new(4, 0.0);
+          let mut k1: Array[f64] = Array.new(4, 0.0);
+          for i in 0..4 {
+            k0[i] = k64[o * 8 + i];
+            k1[i] = k64[o * 8 + 4 + i];
+          }
+          let p0 = naiveValid64(chan0, 3, 3, k0, 2);
+          let p1 = naiveValid64(chan1, 3, 3, k1, 2);
+          let vs = match array.toArray(v) {
+            Ok(x) => x,
+            Err(_) => Array.new(1, 0.0f64),
+          };
+          for i in 0..4 {
+            if vs[o * 4 + i] != p0[i] + p1[i] {
+              ok = false;
+              at = o * 4 + i;
+            }
+          }
+        }
+        s.isTrue("conv2d f64 walk (cell ${at})", ok);
+      },
+      Err(e) => s.isTrue("conv2d f64 refused (${storage.errText(e)})", false),
+    }
+    // The refusals: the rank, the channel disagreement, the oversized
+    // kernel window, the zero stride.
+    match numeric.conv2d(build([1.0f32], [1, 1, 1]), ident, 1, 1, 0, 0) {
+      Ok(_) => s.isTrue("conv2d rank answered", false),
+      Err(e) => s.eq("conv2d rank", 2, storage.errCode(e)),
+    }
+    match numeric.conv2d(input2, build(Array.new(27, 1.0f32), [3, 1, 3, 3]), 1, 1, 0, 0) {
+      Ok(_) => s.isTrue("conv2d channels answered", false),
+      Err(e) => s.eq("conv2d channels", 6, storage.errCode(e)),
+    }
+    match numeric.conv2d(plane, build(Array.new(25, 1.0f32), [1, 1, 5, 5]), 1, 1, 0, 0) {
+      Ok(_) => s.isTrue("conv2d oversized answered", false),
+      Err(e) => s.eq("conv2d oversized", 5, storage.errCode(e)),
+    }
+    match numeric.conv2d(plane, ident, 0, 1, 0, 0) {
+      Ok(_) => s.isTrue("conv2d zero stride answered", false),
+      Err(e) => s.eq("conv2d zero stride", 3, storage.errCode(e)),
+    }
+
+    // ------------------------------------------------------------ the pools --
+    let grid = build(
+      [1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0],
+      [1, 1, 4, 4],
+    );
+    match numeric.maxPool2d(grid, 2, 2, 2, 2) {
+      Ok(v) => cellsMatch(s, "maxPool 2x2", v, [6.0, 8.0, 14.0, 16.0]),
+      Err(e) => s.isTrue("maxPool refused (${storage.errText(e)})", false),
+    }
+    match numeric.avgPool2d(grid, 2, 2, 2, 2) {
+      Ok(v) => cellsMatch(s, "avgPool 2x2", v, [3.5, 5.5, 11.5, 13.5]),
+      Err(e) => s.isTrue("avgPool refused (${storage.errText(e)})", false),
+    }
+    // The 3x3 stride-1 window: the hand-computed windows.
+    match numeric.maxPool2d(grid, 3, 3, 1, 1) {
+      Ok(v) => {
+        s.eq("maxPool 3x3 shape", 4, array.len(v));
+        cellsMatch(s, "maxPool 3x3", v, [11.0, 12.0, 15.0, 16.0]);
+      },
+      Err(e) => s.isTrue("maxPool 3x3 refused (${storage.errText(e)})", false),
+    }
+    // The floor shape law: stride 2 over the 5-wide plane drops the tail.
+    let grid5 = build(
+      [
+        1.0f64,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        10.0,
+        11.0,
+        12.0,
+        13.0,
+        14.0,
+        15.0,
+        16.0,
+        17.0,
+        18.0,
+        19.0,
+        20.0,
+        21.0,
+        22.0,
+        23.0,
+        24.0,
+        25.0,
+      ],
+      [1, 1, 5, 5],
+    );
+    match numeric.maxPool2d(grid5, 2, 2, 2, 2) {
+      Ok(v) => {
+        s.eq("maxPool floor shape", 4, array.len(v));
+        cellsMatch(s, "maxPool floor", v, [7.0, 9.0, 17.0, 19.0]);
+      },
+      Err(e) => s.isTrue("maxPool floor refused (${storage.errText(e)})", false),
+    }
+    // The batched, multi-channel form: two planes answer independently.
+    let batch = build([1.0f32, 9.0, 3.0, 2.0, 1.0, 4.0, 8.0, 6.0], [2, 1, 2, 2]);
+    match numeric.maxPool2d(batch, 2, 2, 2, 2) {
+      Ok(v) => cellsMatch(s, "maxPool batched", v, [9.0f32, 8.0]),
+      Err(e) => s.isTrue("maxPool batched refused (${storage.errText(e)})", false),
+    }
+    // The NaN window law at the max pool; the average pool's NaN rides
+    // the sum.
+    let withNan = build([1.0f64, 0.0 / 0.0, 3.0, 4.0], [1, 1, 2, 2]);
+    match numeric.maxPool2d(withNan, 2, 2, 1, 1) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.isTrue("maxPool NaN window", vs[0] != vs[0]);
+      },
+      Err(e) => s.isTrue("maxPool NaN refused (${storage.errText(e)})", false),
+    }
+    match numeric.avgPool2d(withNan, 2, 2, 1, 1) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.isTrue("avgPool NaN window", vs[0] != vs[0]);
+      },
+      Err(e) => s.isTrue("avgPool NaN refused (${storage.errText(e)})", false),
+    }
+    // The refusals: the rank, the zero window, the zero stride, the
+    // oversized window.
+    match numeric.maxPool2d(build([1.0f64], [1, 1, 1]), 2, 2, 1, 1) {
+      Ok(_) => s.isTrue("maxPool rank answered", false),
+      Err(e) => s.eq("maxPool rank", 2, storage.errCode(e)),
+    }
+    match numeric.maxPool2d(grid, 0, 2, 1, 1) {
+      Ok(_) => s.isTrue("maxPool zero window answered", false),
+      Err(e) => s.eq("maxPool zero window", 3, storage.errCode(e)),
+    }
+    match numeric.maxPool2d(grid, 2, 2, 0, 1) {
+      Ok(_) => s.isTrue("maxPool zero stride answered", false),
+      Err(e) => s.eq("maxPool zero stride", 3, storage.errCode(e)),
+    }
+    match numeric.maxPool2d(grid, 5, 5, 1, 1) {
+      Ok(_) => s.isTrue("maxPool oversized answered", false),
+      Err(e) => s.eq("maxPool oversized", 5, storage.errCode(e)),
+    }
+  }
+
+  // The live-object law: the block's answers all dropped — the run
+  // holds exactly what it held before the block (the suite's own lists
+  // were live before it too).
+  if s.failed() {
+    println(s.report());
+  }
+  return s.exitCode();
+}

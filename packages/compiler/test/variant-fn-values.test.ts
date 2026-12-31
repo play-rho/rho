@@ -7,7 +7,7 @@ import { check, compile, formatResult, instantiateRho } from "../src/index.js";
  * expected type is the fn type `(P) -> Enum` compiles as the constructor —
  * a zero-capture closure object whose hoisted body allocates the variant
  * (the method-value shape). Multi-payload variants refuse with the pointed
- * E0224 voice ("payloads"); any other mismatch between the expectation and
+ * E0225 voice ("payloads"); any other mismatch between the expectation and
  * the variant keeps the existing "has a payload" voice. Zero-payload
  * variants keep their ordinary value spelling and are untouched here.
  */
@@ -162,7 +162,7 @@ describe("variants as functions: the constructor value", () => {
 });
 
 describe("variants as functions: the refusals keep their voices", () => {
-  it("a multi-payload variant refuses with the plural voice, still E0224", () => {
+  it("a multi-payload variant refuses with the plural voice, still E0225", () => {
     expectExactError(
       `
       enum Pair {
@@ -178,11 +178,11 @@ describe("variants as functions: the refusals keep their voices", () => {
       }
     `,
       "variant 'Pair.Both' has 2 payloads; call it like a function",
-      "E0224",
+      "E0225",
     );
   });
 
-  it("a variant whose payload mismatches the expected fn parameter refuses E0224", () => {
+  it("a variant whose payload mismatches the expected fn parameter refuses E0225", () => {
     expectExactError(
       `
       enum E2 {
@@ -198,11 +198,11 @@ describe("variants as functions: the refusals keep their voices", () => {
       }
     `,
       "variant 'E2.A' has a payload; call it like a function",
-      "E0224",
+      "E0225",
     );
   });
 
-  it("a single-payload variant under a fn type with a foreign return refuses E0224", () => {
+  it("a single-payload variant under a fn type with a foreign return refuses E0225", () => {
     const errs = check(`
       enum E2 { A(i32) }
       enum Other { B(i32) }
@@ -210,24 +210,24 @@ describe("variants as functions: the refusals keep their voices", () => {
       fn main() -> i32 { return take(E2.A); }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(
-      errs.some((e) => e.code === "E0224" && e.message.includes("has a payload; call it like a function")),
+      errs.some((e) => e.code === "E0225" && e.message.includes("has a payload; call it like a function")),
       JSON.stringify(errs),
     );
   });
 
-  it("a fn type with two parameters refuses the single-payload variant E0224", () => {
+  it("a fn type with two parameters refuses the single-payload variant E0225", () => {
     const errs = check(`
       enum E2 { A(i32) }
       fn take(f: (i32, i32) -> E2) -> i32 { return 0; }
       fn main() -> i32 { return take(E2.A); }
     `).diagnostics.filter((d) => d.severity === "error");
     assert.ok(
-      errs.some((e) => e.code === "E0224" && e.message.includes("has a payload; call it like a function")),
+      errs.some((e) => e.code === "E0225" && e.message.includes("has a payload; call it like a function")),
       JSON.stringify(errs),
     );
   });
 
-  it("without a fn expectation the payload variant still refuses E0224 (let without annotation)", () => {
+  it("without a fn expectation the payload variant still refuses E0225 (let without annotation)", () => {
     expectExactError(
       `
       enum E2 {
@@ -240,7 +240,7 @@ describe("variants as functions: the refusals keep their voices", () => {
       }
     `,
       "variant 'E2.A' has a payload; call it like a function",
-      "E0224",
+      "E0225",
     );
   });
 });

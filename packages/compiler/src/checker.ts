@@ -226,7 +226,7 @@ export function checkModule(
     rawRanges?: readonly { start: number; end: number }[];
     /** The build's constant overrides (`EmitOptions.define`); see checker/builddefine.ts. */
     define?: Readonly<Record<string, string>>;
-    /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0302 host-surface gate. */
+    /** The build's `[host] wasi` setting (EmitOptions.host.wasi; absent = "full") — the E0320 host-surface gate. */
     hostWasi?: WasiSetting;
     /** Whether the build is a library build (`EmitOptions.library`) — a library's main has no `_start` wrapper. */
     libraryBuild?: boolean;
@@ -348,7 +348,7 @@ export function checkModule(
   // so the queued `comptime f(args)` calls evaluate now — each callee's
   // checked types and resolution records are complete, and the constants
   // registered before them carry their final values. A refusal is this
-  // compile's error (the E0211 family); a success fills the def's `value`,
+  // compile's error (the E0212 family); a success fills the def's `value`,
   // which the lowering reads exactly as the aggregate family's.
   checker.runComptimeEvals();
   // The variadic refinement: every body (and every queued instance) has
@@ -365,7 +365,7 @@ export function checkModule(
   // compile that already failed is skipped inside; a body that errored has
   // no trustworthy records to prove over).
   checker.checkRealTimeFunctions(module);
-  // The worker export's discarded-output warning (W0205): the print-family
+  // The worker export's discarded-output warning (W0006): the print-family
   // calls the builtin-call records resolved, judged against the
   // worker-marked bodies — the same post-body hook the real-time proof
   // rides, and skipped by the same a-compile-already-failed law inside.

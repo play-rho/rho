@@ -307,13 +307,46 @@ ${buildList(8)}
  * the loop's own position, its start value's write, each register placement
  * — and spliced the DCE out one victim at a time, so K loops x one long
  * entry list read 6.6x-10x per 4x step and 725.6ms at the 8000-loop point
- * (min-of-4, interleaved with the cured side, load ~20-30). The cured pass
- * reads ~4x per 4x (linear band) and 136.4ms at the same point under the
- * same load; the bound keeps ~3.7x headroom over that loaded reading while
- * still breaching on the pre-fix family. This pin drives the pass directly
- * — the IR is built untimed, only the strength step is timed —
- * because a whole-compile cadence pin on this shape reads the RC pass's
- * merge dataflow (an acquitted shape) and blames the wrong pass.
+ * (min-of-4, interleaved with the cured side, load ~20-30). The MIR-era
+ * cured pass read ~4x per 4x (linear band) and 136.4ms at the same point
+ * under the same load.
+ *
+ * The substrate migration re-spelled the pass on the structured-SSA form,
+ * and the re-spelled walk carried its own per-loop rescans (the per-loop
+ * frame sets rebuilt by scanning every block, the pointer row's defining
+ * value re-found by scanning every value per site) — the cap then declined
+ * this shape (the ~232k-instruction body sat above the substrate's
+ * per-function budget) and the pin measured the decline, dormant to the
+ * slips it exists to catch. The capmove lane raised the budget to the
+ * construction's measured-linear edge and cured the rescans the live pin
+ * named: the frames are the loop tree's own precomputed sets
+ * (looptree.ts's frameIdsOf/frameBlocksOf, one distribution pass per form)
+ * and the pointer row's value memoizes per form. The re-derived readings
+ * (lab/results/capsmooth-ab-2026-12-31.json, the family decomposition
+ * probes): the pass's timed wall at 8000 loops read 1.5-2.1s — the
+ * substrate construction dominates it (the pass builds its own form, the
+ * same per-function construction every substrate pass runs; the judgment
+ * and the application read ~0.3-0.6s) — and the bound moved from the
+ * MIR-era 500ms to 5000ms, ~2.4x headroom over the worst observed reading.
+ *
+ * The merge with master's frame-budget law re-derives the shape once more:
+ * the lowering now refuses one function past the declared-local budget
+ * (E0400, INLINE_LOCALS_CEILING 45000 slots — lower/shared.ts), and this
+ * shape's frame carries ~22 declared slots per loop, so the 8000-loop
+ * spelling lowers to 176003 slots and refuses before the pass ever runs
+ * (2046 loops already read 45015). The pin's shape moves to the largest
+ * round size under the budget with margin — 2000 loops, ~44000 slots —
+ * and the readings re-derive on the merged tree (five interleaved takes,
+ * the calibration kernel healthy 1.00-1.04): the pass's timed wall reads
+ * 183-212ms at 2000 loops, the construction dominating it as before, and
+ * the bound moves to 500ms — the same ~2.4x headroom over the worst
+ * observed reading, still breaching on a rescan slip (the pre-fix family
+ * read ~5x the cured wall at its own measured point, and a per-site
+ * whole-form scan at this shape adds its share on top of the cured wall).
+ * This pin drives the pass directly — the IR is built untimed,
+ * only the strength step is timed — because a whole-compile cadence pin on
+ * this shape reads the RC pass's merge dataflow (an acquitted shape) and
+ * blames the wrong pass.
  */
 describe("strength: the pass scales", () => {
   /** The pin's shape: n sequential counting loops, one array read each. */
@@ -369,7 +402,7 @@ describe("strength: the pass scales", () => {
     return ir;
   }
 
-  const PIN_LOOPS = 8000;
+  const PIN_LOOPS = 2000;
   const PROBE_LOOPS = 500;
   const CEILING_MS = 500;
 
@@ -409,7 +442,7 @@ describe("strength: the pass scales", () => {
     const finalMs = Math.min(ms, again);
     assert.ok(
       finalMs < CEILING_MS,
-      `strength over ${PIN_LOOPS} array loops took ${finalMs.toFixed(0)}ms against the ${CEILING_MS}ms ceiling — the per-loop rescan family measured 725.6ms here (lab/results/strength-rescan-ab.json); a per-site rescan has slipped back in`,
+      `strength over ${PIN_LOOPS} array loops took ${finalMs.toFixed(0)}ms against the ${CEILING_MS}ms ceiling — the per-loop rescan family read ~5x the cured wall at its own measured point (lab/results/strength-rescan-ab.json); a per-site rescan has slipped back in`,
     );
   });
 });

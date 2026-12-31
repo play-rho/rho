@@ -900,7 +900,7 @@ function promoteFunc(fn: IrFunc): void {
         // strand — and when the budget's live gate refuses the move, the
         // head store keeps rc-insert's consuming move spelling while the
         // judge's walk already excused it, so the verifier reads the later
-        // slot load as use-after-move (E0900). The homing declare rides
+        // slot load as use-after-move (E9000). The homing declare rides
         // before the head on every path, so both live paths are sound:
         // deleted, nothing reads the source again; kept, the consuming
         // store pairs with a dead source exactly as the temp move's own

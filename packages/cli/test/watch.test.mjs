@@ -175,7 +175,7 @@ describe("rho watch — the dev loop", () => {
 
         // A broken save: the first diagnostic, one line, in the CLI's voice.
         save(file, 'fn main() -> i32 {\n  let x: i32 = "s";\n  0\n}\n');
-        await session.waitFor(/^\d\d:\d\d:\d\d error — app\.rho:2:16: \[E0207\] /m);
+        await session.waitFor(/^\d\d:\d\d:\d\d error — app\.rho:2:16: \[E0208\] /m);
 
         // The fix: back to ok.
         save(file, "fn main() -> i32 {\n  9\n}\n");

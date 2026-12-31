@@ -12,7 +12,7 @@ export function WithTypeargs<TBase extends CheckerCtor>(Base: TBase) {
 return class extends Base {
   // ------------------------------------------------------------------
   // Explicit type arguments at call sites (`f[T](x)`, `Map.new[K, V]()`,
-  // `Result.Err[T, E](e)`) — the E0226 family's refusals and the nominal
+  // `Result.Err[T, E](e)`) — the E0227 family's refusals and the nominal
   // resolution they unlock.
   // ------------------------------------------------------------------
 
@@ -49,7 +49,7 @@ return class extends Base {
       this.error(
         `'${name}' resolves by the expected type here; explicit type arguments go on the qualified spelling — write '${name === "Some" || name === "None" ? "Option" : "Result"}.${name}[...](...)'`,
         span,
-        "E0226",
+        "E0227",
         { data: { fix: "remove-type-args" } },
       );
       argsAway();
@@ -71,7 +71,7 @@ return class extends Base {
         this.error(
           `a bare variant takes no type arguments; write the qualified spelling with them — '${enumName}.${name}[...](...)'`,
           span,
-          "E0226",
+          "E0227",
         );
         argsAway();
         return { kind: "error" };
@@ -86,7 +86,7 @@ return class extends Base {
           .map((m) => overloadSigSpelling(set.name, m.sig))
           .join(", ")}); explicit type arguments cannot pick a member — call with arguments so one resolves`,
         span,
-        "E0226",
+        "E0227",
         { data: { fix: "remove-type-args" } },
       );
       argsAway();
@@ -96,7 +96,7 @@ return class extends Base {
       this.error(
         `function '${name}' is not generic and takes no explicit type arguments; its parameter types are already concrete`,
         span,
-        "E0226",
+        "E0227",
         { data: { fix: "remove-type-args" } },
       );
       argsAway();
@@ -110,7 +110,7 @@ return class extends Base {
       this.error(
         `type '${name}' is not callable — construct a value with a struct literal '${name}[...] { ... }'${variantHint} (explicit type arguments belong to a call, not a type name)`,
         span,
-        "E0226",
+        "E0227",
         { data: { fix: "remove-type-args" } },
       );
       argsAway();
@@ -128,7 +128,7 @@ return class extends Base {
       this.error(
         `'${name}' is a variable of type '${typeName(local.type)}', not a generic function — to index it and call the element, write '(${name}[${indexName}])(...)'; explicit type arguments belong to a generic call like 'f[T](...)'`,
         span,
-        "E0226",
+        "E0227",
         { data: { fix: "remove-type-args" } },
       );
       argsAway();
@@ -158,7 +158,7 @@ return class extends Base {
     const span = this.typeArgsSpan(expr);
     const concrete = this.ctx.lookup(enumName);
     if (concrete !== undefined && concrete.kind === "enum") {
-      this.error(`enum '${enumName}' is not generic and takes no type arguments`, span, "E0226");
+      this.error(`enum '${enumName}' is not generic and takes no type arguments`, span, "E0227");
       argsAway();
       return { kind: "error" };
     }
@@ -231,7 +231,7 @@ return class extends Base {
         this.error(
           `variant '${chosen.def.variants[chosen.variantIndex]!.name}' is ambiguous between ${names}; add a type annotation to pick the instantiation`,
           expr.span,
-          "E0224",
+          "E0225",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
@@ -255,7 +255,7 @@ return class extends Base {
         this.error(
           `variant '${info.def.name}.${variant.name}' takes no payload`,
           expr.span,
-          "E0224",
+          "E0225",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
       }
@@ -264,7 +264,7 @@ return class extends Base {
         this.error(
           `variant '${info.def.name}.${variant.name}' expects ${payloads.length} payload value(s), found ${expr.args.length}`,
           expr.span,
-          "E0224",
+          "E0225",
         );
       }
       const count = Math.min(expr.args.length, payloads.length);

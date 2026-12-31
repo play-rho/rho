@@ -93,7 +93,7 @@ Answer whether the module's OPTIONAL extern `ns.name` is bound: true when the ho
 fn setPanicHook(hook: fn(TrapInfo)) -> unit
 ```
 
-Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves wherever the compile carries the compiler's `core/raw` intrinsic module — every project build, and a lone file that imports "core/raw" — and a bare lone file's compile refuses with the move-to-a-project voice (E0301). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's panic-hook record names which shape the module carries.
+Record the function the runtime calls on every trap before the run ends: after the trap record is written, the hook receives a `TrapInfo` — the trap's `kind`, its rendered `msg`, the entry source path as `file`, the failing site's byte `offset`, and (a `debug` build) the shadow stack's `frames`, innermost first — and may log, flush buffered output, or end the run itself with its own exit code through `std/process.exit`. A trap inside the hook ends the run at once: exactly one hook call per trap, the record left holding the trap that started it all. A re-registration displaces the previous hook; the armed closure is the runtime's own state, so a program that registers a hook and ends clean reports no leak. The name resolves wherever the compile carries the compiler's `core/raw` intrinsic module — every project build, and a lone file that imports "core/raw" — and a bare lone file's compile refuses with the move-to-a-project voice (E0319). A module whose reachable code never registers emits the plain trap path, byte-identical to a hook-less module's; the `rho_abi` section's panic-hook record names which shape the module carries.
 
 ### `atomic_region_base`
 
@@ -1127,7 +1127,7 @@ Return the number of elements of an array. User surface: `a.len()`.
 
 ### `[T; N]`
 
-Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0220) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).
+Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0221) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).
 
 #### `toArray`
 
@@ -1139,7 +1139,7 @@ Copy the fixed array's elements into a fresh heap Array (the element indexes wer
 
 ### `Slice`
 
-Borrowing view `Slice[T]` over an Array[T] or Bytes region — three scalar words (owner, start, len), no allocation; built by slicing `xs[start..end]`, element access `s[i]` traps out of range, `for v in s` iterates the window. A view never outlives the owner binding it borrows (E0221).
+Borrowing view `Slice[T]` over an Array[T] or Bytes region — three scalar words (owner, start, len), no allocation; built by slicing `xs[start..end]`, element access `s[i]` traps out of range, `for v in s` iterates the window. A view never outlives the owner binding it borrows (E0222).
 
 #### `len`
 

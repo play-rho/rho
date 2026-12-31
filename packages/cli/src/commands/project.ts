@@ -80,7 +80,7 @@ export function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModul
  * The code notes a `rho check` report closes with, pretty mode only: one
  * line per distinct registry code the report carries, in first-appearance
  * order — the code's short name and the anchor of the generated errors page
- * that explains it (`docs/errors.md#E0207`), with `rho --explain E0207`
+ * that explains it (`docs/errors.md#E0208`), with `rho --explain E0208`
  * named as the offline route to the same text. Stderr, so stdout stays the
  * diagnostics' channel; `--diagnostics json` output is untouched.
  */

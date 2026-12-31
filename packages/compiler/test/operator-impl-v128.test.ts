@@ -183,7 +183,7 @@ describe("operator impls on the raw V128: the widened law", () => {
 });
 
 describe("the refusals that must stay, and the new ones the law names", () => {
-  it("the scalar primitives keep their refusal (E0230, byte-identical)", () => {
+  it("the scalar primitives keep their refusal (E0231, byte-identical)", () => {
     expectExact(
       `impl Add for i32 {
         fn add(self, rhs: i32) -> i32 {
@@ -194,7 +194,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       `,
       {
         message: "cannot impl 'Add' for 'i32': primitives keep their built-in operators",
-        code: "E0230",
+        code: "E0231",
       },
     );
     expectExact(
@@ -207,7 +207,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       `,
       {
         message: "cannot impl 'Add' for 'f64': primitives keep their built-in operators",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
@@ -223,12 +223,12 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       `,
       {
         message: "cannot impl 'Add' for 'F32x4': primitives keep their built-in operators",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("the builtin containers keep their refusal, the deferral law named (E0230)", () => {
+  it("the builtin containers keep their refusal, the deferral law named (E0231)", () => {
     expectExact(
       `impl Add for Array[i32] {
         fn add(self, rhs: Array[i32]) -> Array[i32] {
@@ -240,7 +240,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       {
         message:
           "cannot impl 'Add' for 'Array[i32]': the builtin containers keep the compiler's own operator surface — '==' and the arithmetic on a container answer by the language's law, and an impl would promise a shadow the dispatcher never honors (the record that moves this law must answer aliasing and the deep-compare question first: '==' on a Map must not deep-compare invisibly)",
-        code: "E0230",
+        code: "E0231",
       },
     );
     expectCode(
@@ -251,12 +251,12 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0230",
+      "E0231",
       "the builtin containers keep the compiler's own operator surface",
     );
   });
 
-  it("the compare pair refuses for V128 — the lane mask is not bool (E0230)", () => {
+  it("the compare pair refuses for V128 — the lane mask is not bool (E0231)", () => {
     const message =
       "cannot impl 'Eq' for 'V128': a SIMD compare answers the family's lane mask, not bool — the masks are the methods ('a.eq(b)', 'a.ltS(b)'/'a.ltU(b)' on the integer families, 'a.lt(b)' on the floats), and 'a.select(b, mask)' blends through one, so the compare operators have no impl shape for a vector";
     expectExact(
@@ -267,7 +267,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      { message, code: "E0230" },
+      { message, code: "E0231" },
     );
     expectCode(
       `impl Cmp for V128 {
@@ -277,7 +277,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       }
       fn main() -> i32 { return 0; }
       `,
-      "E0230",
+      "E0231",
       "a SIMD compare answers the family's lane mask, not bool",
     );
   });
@@ -293,7 +293,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
         return 0;
       }
       `,
-      "E0230",
+      "E0231",
       "a SIMD compare answers the family's lane mask, not bool",
     );
     expectCode(
@@ -306,12 +306,12 @@ describe("the refusals that must stay, and the new ones the law names", () => {
         return 0;
       }
       `,
-      "E0230",
+      "E0231",
       "a SIMD compare answers the family's lane mask, not bool",
     );
   });
 
-  it("an operator on V128 with no impl refuses naming the impl spelling (E0230)", () => {
+  it("an operator on V128 with no impl refuses naming the impl spelling (E0231)", () => {
     expectCode(
       `fn main() -> i32 {
         let a = I32x4.splat(1).bits();
@@ -320,7 +320,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
         return s.asI32x4().lane(0);
       }
       `,
-      "E0230",
+      "E0231",
       "operator '+' is not defined for 'V128'; write 'impl Add for V128'",
     );
     expectCode(
@@ -330,12 +330,12 @@ describe("the refusals that must stay, and the new ones the law names", () => {
         return n.asI32x4().lane(0);
       }
       `,
-      "E0230",
+      "E0231",
       "cannot negate 'V128'; write 'impl Neg for V128' to use unary '-'",
     );
   });
 
-  it("an operator impl refuses a mut self receiver (E0216, the purity law)", () => {
+  it("an operator impl refuses a mut self receiver (E0217, the purity law)", () => {
     expectExact(
       `impl Add for V128 {
         fn add(mut self, rhs: V128) -> V128 {
@@ -347,7 +347,7 @@ describe("the refusals that must stay, and the new ones the law names", () => {
       {
         message:
           "method 'add' cannot declare 'mut self' in an impl of operator trait 'Add': the operator laws pin by-value 'self' (the dispatcher owns the operands it forwards) — implement 'add' with the plain 'self'",
-        code: "E0216",
+        code: "E0217",
       },
     );
   });

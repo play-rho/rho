@@ -11,7 +11,7 @@
  *   bytes beyond the baseline, so it instantiates on any baseline engine.
  * - *SIMD* (`"simd"`) — the fixed-width SIMD proposal (v128). The
  *   default surface, switchable: a build whose `features` list omits it
- *   rejects every SIMD call at its site (the checker's E0300), which is
+ *   rejects every SIMD call at its site (the checker's E0318), which is
  *   what makes a no-features module stay on the baseline even when the
  *   program imports std/simd and never calls a method.
  * - *Threads* (`"threads"`) — the threads proposal (shared linear memory +
@@ -238,7 +238,7 @@ export function missingWasmFeatures(features: readonly string[]): string[] {
  * `"simd"`. Absent: the compiler's default applies (the surface on). The
  * retired `simd` boolean spelling has no say here (the manifest refuses the
  * key and the API's type no longer carries it). The check stage calls this
- * to place the E0300 gate.
+ * to place the E0318 gate.
  */
 export function simdSurfaceEnabled(build?: { features?: string[] }): boolean {
   if (build?.features !== undefined) return build.features.includes("simd");

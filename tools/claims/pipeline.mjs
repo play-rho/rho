@@ -177,7 +177,7 @@ export const pipeline = [
   // one, the dead one is absent, and a JS `other.host` module never materializes.
   ["extern/only-reachable-imports", 'extern "env" fn used() -> i32;\nextern "other.host" fn dead() -> i32;\nfn main() {\n  used();\n}\n',
     "EXTERN-RUN", { env: { used: () => 42 }, expectImports: ["env.used"], want: undefined }],
-  // Negative: a signature past the boundary set is rejected with the E0237
+  // Negative: a signature past the boundary set is rejected with the E0301
   // diagnostic. The rich kinds cross as PARAMS since the boundary-table
   // landing (Map/Set/tuple/heap-element arrays ride edges 15-19), but the
   // extern RESULT set stays flat: a heap-collection result still refuses.

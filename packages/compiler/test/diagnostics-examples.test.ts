@@ -62,18 +62,18 @@ function registryRow(code: string) {
 
 describe("diagnostics example positions", () => {
   it("the position law on the thinnest pins: the use site, the index literal, the crossing, the spelling, the shadow", () => {
-    // E0214 points at the read that precedes the first assignment.
+    // E0215 points at the read that precedes the first assignment.
     const e0203Src = "fn main() -> i32 { let x: i32; let y = x + 1; y }";
     const e0203 = check(e0203Src);
-    const use = e0203.diagnostics.find((d) => d.code === "E0214");
-    assert.equal(use!.start, e0203Src.indexOf("x + 1"), "E0214 spans the premature read");
+    const use = e0203.diagnostics.find((d) => d.code === "E0215");
+    assert.equal(use!.start, e0203Src.indexOf("x + 1"), "E0215 spans the premature read");
     assert.equal(use!.end, use!.start + 1);
 
-    // E0220 points at the out-of-range literal itself.
+    // E0221 points at the out-of-range literal itself.
     const e0215Src = "fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }";
     const e0215 = check(e0215Src);
-    const idx = e0215.diagnostics.find((d) => d.code === "E0220");
-    assert.equal(idx!.start, e0215Src.indexOf("a[3]") + 2, "E0220 spans the literal 3");
+    const idx = e0215.diagnostics.find((d) => d.code === "E0221");
+    assert.equal(idx!.start, e0215Src.indexOf("a[3]") + 2, "E0221 spans the literal 3");
     assert.equal(idx!.end, idx!.start + 1);
 
     // E0200 lands in the imported FILE, on the misplaced main's name — the
@@ -89,15 +89,15 @@ describe("diagnostics example positions", () => {
     assert.equal(spell.file, "main.rho");
     assert.deepEqual([spell.start, spell.end], [0, 'import "json.rho";'.length]);
 
-    // W0217 spans the shadowing binding's name.
-    const w0211 = compileRepro(registryRow("W0217"));
-    const shadow = w0211.diagnostics.find((d) => d.code === "W0217") as (CoreDiagnostic & { file?: string });
+    // W0009 spans the shadowing binding's name.
+    const w0211 = compileRepro(registryRow("W0009"));
+    const shadow = w0211.diagnostics.find((d) => d.code === "W0009") as (CoreDiagnostic & { file?: string });
     assert.equal(shadow.file, "main.rho");
-    const shadowSrc = registryRow("W0217").source!;
+    const shadowSrc = registryRow("W0009").source!;
     assert.equal(
       shadow.start,
       shadowSrc.indexOf("let json") + "let ".length,
-      "W0217 spans the binding name",
+      "W0009 spans the binding name",
     );
     assert.equal(shadow.end, shadow.start + "json".length);
   });

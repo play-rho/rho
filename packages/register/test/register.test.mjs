@@ -296,7 +296,7 @@ describe("@play-rho/register", () => {
       // The compiler's own diagnostic, with the file, line:col, code, message
       // and the caret snippet — the same print `rho build` gives.
       assert.match(run.stderr, /bad\.rho does not compile:/);
-      assert.match(run.stderr, /bad\.rho:3:20: error\[E0207\]: undefined variable 'nope'/);
+      assert.match(run.stderr, /bad\.rho:3:20: error\[E0208\]: undefined variable 'nope'/);
       assert.match(run.stderr, /3 \| fn main\(\) -> i32 \{ nope \}/);
       assert.match(run.stderr, /RhoModuleError/);
       assert.match(run.stderr, /RHO_COMPILE_ERROR/);

@@ -10,7 +10,7 @@
  *   library kinds spend all three operand words, so the site moves there)
  *   and a zero message length — a message is not part of the record;
  * - the closed set: a kind outside `TrapKind` is a type error at the
- *   argument; the entry has no first-class value (E0253) — a dispatch
+ *   argument; the entry has no first-class value (E0317) — a dispatch
  *   could not name a site;
  * - the alias law: the entry resolves through any import alias — the shape
  *   (a `TrapKind` first parameter) is the identity, never the spelling;
@@ -212,7 +212,7 @@ describe("trap entry: the record names the kind, the operands and the call site"
     );
   });
 
-  it("the entry has no first-class value (E0253) — a dispatch carries no call site", () => {
+  it("the entry has no first-class value (E0317) — a dispatch carries no call site", () => {
     const result = compileProject(
       [
         'import "std/trap" as trap;',
@@ -225,7 +225,7 @@ describe("trap entry: the record names the kind, the operands and the call site"
       { path: "/proj/src/main.rho", resolve: resolveStd, scopes: STD_SCOPES },
     );
     assert.equal(result.result.ok, false);
-    const hit = result.result.diagnostics.find((d) => d.code === "E0253");
+    const hit = result.result.diagnostics.find((d) => d.code === "E0317");
     assert.ok(hit !== undefined, "the fn-value refusal names its own code");
     assert.match(hit!.message, /no first-class value/);
   });

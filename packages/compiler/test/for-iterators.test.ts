@@ -561,7 +561,7 @@ impl Iterator for CountUp {
   }
 }`;
 
-  it("for over a type without the trait names the trait with the iterate law (E0207)", () => {
+  it("for over a type without the trait names the trait with the iterate law (E0208)", () => {
     const res = check(`
 struct Plain { x: i32 }
 fn main() -> i32 {
@@ -574,7 +574,7 @@ fn main() -> i32 {
 `);
     const hit = res.diagnostics.find((d) => d.severity === "error" && d.message.includes("cannot iterate a value of type 'Plain'"));
     assert.ok(hit, `expected the iterate refusal, got: ${JSON.stringify(res.diagnostics)}`);
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0208");
     assert.equal(
       hit.message,
       "cannot iterate a value of type 'Plain'; only Array[T] values, Set[T] values, Map[K, V] values, Bytes values, string values and integer ranges can be iterated — a value whose type implements the iterator trait ('Iterator': an associated 'type Item' plus 'fn next(mut self) -> Option[Item]') iterates through 'for' as well",
@@ -598,10 +598,10 @@ fn main() -> i32 {
 `);
     const hit = res.diagnostics.find((d) => d.severity === "error" && d.message.includes("cannot iterate a value of type 'Fake'"));
     assert.ok(hit, `expected the iterate refusal, got: ${JSON.stringify(res.diagnostics)}`);
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0208");
   });
 
-  it("the zip form is not extended to iterators: either side refuses with the zip voice (E0207)", () => {
+  it("the zip form is not extended to iterators: either side refuses with the zip voice (E0208)", () => {
     const src = (side: string) => `
 ${TRAIT}
 ${COUNTING}
@@ -622,7 +622,7 @@ fn main() -> i32 {
         (d) => d.severity === "error" && d.message.includes("the zip form rides the index loop"),
       );
       assert.ok(hit, `${name}: expected the zip refusal, got: ${JSON.stringify(res.diagnostics)}`);
-      assert.equal(hit.code, "E0207");
+      assert.equal(hit.code, "E0208");
       assert.equal(
         hit.message,
         "the zip form rides the index loop: an iterator's 'for' pulls one value at a time with no index — iterate it alone ('for v in it')",
@@ -630,7 +630,7 @@ fn main() -> i32 {
     }
   });
 
-  it("the index bind refuses with the dynamic stream's voice (E0215)", () => {
+  it("the index bind refuses with the dynamic stream's voice (E0216)", () => {
     const res = check(`
 ${TRAIT}
 ${COUNTING}
@@ -644,7 +644,7 @@ fn main() -> i32 {
 `);
     const hit = res.diagnostics.find((d) => d.severity === "error" && d.message.includes("binds the element alone"));
     assert.ok(hit, `expected the index-bind refusal, got: ${JSON.stringify(res.diagnostics)}`);
-    assert.equal(hit.code, "E0215");
+    assert.equal(hit.code, "E0216");
     assert.equal(
       hit.message,
       "an iterator 'for' binds the element alone: the iterator's 'next' yields one value with no index — count your own iterations in the body",
@@ -669,7 +669,7 @@ fn main() -> i32 {
   // cost the audited ceremony (root-slice + re-slice over the caller's
   // storage) exists to avoid, so it is a different surface, not this gap's
   // cure.
-  it("an iterator yielding a view is refused by the ordinary slice laws, never relaxed for for (E0221, byte-exact)", () => {
+  it("an iterator yielding a view is refused by the ordinary slice laws, never relaxed for for (E0222, byte-exact)", () => {
     const res = check(`
 trait Iterator { type Item; fn next(mut self) -> Option[Self.Item]; }
 struct Rows { data: Array[i32], n: i32 }
@@ -689,7 +689,7 @@ fn main() -> i32 { 0 }
       `expected the slice-placement refusal at the Option's payload slot, got: ${JSON.stringify(res.diagnostics)}`,
     );
     for (const hit of hits) {
-      assert.equal(hit.code, "E0221");
+      assert.equal(hit.code, "E0222");
       assert.equal(
         hit.message,
         "enum variants cannot carry 'Slice[i32]': a slice is a borrowing three-i32 view that never lives on the heap and payload slots live inside a heap object's tagged layout that outlives one scope — give the variant a plain-struct payload instead",
@@ -697,7 +697,7 @@ fn main() -> i32 { 0 }
     }
   });
 
-  it("a slice-typed next return refuses at the trait boundary (E0221, byte-exact)", () => {
+  it("a slice-typed next return refuses at the trait boundary (E0222, byte-exact)", () => {
     const res = check(`
 trait Iterator { type Item; fn next(mut self) -> Option[Self.Item]; }
 struct Rows { data: Array[i32], n: i32 }
@@ -714,14 +714,14 @@ fn main() -> i32 { 0 }
       (d) => d.severity === "error" && d.message.includes("cannot return 'Slice[i32]' from a trait method"),
     );
     assert.ok(hit, `expected the trait-method slice-return refusal, got: ${JSON.stringify(res.diagnostics)}`);
-    assert.equal(hit.code, "E0221");
+    assert.equal(hit.code, "E0222");
     assert.equal(
       hit.message,
       "cannot return 'Slice[i32]' from a trait method: a slice is a borrowing three-i32 view that never lives on the heap and a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived (a value-struct or owning return crosses the vtable fine; a borrowing view cannot); dispatch statically through a generic bound ('fn f[T: Trait](...) -> Slice[i32]', whose monomorphized call sites the slice-return law checks), or return the owning array and slice at the call site",
     );
   });
 
-  it("the iterator trait has no dyn form: its associated member refuses the object type (E0230)", () => {
+  it("the iterator trait has no dyn form: its associated member refuses the object type (E0231)", () => {
     const res = check(`
 trait Iterator { type Item; fn next(mut self) -> Option[Self.Item]; }
 fn drive(it: dyn Iterator) -> i32 { return 0; }
@@ -729,7 +729,7 @@ fn main() -> i32 { 0 }
 `);
     const hit = res.diagnostics.find((d) => d.severity === "error" && d.message.includes("no trait-object form"));
     assert.ok(hit, `expected the dyn refusal, got: ${JSON.stringify(res.diagnostics)}`);
-    assert.equal(hit.code, "E0230");
+    assert.equal(hit.code, "E0231");
   });
 });
 
@@ -755,6 +755,6 @@ fn main() -> i32 {
     assert.equal(res.ok, false);
     const hit = res.diagnostics.find((d) => d.message.includes("cannot iterate a value of type 'Plain'"));
     assert.ok(hit);
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0208");
   });
 });

@@ -16,9 +16,9 @@ import {
 import type { Diagnostic } from "../src/span.js";
 
 /**
- * The lint voice: the documentation-coverage lints (W0208 missing pub-item
- * paragraphs, W0209 a std unit's missing module example) and the
- * manual-index-loop lint (W0210), over the dedicated pass the compiler runs
+ * The lint voice: the documentation-coverage lints (W0010 missing pub-item
+ * paragraphs, W0011 a std unit's missing module example) and the
+ * manual-index-loop lint (W0012), over the dedicated pass the compiler runs
  * when a compile asks for lints (`ProjectOptions.lints`) or whose root is
  * itself a std unit. The laws under test:
  * - a plain compile (`rho check`'s voice) never carries these lints — a
@@ -27,23 +27,23 @@ import type { Diagnostic } from "../src/span.js";
  *   message shapes, once per finding;
  * - the doc lints follow a std unit wherever it is the linted file, and a
  *   documented surface stays silent (the false-positive fixture);
- * - W0210 fires only on the plain local manual-index-loop shape, at the
+ * - W0012 fires only on the plain local manual-index-loop shape, at the
  *   rule table's declared hint severity (never a CLI failure) and never
  *   carries a fix; a walk with extra behavior (counter writes or reads
  *   after the loop, `continue`, sequence access by name, calls, closures,
  *   deferred or indexed writes, or growth through an alias) stays silent
  *   instead of becoming a finding that needs a suppression list;
- * - W0203's fix deletes exactly the ` as T` text: a parenthesized operand's
+ * - W0004's fix deletes exactly the ` as T` text: a parenthesized operand's
  *   fix keeps the paren, and a comment inside the kept grouping is kept
  *   text;
- * - W0203 never flags a cast whose removal re-types the operator: a pair of
+ * - W0004 never flags a cast whose removal re-types the operator: a pair of
  *   jointly load-bearing casts (the checked.rho overflow forms, the
  *   font.rho bounds sum), a shift's width-bearing left cast, and a cast the
  *   sibling literal's adaptation leaned on all stand unflagged, while the
  *   sound singles beside them still flag;
  * - non-shapes (a bare counting loop, an immutable counter, a `for` loop)
  *   stay silent;
- * - W0211 fires on the exact two-arm Option/Result match whose absent arm
+ * - W0013 fires on the exact two-arm Option/Result match whose absent arm
  *   answers a plain-value fallback, the applied fix compiles and runs with
  *   the same value, and every near-miss (a computed fallback, a block with a
  *   `return`, a guard, a third arm, an `Err(e)` payload the fallback names,
@@ -86,7 +86,7 @@ describe("the lint voice stays out of a plain compile", () => {
   });
 });
 
-describe("W0208 missing-doc", () => {
+describe("W0010 missing-doc", () => {
   const cases: readonly [string, string, string][] = [
     ["fn", "pub fn area(w: i32, h: i32) -> i32 { w * h }", "area"],
     ["struct", "pub struct Point { x: i32 }", "Point"],
@@ -181,7 +181,7 @@ describe("W0208 missing-doc", () => {
   });
 });
 
-describe("W0209 missing-module-example", () => {
+describe("W0011 missing-module-example", () => {
   // The profile rides the explicit stdProfile roots (the lint command's
   // --std-profile spelling); no directory or route name selects it.
   const STDLINTS = {
@@ -237,7 +237,7 @@ describe("W0209 missing-module-example", () => {
 
   it("a directory unit's entry carries the law: the warning names the unit, not 'mod'", () => {
     // The directory module `std/probe/` documents itself on its entry: the
-    // entry's own header run is the module doc W0209 reads, and the message
+    // entry's own header run is the module doc W0011 reads, and the message
     // names the unit (the segment above `mod.rho`).
     const source = "/// A tiny directory unit.\npub fn id(x: i32) -> i32 { x }\n";
     const result = check(source, {
@@ -320,13 +320,13 @@ function manualLoopSource(): string {
   ].join("\n");
 }
 
-describe("W0210 manual-index-loop", () => {
+describe("W0012 manual-index-loop", () => {
   it("the exact shape hints once at the declared severity, carries no fix, and the original still runs", () => {
     const source = manualLoopSource();
     const result = check(source, { lints: LINTS });
     const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
-    assert.equal(hits[0]!.severity, "hint", "the table declares W0210 a hint: advisory, never a CLI failure");
+    assert.equal(hits[0]!.severity, "hint", "the table declares W0012 a hint: advisory, never a CLI failure");
     assert.ok(hits[0]!.message.startsWith("'i' paces the loop by hand"), hits[0]!.message);
     assert.ok(hits[0]!.message.includes("'rho lint --fix' does not rewrite it"), hits[0]!.message);
     assert.equal(hits[0]!.fix, undefined, "the syntactic shape is not proof that a for-range rewrite is equivalent");
@@ -351,7 +351,7 @@ describe("W0210 manual-index-loop", () => {
   it("a user-defined len and Index implementation is not the lint's shape", () => {
     // The syntax looks identical to the builtin-array walk, but `.len()` and
     // `w[i]` are user code. The checker's type for `w` is a struct, not a
-    // builtin indexable sequence, so W0210 stays silent instead of
+    // builtin indexable sequence, so W0012 stays silent instead of
     // prescribing a range over methods whose effects it cannot bound.
     const source = [
       "struct Wrap { xs: Array[i32] }",
@@ -385,19 +385,19 @@ describe("W0210 manual-index-loop", () => {
     const shapes = [
       manualLoopSource().replace(
         "  let mut i = 0;",
-        "  // rho-lint-ignore W0210: the cursor layout mirrors the C kernel\n  let mut i = 0;",
+        "  // rho-lint-ignore W0012: the cursor layout mirrors the C kernel\n  let mut i = 0;",
       ),
       manualLoopSource().replace(
         "  let mut i = 0;",
-        "  let mut i = 0; // rho-lint-ignore W0210: the cursor layout mirrors the C kernel",
+        "  let mut i = 0; // rho-lint-ignore W0012: the cursor layout mirrors the C kernel",
       ),
-      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0211: wrong rule\n  let mut i = 0;"),
-      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0210\n  let mut i = 0;"),
-      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0210:   \n  let mut i = 0;"),
-      manualLoopSource().replace("  let mut i = 0;", "  /// rho-lint-ignore W0210: a doc comment is not a directive\n  let mut i = 0;"),
-      manualLoopSource().replace("  let mut i = 0;", "  /* rho-lint-ignore W0210: block comments do not govern lines */\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0013: wrong rule\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0012\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore W0012:   \n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  /// rho-lint-ignore W0012: a doc comment is not a directive\n  let mut i = 0;"),
+      manualLoopSource().replace("  let mut i = 0;", "  /* rho-lint-ignore W0012: block comments do not govern lines */\n  let mut i = 0;"),
       manualLoopSource().replace("  let mut i = 0;", "  // rho-lint-ignore-all: no wildcard form exists\n  let mut i = 0;"),
-      manualLoopSource().replace("    total += xs[i];", "    // rho-lint-ignore W0210: beside the read\n    total += xs[i];"),
+      manualLoopSource().replace("    total += xs[i];", "    // rho-lint-ignore W0012: beside the read\n    total += xs[i];"),
     ];
     for (const source of shapes) {
       const result = check(source, { lints: LINTS });
@@ -535,11 +535,11 @@ describe("W0210 manual-index-loop", () => {
     const result = check(source, { lints: LINTS });
     const hits = codeHits(result.diagnostics, MANUAL_INDEX_LOOP_LINT_CODE);
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
-    assert.equal(hits[0]!.fix, undefined, "W0210 is report-only whether or not comments sit nearby");
+    assert.equal(hits[0]!.fix, undefined, "W0012 is report-only whether or not comments sit nearby");
   });
 });
 
-describe("W0210's opt-in range-loop conversion", () => {
+describe("W0012's opt-in range-loop conversion", () => {
   /** The proven plain scalar sum, with comments an edit must keep. */
   const sumWithComments = [
     "fn main() -> i32 {",
@@ -580,7 +580,7 @@ describe("W0210's opt-in range-loop conversion", () => {
     // Every comment survives byte for byte.
     assert.ok(converted.includes("The walk's cursor"), converted);
     assert.ok(converted.includes("The read the walk exists for"), converted);
-    // The rewrite compiles, raises no W0210 of its own, and answers the
+    // The rewrite compiles, raises no W0012 of its own, and answers the
     // same value the while answered.
     const recheck = check(converted, { lints: LINTS });
     assert.deepEqual(
@@ -741,7 +741,7 @@ describe("W0210's opt-in range-loop conversion", () => {
 describe("the lint voice rides the documented file wherever it compiles", () => {
   it("no lint rides a plain compile, whatever the root's path names", () => {
     // No lint voice, no lints: a root under a std-named directory gains
-    // nothing by the name — the doc lints follow the eye, and W0209 the
+    // nothing by the name — the doc lints follow the eye, and W0011 the
     // explicit profile, never a path.
     const result = check("pub fn id(x: i32) -> i32 { x }\nfn main() -> i32 { 0 }", {
       path: "/stdtree/probe.rho",
@@ -760,7 +760,7 @@ describe("the lint voice rides the documented file wherever it compiles", () => 
   });
 });
 
-describe("W0203 redundant-widening-cast", () => {
+describe("W0004 redundant-widening-cast", () => {
   const redundantCastSource = () =>
     [
       "fn take(v: i64) -> i64 {",
@@ -1128,7 +1128,7 @@ describe("W0203 redundant-widening-cast", () => {
     assert.equal(rerun.ok, true, JSON.stringify(rerun.diagnostics.map((d) => d.message)));
   });
 
-  it("the synthesized range walk's i64 casts are not written casts and raise no W0203", () => {
+  it("the synthesized range walk's i64 casts are not written casts and raise no W0004", () => {
     const source = [
       "fn main() -> i32 {",
       "  let mut s = 0;",
@@ -1150,7 +1150,7 @@ describe("W0203 redundant-widening-cast", () => {
     );
   });
 
-  it("a driver importing a module that uses .step() and .rev() carries no 1:1 W0203", () => {
+  it("a driver importing a module that uses .step() and .rev() carries no 1:1 W0004", () => {
     const helper = [
       "pub fn walkRev(n: i32) -> i32 {",
       "  let mut s = 0;",
@@ -1293,7 +1293,7 @@ describe("W0203 redundant-widening-cast", () => {
   });
 });
 
-/** A minimal Option-carrying fn, for the W0211 shapes below. */
+/** A minimal Option-carrying fn, for the W0013 shapes below. */
 const optionSource = (body: string): string =>
   [
     "fn take(v: i32) -> Option[i32] {",
@@ -1305,7 +1305,7 @@ const optionSource = (body: string): string =>
     "}",
   ].join("\n");
 
-describe("W0211 manual-unwrap-or", () => {
+describe("W0013 manual-unwrap-or", () => {
   it("the exact two-arm shape warns once and the fix compiles, runs and answers the same value", async () => {
     const source = optionSource([
       "  let v = match take(3) {",
@@ -1335,10 +1335,10 @@ describe("W0211 manual-unwrap-or", () => {
     });
   });
 
-  it("no ignore directive exists for W0211 either: the warning and its fix stand", () => {
+  it("no ignore directive exists for W0013 either: the warning and its fix stand", () => {
     const source = optionSource(
       [
-        "  // rho-lint-ignore W0211: the match form is deliberate here",
+        "  // rho-lint-ignore W0013: the match form is deliberate here",
         "  let v = match take(3) {",
         "    Some(x) => x,",
         "    None => 0,",

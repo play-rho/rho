@@ -4,14 +4,14 @@ import { check } from "../src/index.js";
 import { registryEntry } from "../src/diagnostics.js";
 
 /**
- * The struct-reference-cycle lint (W0202): the struct field-type graph's
+ * The struct-reference-cycle lint (W0003): the struct field-type graph's
  * SCC check, run over the program's concrete struct declarations. Edges are
  * strong fields whose declared type is a heap struct; the pinned laws:
  * - a two-struct cycle warns once, naming both structs and the `Weak[T]`
  *   back-edge fix at the field's own span;
  * - the exempt shapes stay silent: a `Weak[T]` back edge, the enum payload
  *   spine (a self-referential enum, Option fields included), a struct whose
- *   field is its own type (size-1 component; the write-site lint W0215 owns
+ *   field is its own type (size-1 component; the write-site lint W0017 owns
  *   the actual self-store), collection fields, and non-struct graphs;
  * - a three-struct cycle warns once per component;
  * - the warning never refuses the program (a lint, not an error), and the
@@ -24,7 +24,7 @@ function warningsFor(source: string): { count: number; messages: string[]; spans
     true,
     `the lint never refuses: ${JSON.stringify(result.diagnostics.filter((d) => d.severity === "error"))}`,
   );
-  const warns = result.diagnostics.filter((d) => d.code === "W0202");
+  const warns = result.diagnostics.filter((d) => d.code === "W0003");
   return {
     count: warns.length,
     messages: warns.map((d) => d.message),
@@ -32,7 +32,7 @@ function warningsFor(source: string): { count: number; messages: string[]; spans
   };
 }
 
-describe("cycle lint W0202: struct field-type graph SCCs", () => {
+describe("cycle lint W0003: struct field-type graph SCCs", () => {
   it("a two-struct cycle warns once, naming both structs and the weak fix", () => {
     const { count, messages } = warningsFor(
       "struct A { b: B }\nstruct B { a: A }\nfn main() -> i32 { 0 }",
@@ -104,15 +104,15 @@ describe("cycle lint W0202: struct field-type graph SCCs", () => {
   });
 
   it("the registry row exists with a reproducer the census compiles", () => {
-    const row = registryEntry("W0202");
+    const row = registryEntry("W0003");
     assert.notEqual(row, undefined);
     assert.equal(row!.name, "struct-reference-cycle");
     assert.ok(row!.repro !== undefined, "a checker row carries its reproducer");
     const result = check(row!.repro!.source);
     assert.equal(result.ok, true);
     assert.ok(
-      result.diagnostics.some((d) => d.code === "W0202"),
-      "the reproducer raises W0202",
+      result.diagnostics.some((d) => d.code === "W0003"),
+      "the reproducer raises W0003",
     );
   });
 });

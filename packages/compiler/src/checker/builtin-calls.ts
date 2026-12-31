@@ -41,7 +41,7 @@ return class extends Base {
    * refuse.
    */
   /**
-   * The one voice every type-less collection construction speaks (E0223):
+   * The one voice every type-less collection construction speaks (E0224):
    * the constructor spelled, the explicit-type-arguments fix, the fill
    * overload when the collection has one, and a concrete annotation example
    * (the plain integer default, written out — nothing applies it silently).
@@ -65,7 +65,7 @@ return class extends Base {
     this.error(
       `'${typeName(t)}' is a mutable reference type: every slot would alias one object; build the elements with Array.new(n, fn(i) => …)`,
       span,
-      "E0219",
+      "E0220",
     );
     return false;
   }
@@ -73,7 +73,7 @@ return class extends Base {
   /**
    * The element laws a derived element type must pass before an array of it
    * can exist — the ordinary collection-element family (the value-struct
-   * E0219 carrier; a SIMD vector element rides the one-member group slot).
+   * E0220 carrier; a SIMD vector element rides the one-member group slot).
    * Returns the element type
    * unchanged when legal, the error type when refused (the diagnostic is
    * already on the tape).
@@ -122,7 +122,7 @@ return class extends Base {
         this.error(
           `Array.new's closure form takes a one-parameter function '(i32) -> T', found '${typeName(ft)}'`,
           fillArg.span,
-          "E0224",
+          "E0225",
         );
         return undefined;
       }
@@ -130,7 +130,7 @@ return class extends Base {
         this.error(
           `Array.new's tabulate form takes a one-parameter function '(i32) -> T', found ${ft.params.length} parameter(s)`,
           fillArg.span,
-          "E0224",
+          "E0225",
         );
         return undefined;
       }
@@ -151,7 +151,7 @@ return class extends Base {
         this.error(
           `Array.new's tabulate form takes a one-parameter function '(i32) -> T', found ${fillType.params.length} parameter(s)`,
           fillArg.span,
-          "E0224",
+          "E0225",
         );
         return undefined;
       }
@@ -200,7 +200,7 @@ return class extends Base {
     if (expr.typeArgs !== undefined) {
       const argsSpan = this.typeArgsSpan(expr);
       if (typeName === "Bytes" || typeName === "Weak") {
-        this.error(`type '${typeName}' takes no type arguments`, argsSpan, "E0226");
+        this.error(`type '${typeName}' takes no type arguments`, argsSpan, "E0227");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -228,7 +228,7 @@ return class extends Base {
         return pinned;
       }
       if (expr.args.length > 1) {
-        this.error(`${typeName}.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0224");
+        this.error(`${typeName}.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0225");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -282,10 +282,10 @@ return class extends Base {
         // buffer the plain form allocates (a capacity HINT clamps; the
         // two-argument forms below take a LENGTH, which traps on a negative).
         // Both need the element type from an `Array[T]` expectation — nothing
-        // defaults silently to i32 (E0223).
+        // defaults silently to i32 (E0224).
         if (expr.args.length <= 1) {
           if (expected === undefined) {
-            this.error(this.collectionTypeInfoRefusal("Array.new", "Array.new[C]()", "Array.new(count, fill)", "Array[i32] = Array.new()"), expr.span, "E0223");
+            this.error(this.collectionTypeInfoRefusal("Array.new", "Array.new[C]()", "Array.new(count, fill)", "Array[i32] = Array.new()"), expr.span, "E0224");
             if (expr.args.length === 1) this.checkExpr(expr.args[0]!, undefined);
             return { kind: "error" };
           }
@@ -308,7 +308,7 @@ return class extends Base {
           if (filled === undefined) return { kind: "error" };
           return { kind: "array", elem: filled.elem };
         }
-        this.error(`Array.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0224");
+        this.error(`Array.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0225");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -321,7 +321,7 @@ return class extends Base {
         // is not observable from rho code.
         if (expr.args.length <= 1) {
           if (expected === undefined) {
-            this.error(this.collectionTypeInfoRefusal("Map.new", "Map.new[K, V]()", undefined, "Map[string, i32] = Map.new()", "m"), expr.span, "E0223");
+            this.error(this.collectionTypeInfoRefusal("Map.new", "Map.new[K, V]()", undefined, "Map[string, i32] = Map.new()", "m"), expr.span, "E0224");
             if (expr.args.length === 1) this.checkExpr(expr.args[0]!, undefined);
             return { kind: "error" };
           }
@@ -336,7 +336,7 @@ return class extends Base {
           }
           return { kind: "map", key, val };
         }
-        this.error(`Map.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+        this.error(`Map.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0225");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -346,7 +346,7 @@ return class extends Base {
         // growth and dedup laws stay the plain form's own.
         if (expr.args.length <= 1) {
           if (expected === undefined) {
-            this.error(this.collectionTypeInfoRefusal("Set.new", "Set.new[T]()", undefined, "Set[i32] = Set.new()", "s"), expr.span, "E0223");
+            this.error(this.collectionTypeInfoRefusal("Set.new", "Set.new[T]()", undefined, "Set[i32] = Set.new()", "s"), expr.span, "E0224");
             if (expr.args.length === 1) this.checkExpr(expr.args[0]!, undefined);
             return { kind: "error" };
           }
@@ -360,7 +360,7 @@ return class extends Base {
           }
           return { kind: "set", elem };
         }
-        this.error(`Set.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+        this.error(`Set.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0225");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -370,9 +370,9 @@ return class extends Base {
         // element type is the argument's own — there is nothing to infer from
         // an expected type that a wrong argument could not say better. The
         // same heap law the bare primitive carried: a weak reference points
-        // at a heap object, so a scalar argument refuses (E0224).
+        // at a heap object, so a scalar argument refuses (E0225).
         if (expr.args.length !== 1) {
-          this.error(`Weak.new expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`Weak.new expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
@@ -382,7 +382,7 @@ return class extends Base {
           this.error(
             `Weak.new requires a heap-allocated value, found '${displayTypeNameOf(argType)}'`,
             expr.args[0]!.span,
-            "E0224",
+            "E0225",
           );
           return { kind: "error" };
         }
@@ -416,7 +416,7 @@ return class extends Base {
           this.builtinCalls.set(expr, { kind: "bytes_new_fill", isMethod: false });
           return this.ctx.bytes;
         }
-        this.error(`Bytes.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0224");
+        this.error(`Bytes.new expects 0, 1 or 2 argument(s), found ${expr.args.length}`, expr.span, "E0225");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -450,7 +450,7 @@ return class extends Base {
    *   "u") == 8` in the item's example); a heap struct's from the object
    *   base (the absolute offset its layout record spells, header included);
    *   a value struct's from the group start. An unknown field refuses
-   *   naming the struct and its fields (E0213, the layout family's code).
+   *   naming the struct and its fields (E0214, the layout family's code).
    *
    * A user declaration named `sizeOf` shadows the constants whole (the
    * builtin front door's law — the caller checked before this answers).
@@ -472,7 +472,7 @@ return class extends Base {
   /**
    * The one evaluator the layout constants share: the call's shape and type
    * arguments resolve here, the answer is the compile-time number, and a
-   * refused shape reports its own E0213 and answers undefined. Called from
+   * refused shape reports its own E0214 and answers undefined. Called from
    * the expression path (through `tryCheckLayoutConstCall`) and from the
    * constant-argument fold directly — a fixed-array length
    * (`[f32; sizeOf(Vertex) / 4]`) never reaches the expression checker, so
@@ -485,7 +485,7 @@ return class extends Base {
     void answer;
     // The type argument: a bare or module-qualified type name, or a
     // primitive name. Nothing else is a type here — the refusal names the
-    // shape the slot takes (E0213).
+    // shape the slot takes (E0214).
     const typeArgExpr = expr.args[0];
     const resolveTypeArg = (): RhoType | undefined => {
       if (typeArgExpr === undefined) return undefined;
@@ -511,7 +511,7 @@ return class extends Base {
         this.error(
           `'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here`,
           expr.callee.span,
-          "E0213",
+          "E0214",
         );
         return undefined;
       }
@@ -519,7 +519,7 @@ return class extends Base {
       this.error(
         `'${name}' takes exactly one argument — the type it answers (${name}(Vertex), the type written in type position)`,
         expr.callee.span,
-        "E0213",
+        "E0214",
       );
       return undefined;
     }
@@ -528,7 +528,7 @@ return class extends Base {
       this.error(
         `'${name}' answers a type's layout — write a type name in the argument (${name}(Vertex), a struct, enum or primitive name)`,
         (typeArgExpr ?? expr.callee).span,
-        "E0213",
+        "E0214",
       );
       return undefined;
     }
@@ -560,7 +560,7 @@ return class extends Base {
       this.error(
         `'offsetOf' answers a struct's field offset — '${typeName(t)}' has no fields to name${t.kind === "enum" ? " (an enum's payload offsets ride its variant slots, not a field name)" : ""}`,
         expr.callee.span,
-        "E0213",
+        "E0214",
       );
       return undefined;
     }
@@ -571,7 +571,7 @@ return class extends Base {
       this.error(
         `struct '${typeName(t)}' has no field '${fieldName}' — its fields are ${known === "" ? "(none)" : known}`,
         expr.args[1]!.span,
-        "E0213",
+        "E0214",
       );
       return undefined;
     }
@@ -626,7 +626,7 @@ return class extends Base {
           this.error(
             `${head}.${member} expects 1 argument, found ${expr.args.length}`,
             expr.span,
-            "E0224",
+            "E0225",
           );
           return { kind: "error" };
         }
@@ -682,7 +682,7 @@ return class extends Base {
             this.error(
               `${head}.${member} expects 1 argument, found ${expr.args.length}`,
               expr.span,
-              "E0224",
+              "E0225",
             );
             for (const a of expr.args) this.checkExpr(a, undefined);
             return { kind: "error" };
@@ -707,7 +707,7 @@ return class extends Base {
             this.error(
               `${head}.${member} expects ${wantArgs} argument(s), found ${expr.args.length}`,
               expr.span,
-              "E0224",
+              "E0225",
             );
             for (const a of expr.args) this.checkExpr(a, undefined);
             return { kind: "error" };
@@ -723,7 +723,7 @@ return class extends Base {
         this.error(
           `'${head}.${member}' is not a thing: the '${head}' type's associated function is 'splat' ('${head}.splat(x)') — the operations are the values' own methods ('v.add(w)', 'v.lane(0)') and the operators`,
           expr.callee.span,
-          "E0224",
+          "E0225",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
@@ -775,7 +775,7 @@ return class extends Base {
           this.error(
             `unknown function '${shadowKey}' — the runtime primitives resolve only through the compiler's 'core/raw' intrinsic module; write '${rawTwin}'`,
             expr.callee.span,
-            "E0224",
+            "E0225",
           );
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
@@ -784,7 +784,7 @@ return class extends Base {
         this.error(
           `unknown function '${shadowKey}' — the raw implementation vocabulary resolves only through the compiler's 'core/raw' intrinsic module; import "core/raw" and call it qualified ('raw.load32', 'raw.bytesPtr', 'raw.alloc', ...)`,
           expr.callee.span,
-          "E0224",
+          "E0225",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
@@ -793,7 +793,7 @@ return class extends Base {
     // The atomics' threads gate: the atomic primitives are public core
     // builtins, and the one gate on them is the build's `threads` feature —
     // a build whose features list omits it refuses every direct call at its
-    // site (E0300, the same voice the SIMD surface's off build answers),
+    // site (E0318, the same voice the SIMD surface's off build answers),
     // the arguments still checked so the report keeps flowing. Nothing
     // about a route or a module name gates them: std/atomic's wrappers
     // carry the same `#[cfg(threads)]` selection as before, and a
@@ -802,7 +802,7 @@ return class extends Base {
       this.error(
         `atomic primitive '${name}' is disabled by this build (the 'threads' feature is off) — a build whose [build] 'features' list omits 'threads' rejects every direct atomic call; drop the call, or add 'threads' to the build's features`,
         expr.span,
-        "E0300",
+        "E0318",
         {
           help: "the [build].features list lives in rho.toml ([build] features = [\"threads\"]), a profile's features key, or the host's EmitOptions",
         },
@@ -817,7 +817,7 @@ return class extends Base {
       this.error(
         `'${name}' is not generic and takes no explicit type arguments; write the call as '${name}(...)'`,
         this.typeArgsSpan(expr),
-        "E0226",
+        "E0227",
         { data: { fix: "remove-type-args" } },
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
@@ -831,7 +831,7 @@ return class extends Base {
         // argument reads without consuming the future: the probe's own law
         // is a later `await` staying legal.
         if (expr.args.length !== 1) {
-          this.error(`cancelled expects 1 argument (a future), found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`cancelled expects 1 argument (a future), found ${expr.args.length}`, expr.span, "E0225");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -841,7 +841,7 @@ return class extends Base {
           this.error(
             `cancelled probes a future — an async fn call's answer ('let f = load(); cancelled(f)') — found '${typeName(argType)}'`,
             expr.args[0]!.span,
-            "E0224",
+            "E0225",
           );
           return { kind: "error" };
         }
@@ -850,13 +850,13 @@ return class extends Base {
       }
       case "weak_new": {
         if (expr.args.length !== 1) {
-          this.error(`weak_new expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`weak_new expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const argType = this.checkExpr(expr.args[0]!, undefined);
         if (argType.kind === "error") return argType;
         if (!isHeap(argType)) {
-          this.error(`weak_new requires a heap-allocated value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0224");
+          this.error(`weak_new requires a heap-allocated value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "weak_new", isMethod: false, typeArgs: [argType] });
@@ -864,13 +864,13 @@ return class extends Base {
       }
       case "weak_upgrade": {
         if (expr.args.length !== 1) {
-          this.error(`weak_upgrade expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`weak_upgrade expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const argType = this.checkExpr(expr.args[0]!, undefined);
         if (argType.kind === "error") return argType;
         if (argType.kind !== "weak") {
-          this.error(`weak_upgrade requires a weak[T] value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0224");
+          this.error(`weak_upgrade requires a weak[T] value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const optType = this.ctx.getOrCreateOption(argType.inner);
@@ -896,7 +896,7 @@ return class extends Base {
       // directly under a threads-on build.
       case "atomic_region_base": {
         if (expr.args.length !== 0) {
-          this.error(`atomic_region_base expects 0 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`atomic_region_base expects 0 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "atomic_region_base", isMethod: false });
@@ -921,7 +921,7 @@ return class extends Base {
         const is64 = name.endsWith("_i64");
         const expect = name.startsWith("atomic_load") ? 1 : 2;
         if (expr.args.length !== expect) {
-          this.error(`${name} expects ${expect} argument${expect === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects ${expect} argument${expect === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const valType = is64 ? this.ctx.i64 : this.ctx.i32;
@@ -940,7 +940,7 @@ return class extends Base {
       case "atomic_store_i64": {
         const is64 = name.endsWith("_i64");
         if (expr.args.length !== 2) {
-          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const valType = is64 ? this.ctx.i64 : this.ctx.i32;
@@ -955,7 +955,7 @@ return class extends Base {
       case "atomic_cas_i64": {
         const is64 = name.endsWith("_i64");
         if (expr.args.length !== 3) {
-          this.error(`${name} expects 3 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 3 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const valType = is64 ? this.ctx.i64 : this.ctx.i32;
@@ -972,7 +972,7 @@ return class extends Base {
       case "atomic_poll_i64":
       case "atomic_notify_i32": {
         if (expr.args.length !== 2) {
-          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -999,7 +999,7 @@ return class extends Base {
       case "mem_stats_live_objects":
       case "mem_stats_pages": {
         if (expr.args.length !== 0) {
-          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
@@ -1010,7 +1010,7 @@ return class extends Base {
       case "mem_stats_live_bytes":
       case "mem_stats_high_water": {
         if (expr.args.length !== 0) {
-          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 0 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
@@ -1018,7 +1018,7 @@ return class extends Base {
       }
       case "mem_stats_hist": {
         if (expr.args.length !== 1) {
-          this.error(`mem_stats_hist expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`mem_stats_hist expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1037,7 +1037,7 @@ return class extends Base {
       case "raw_load32":
       case "raw_load8": {
         if (expr.args.length !== 1) {
-          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1047,7 +1047,7 @@ return class extends Base {
       }
       case "raw_load64": {
         if (expr.args.length !== 1) {
-          this.error(`raw_load64 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_load64 expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1064,7 +1064,7 @@ return class extends Base {
       // carry.
       case "raw_load16": {
         if (expr.args.length !== 1) {
-          this.error(`raw_load16 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_load16 expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1074,7 +1074,7 @@ return class extends Base {
       }
       case "raw_loadf32": {
         if (expr.args.length !== 1) {
-          this.error(`raw_loadf32 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_loadf32 expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1084,7 +1084,7 @@ return class extends Base {
       }
       case "raw_loadf64": {
         if (expr.args.length !== 1) {
-          this.error(`raw_loadf64 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_loadf64 expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1094,7 +1094,7 @@ return class extends Base {
       }
       case "raw_loadv128": {
         if (expr.args.length !== 1) {
-          this.error(`raw_loadv128 expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_loadv128 expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1108,7 +1108,7 @@ return class extends Base {
       // Same core-or-seam resolution as the rest of the raw vocabulary.
       case "raw_bytes_ptr": {
         if (expr.args.length !== 1) {
-          this.error(`raw_bytes_ptr expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_bytes_ptr expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const buf = this.checkExpr(expr.args[0]!, undefined);
@@ -1119,7 +1119,7 @@ return class extends Base {
       case "raw_store32":
       case "raw_store8": {
         if (expr.args.length !== 2) {
-          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1131,7 +1131,7 @@ return class extends Base {
       }
       case "raw_store64": {
         if (expr.args.length !== 2) {
-          this.error(`raw_store64 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_store64 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1147,7 +1147,7 @@ return class extends Base {
       // v128.store) — the load group's exact twins.
       case "raw_store16": {
         if (expr.args.length !== 2) {
-          this.error(`raw_store16 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_store16 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1159,7 +1159,7 @@ return class extends Base {
       }
       case "raw_storef32": {
         if (expr.args.length !== 2) {
-          this.error(`raw_storef32 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_storef32 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1171,7 +1171,7 @@ return class extends Base {
       }
       case "raw_storef64": {
         if (expr.args.length !== 2) {
-          this.error(`raw_storef64 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_storef64 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1183,7 +1183,7 @@ return class extends Base {
       }
       case "raw_storev128": {
         if (expr.args.length !== 2) {
-          this.error(`raw_storev128 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_storev128 expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1195,7 +1195,7 @@ return class extends Base {
       }
       case "raw_mem_size": {
         if (expr.args.length !== 0) {
-          this.error(`raw_mem_size expects 0 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_mem_size expects 0 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: name, isMethod: false });
@@ -1203,7 +1203,7 @@ return class extends Base {
       }
       case "raw_mem_grow": {
         if (expr.args.length !== 1) {
-          this.error(`raw_mem_grow expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_mem_grow expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const pages = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1213,7 +1213,7 @@ return class extends Base {
       }
       case "raw_trap": {
         if (expr.args.length !== 4) {
-          this.error(`raw_trap expects 4 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_trap expects 4 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         for (let i = 0; i < 4; i++) {
@@ -1229,7 +1229,7 @@ return class extends Base {
       // header and byte copy.
       case "raw_string_from": {
         if (expr.args.length !== 2) {
-          this.error(`raw_string_from expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_string_from expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const src = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1245,7 +1245,7 @@ return class extends Base {
       // the ordinary consumed-parameter law.
       case "raw_call_hook": {
         if (expr.args.length !== 2) {
-          this.error(`raw_call_hook expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`raw_call_hook expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const hook = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1270,13 +1270,13 @@ return class extends Base {
           this.error(
             "`setPanicHook` resolves where the compile carries the compiler's 'core/raw' intrinsic module — every project build does, and a lone file that imports \"core/raw\" does too; move the sources into a project (a rho.toml naming the files), import \"core/raw\", or drop the registration",
             expr.span,
-            "E0301",
+            "E0319",
           );
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
         if (expr.args.length !== 1) {
-          this.error(`setPanicHook expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`setPanicHook expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -1290,7 +1290,7 @@ return class extends Base {
       }
       case "rho_alloc": {
         if (expr.args.length !== 2) {
-          this.error(`rho_alloc expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`rho_alloc expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const size = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1302,7 +1302,7 @@ return class extends Base {
       }
       case "rho_raw_alloc": {
         if (expr.args.length !== 1) {
-          this.error(`rho_raw_alloc expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`rho_raw_alloc expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const size = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1313,7 +1313,7 @@ return class extends Base {
       case "rho_dup":
       case "rho_drop": {
         if (expr.args.length !== 1) {
-          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const p = this.checkExpr(expr.args[0]!, this.ctx.i32);
@@ -1323,12 +1323,12 @@ return class extends Base {
       }
       case "array_push": {
         if (expr.args.length !== 2) {
-          this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_push expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0224");
+          this.error(`array_push expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, at.elem);
@@ -1338,12 +1338,12 @@ return class extends Base {
       }
       case "array_pop": {
         if (expr.args.length !== 1) {
-          this.error(`array_pop expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`array_pop expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_pop expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0224");
+          this.error(`array_pop expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "array_pop", isMethod: false, typeArgs: [at.elem] });
@@ -1351,12 +1351,12 @@ return class extends Base {
       }
       case "array_get": {
         if (expr.args.length !== 2) {
-          this.error(`array_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`array_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_get expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0224");
+          this.error(`array_get expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
@@ -1366,12 +1366,12 @@ return class extends Base {
       }
       case "array_set": {
         if (expr.args.length !== 3) {
-          this.error(`array_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`array_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_set expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0224");
+          this.error(`array_set expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
@@ -1383,12 +1383,12 @@ return class extends Base {
       }
       case "array_len": {
         if (expr.args.length !== 1) {
-          this.error(`array_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`array_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_len expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0224");
+          this.error(`array_len expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "array_len", isMethod: false, typeArgs: [at.elem] });
@@ -1396,7 +1396,7 @@ return class extends Base {
       }
       case "bytes_push": {
         if (expr.args.length !== 2) {
-          this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -1410,7 +1410,7 @@ return class extends Base {
       }
       case "bytes_get": {
         if (expr.args.length !== 2) {
-          this.error(`bytes_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`bytes_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -1423,7 +1423,7 @@ return class extends Base {
       }
       case "bytes_set": {
         if (expr.args.length !== 3) {
-          this.error(`bytes_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`bytes_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -1440,7 +1440,7 @@ return class extends Base {
       }
       case "bytes_len": {
         if (expr.args.length !== 1) {
-          this.error(`bytes_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`bytes_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -1450,12 +1450,12 @@ return class extends Base {
       }
       case "map_set": {
         if (expr.args.length !== 3) {
-          this.error(`map_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`map_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_set expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0224");
+          this.error(`map_set expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -1467,12 +1467,12 @@ return class extends Base {
       }
       case "map_get": {
         if (expr.args.length !== 2) {
-          this.error(`map_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`map_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_get expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0224");
+          this.error(`map_get expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -1488,12 +1488,12 @@ return class extends Base {
       }
       case "map_get_or": {
         if (expr.args.length !== 3) {
-          this.error(`map_get_or expects 3 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`map_get_or expects 3 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_get_or expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0224");
+          this.error(`map_get_or expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -1511,12 +1511,12 @@ return class extends Base {
       }
       case "map_has": {
         if (expr.args.length !== 2) {
-          this.error(`map_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`map_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_has expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0224");
+          this.error(`map_has expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -1526,12 +1526,12 @@ return class extends Base {
       }
       case "map_len": {
         if (expr.args.length !== 1) {
-          this.error(`map_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`map_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_len expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0224");
+          this.error(`map_len expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "map_len", isMethod: false, typeArgs: [mt.key, mt.val] });
@@ -1539,12 +1539,12 @@ return class extends Base {
       }
       case "map_remove": {
         if (expr.args.length !== 2) {
-          this.error(`map_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`map_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_remove expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0224");
+          this.error(`map_remove expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -1554,12 +1554,12 @@ return class extends Base {
       }
       case "set_add": {
         if (expr.args.length !== 2) {
-          this.error(`set_add expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`set_add expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_add expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0224");
+          this.error(`set_add expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, st.elem);
@@ -1569,12 +1569,12 @@ return class extends Base {
       }
       case "set_has": {
         if (expr.args.length !== 2) {
-          this.error(`set_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`set_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_has expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0224");
+          this.error(`set_has expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, st.elem);
@@ -1584,12 +1584,12 @@ return class extends Base {
       }
       case "set_len": {
         if (expr.args.length !== 1) {
-          this.error(`set_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`set_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_len expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0224");
+          this.error(`set_len expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "set_len", isMethod: false, typeArgs: [st.elem] });
@@ -1597,12 +1597,12 @@ return class extends Base {
       }
       case "set_remove": {
         if (expr.args.length !== 2) {
-          this.error(`set_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`set_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_remove expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0224");
+          this.error(`set_remove expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, st.elem);
@@ -1616,12 +1616,12 @@ return class extends Base {
         // entries in slot order (hash-table order, deliberately unspecified).
         const wantKeys = name === "map_keys";
         if (expr.args.length !== 1) {
-          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`${name} expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0224");
+          this.error(`${name} expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0225");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: wantKeys ? "map_keys" : "map_values", isMethod: false, typeArgs: [mt.key, mt.val] });
@@ -1629,7 +1629,7 @@ return class extends Base {
       }
       case "str_len": {
         if (expr.args.length !== 1) {
-          this.error(`str_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`str_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -1639,7 +1639,7 @@ return class extends Base {
       }
       case "str_chars": {
         if (expr.args.length !== 1) {
-          this.error(`str_chars expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`str_chars expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -1649,7 +1649,7 @@ return class extends Base {
       }
       case "str_char_at": {
         if (expr.args.length !== 2) {
-          this.error(`str_char_at expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`str_char_at expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -1662,7 +1662,7 @@ return class extends Base {
       }
       case "str_chars_count": {
         if (expr.args.length !== 1) {
-          this.error(`str_chars_count expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`str_chars_count expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -1694,7 +1694,7 @@ return class extends Base {
               ? "string.fromBytesLossy"
               : shadowKey;
         if (expr.args.length !== 1) {
-          this.error(`${written} expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${written} expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -1714,7 +1714,7 @@ return class extends Base {
       // user precedence was checked at the call site.
       case "str_into_bytes": {
         if (expr.args.length !== 1) {
-          this.error(`string.intoBytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`string.intoBytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -1732,7 +1732,7 @@ return class extends Base {
         const intType = toF64 ? this.ctx.i64 : this.ctx.i32;
         const floatType = toF64 ? this.ctx.f64 : this.ctx.f32;
         if (expr.args.length !== 1) {
-          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0225");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, intType);
@@ -1744,7 +1744,7 @@ return class extends Base {
       case "println":
       case "eprint":
       case "eprintln": {
-        // The host-surface gate (E0302): the whole family lowers to the
+        // The host-surface gate (E0320): the whole family lowers to the
         // emitted `rho_print*` helpers over the `fd_write` import, so a
         // build whose `[host] wasi` setting withholds the streams tier
         // refuses at the call, naming the setting.
@@ -1775,13 +1775,13 @@ return class extends Base {
               this.error(
                 `cannot write a value of type '${typeName(t)}' with '${name}'; implement 'Show' (fn show(self) -> string) to print it`,
                 arg.span,
-                "E0224",
+                "E0225",
               );
             } else {
               this.error(
                 `cannot write a value of type '${typeName(t)}' with '${name}'; only numbers, bool, char and string can be written`,
                 arg.span,
-                "E0224",
+                "E0225",
               );
             }
           }
@@ -1794,11 +1794,11 @@ return class extends Base {
         return this.ctx.unit;
       }
       case "readLine": {
-        // The host-surface gate (E0302): readLine lowers to the emitted
+        // The host-surface gate (E0320): readLine lowers to the emitted
         // reader over the `fd_read` import — the streams tier.
         this.refuseWasiNeed("wasi-streams", "fd_read", "'readLine'", expr.span, "drop the call");
         if (expr.args.length !== 0) {
-          this.error(`readLine expects 0 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`readLine expects 0 arguments, found ${expr.args.length}`, expr.span, "E0225");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -1820,7 +1820,7 @@ return class extends Base {
       // answers false, never traps.
       case "externBound": {
         if (expr.args.length !== 2) {
-          this.error(`externBound expects 2 arguments, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`externBound expects 2 arguments, found ${expr.args.length}`, expr.span, "E0225");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -1834,7 +1834,7 @@ return class extends Base {
           this.error(
             "externBound answers whether an OPTIONAL extern is bound, and this module declares none — mark a declaration `optional` (`extern \"env\" optional fn …;`) before probing it",
             expr.span,
-            "E0207",
+            "E0208",
           );
           return { kind: "error" };
         }
@@ -1865,7 +1865,7 @@ return class extends Base {
         const isUnreachable = name === "unreachable";
         const wantArgs = isUnreachable ? 1 : 2;
         if (expr.args.length !== wantArgs) {
-          this.error(`${name} expects ${wantArgs} argument${wantArgs === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0224");
+          this.error(`${name} expects ${wantArgs} argument${wantArgs === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0225");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -1902,7 +1902,7 @@ return class extends Base {
           this.error(
             `${name} messages must be string templates — a literal, or a literal with \${...} interpolations whose values the trap formats into the message (${fix}); a computed string has no compile-time parts to place in the pool, so it cannot ride the trap record`,
             msgArg.span,
-            "E0207",
+            "E0208",
           );
           return { kind: "error" };
         }

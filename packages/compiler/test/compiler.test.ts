@@ -52,8 +52,8 @@ describe("@play-rho/compiler", () => {
 // Diagnostic census pins for the emit/runtime layer.
 // ---------------------------------------------------------------------------
 
-describe("diagnostic census: E0900 and E0008 are pinned", () => {
-  it("RC-balance failures map to E0900 diagnostics naming the function", () => {
+describe("diagnostic census: E9000 and E0008 are pinned", () => {
+  it("RC-balance failures map to E9000 diagnostics naming the function", () => {
     const fake: RcVerifyResult = {
       ok: false,
       diagnostics: [
@@ -63,7 +63,7 @@ describe("diagnostic census: E0900 and E0008 are pinned", () => {
     };
     const diags = rcBalanceDiagnostics(fake);
     assert.equal(diags.length, 2);
-    assert.equal(diags[0]!.code, "E0900");
+    assert.equal(diags[0]!.code, "E9000");
     assert.equal(diags[0]!.severity, "error");
     assert.equal(diags[0]!.message, "internal RC balance error in 'main': local 's' dropped twice");
     assert.equal(diags[1]!.message, "internal RC balance error in 'helper': unbalanced dup");
@@ -80,7 +80,7 @@ describe("diagnostic census: E0900 and E0008 are pinned", () => {
     };
     const diags = rcBalanceDiagnostics(fake);
     assert.equal(diags.length, 1);
-    assert.equal(diags[0]!.code, "E0900");
+    assert.equal(diags[0]!.code, "E9000");
     assert.equal(diags[0]!.start, 210);
     assert.equal(diags[0]!.end, 214);
   });
@@ -131,7 +131,7 @@ describe("diagnostic census: E0900 and E0008 are pinned", () => {
   });
 });
 
-describe("diagnostic census: E0901 is pinned through a compile", () => {
+describe("diagnostic census: E9001 is pinned through a compile", () => {
   // No rho source can drive `compile` into the landing-pad refusal: the
   // pads compose from rc-insert's own recorded facts, so the verification
   // firing means a compiler bug. The failure shape is pinned through the
@@ -166,7 +166,7 @@ describe("diagnostic census: E0901 is pinned through a compile", () => {
     return { checked, failing };
   }
 
-  it("compile's landing-pad refusal branch returns ok:false with E0901 diagnostics merged in", () => {
+  it("compile's landing-pad refusal branch returns ok:false with E9001 diagnostics merged in", () => {
     const { checked, failing } = failingPadResult();
     const result = compileWithForcedUnwindPads(
       checked,
@@ -178,8 +178,8 @@ describe("diagnostic census: E0901 is pinned through a compile", () => {
     assert.ok(result.ir, "the IR is still returned for debugging");
 
     for (const d of failing.diagnostics) {
-      const mapped = result.diagnostics.find((x) => x.code === "E0901");
-      assert.ok(mapped !== undefined, "each pad refusal maps to an E0901");
+      const mapped = result.diagnostics.find((x) => x.code === "E9001");
+      assert.ok(mapped !== undefined, "each pad refusal maps to an E9001");
       assert.equal(mapped.severity, "error");
       assert.equal(
         mapped.message,
@@ -190,9 +190,9 @@ describe("diagnostic census: E0901 is pinned through a compile", () => {
       assert.equal(mapped.end, 0);
     }
     assert.equal(
-      result.diagnostics.filter((d) => d.code === "E0901").length,
+      result.diagnostics.filter((d) => d.code === "E9001").length,
       failing.diagnostics.length,
-      "one E0901 per pad-refusal diagnostic, no others",
+      "one E9001 per pad-refusal diagnostic, no others",
     );
   });
 });

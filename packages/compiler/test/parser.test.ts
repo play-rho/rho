@@ -629,7 +629,7 @@ describe("parser: not-yet-language shapes answer exactly one diagnostic", () => 
     assert.equal(errors.length, 1, JSON.stringify(diagnostics.map((d) => [d.code, d.message])));
     assert.match(errors[0]!.message, /there is no 'ref' pattern/);
     for (const d of diagnostics) {
-      assert.ok(d.code !== "W0200" || errors[0]!.start < d.start, "a warning may follow, never a second parse error");
+      assert.ok(d.code !== "W0001" || errors[0]!.start < d.start, "a warning may follow, never a second parse error");
     }
   });
 

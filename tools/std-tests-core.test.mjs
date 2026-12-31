@@ -496,7 +496,7 @@ gatedDescribe("std/iter", () => {
  * cross-pin holds std's Zero impl set — read from the std source —
  * against the checker's own Add row, so the two tables cannot drift in
  * either direction, and the refusal faces hold the two diagnostics an
- * uncovered element type answers (one E0230 per missed bound: the Zero
+ * uncovered element type answers (one E0231 per missed bound: the Zero
  * miss plain — it is not an operator trait — and the Add miss carrying
  * the primitive-operator note). Each refusal compiles its own one-call
  * unit against the real std sources, the same resolver the drivers ride.
@@ -520,7 +520,7 @@ gatedDescribe("the generic sum's zero law", () => {
     }
   });
 
-  it("sum over bool refuses E0230 twice: the Zero miss plain, the Add miss with the operator note", () => {
+  it("sum over bool refuses E0231 twice: the Zero miss plain, the Add miss with the operator note", () => {
     const project = compileProject(
       [
         'import "std/iter";',
@@ -537,8 +537,8 @@ gatedDescribe("the generic sum's zero law", () => {
       },
     );
     assert.equal(project.result.ok, false, "the bool array must refuse");
-    const misses = project.result.diagnostics.filter((d) => d.severity === "error" && d.code === "E0230");
-    assert.equal(misses.length, 2, `expected exactly two E0230 misses, got: ${JSON.stringify(misses.map((d) => d.message))}`);
+    const misses = project.result.diagnostics.filter((d) => d.severity === "error" && d.code === "E0231");
+    assert.equal(misses.length, 2, `expected exactly two E0231 misses, got: ${JSON.stringify(misses.map((d) => d.message))}`);
     assert.ok(
       misses.some((d) => d.message === "'bool' does not implement 'iter.Zero' (bound of parameter 'T' in 'iter.sum')"),
       `expected the plain Zero miss, got: ${JSON.stringify(misses.map((d) => d.message))}`,
@@ -552,7 +552,7 @@ gatedDescribe("the generic sum's zero law", () => {
     );
   });
 
-  it("sum over char refuses E0230 twice: the Zero miss plain, the Add miss with the operator note", () => {
+  it("sum over char refuses E0231 twice: the Zero miss plain, the Add miss with the operator note", () => {
     const project = compileProject(
       [
         'import "std/iter";',
@@ -569,8 +569,8 @@ gatedDescribe("the generic sum's zero law", () => {
       },
     );
     assert.equal(project.result.ok, false, "the char array must refuse");
-    const misses = project.result.diagnostics.filter((d) => d.severity === "error" && d.code === "E0230");
-    assert.equal(misses.length, 2, `expected exactly two E0230 misses, got: ${JSON.stringify(misses.map((d) => d.message))}`);
+    const misses = project.result.diagnostics.filter((d) => d.severity === "error" && d.code === "E0231");
+    assert.equal(misses.length, 2, `expected exactly two E0231 misses, got: ${JSON.stringify(misses.map((d) => d.message))}`);
     assert.ok(
       misses.some((d) => d.message === "'char' does not implement 'iter.Zero' (bound of parameter 'T' in 'iter.sum')"),
       `expected the plain Zero miss, got: ${JSON.stringify(misses.map((d) => d.message))}`,

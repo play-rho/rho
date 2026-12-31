@@ -337,7 +337,7 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
     });
   });
 
-  it("a [lib.instantiate] key that is not an instantiation spelling refuses with E0242 naming the fix", async () => {
+  it("a [lib.instantiate] key that is not an instantiation spelling refuses with E0306 naming the fix", async () => {
     await inScratch(async (dir) => {
       const libBuild = (instantiate, source) => {
         const pkg = join(dir, `dep-${Math.random().toString(36).slice(2, 8)}`);
@@ -353,23 +353,23 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
       // The bare item name is not an instantiation spelling.
       const bare = libBuild("dup", generic);
       assert.notEqual(bare.status, 0, "a key without type arguments refuses");
-      assert.match(bare.stderr, /E0242/);
+      assert.match(bare.stderr, /E0306/);
       assert.match(bare.stderr, /the \[lib\.instantiate\] key 'dup' is not an instantiation spelling/);
       assert.match(bare.stderr, /with its type arguments in brackets/);
       // A key naming no generic item of the package refuses too.
       const absent = libBuild("nosuch[i32]", "pub fn keep() -> i32 {\n  1\n}\n");
       assert.notEqual(absent.status, 0, "a key naming no generic item refuses");
-      assert.match(absent.stderr, /E0242/);
+      assert.match(absent.stderr, /E0306/);
       assert.match(absent.stderr, /'nosuch\[i32\]' names no generic function of this package/);
       // An arity mismatch refuses with both counts named.
       const arity = libBuild("dup[i32, string]", generic);
       assert.notEqual(arity.status, 0, "a key with the wrong arity refuses");
-      assert.match(arity.stderr, /E0242/);
+      assert.match(arity.stderr, /E0306/);
       assert.match(arity.stderr, /carries 2 type argument\(s\) but 'dup' declares 1/);
     });
   });
 
-  it("a [lib.instantiate] key whose signature leaves the flat door boundary refuses with E0243", async () => {
+  it("a [lib.instantiate] key whose signature leaves the flat door boundary refuses with E0307", async () => {
     await inScratch(async (dir) => {
       const pkg = join(dir, "dep");
       mkdirSync(join(pkg, "src"), { recursive: true });
@@ -380,7 +380,7 @@ describe("the link: binary dependencies, the consumer's prune, the run chain", (
       writeFileSync(join(pkg, "src", "main.rho"), "pub fn pick[T](x: T) -> T {\n  x\n}\n");
       const build = rhoIn(pkg, "build", "--lib", "--shared");
       assert.notEqual(build.status, 0, "a door over a table refuses");
-      assert.match(build.stderr, /E0243/);
+      assert.match(build.stderr, /E0307/);
       assert.match(
         build.stderr,
         /door 'pick\[Map\[i32, i32\]\]' cannot carry 'Map\[i32, i32\]'[\s\S]*boundary set only/,

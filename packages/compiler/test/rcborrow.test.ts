@@ -10,7 +10,7 @@ import {
 import type { IrInstr, IrModule } from "../src/index.js";
 
 /**
- * Borrow-sandwich elision (rcborrow.ts): the paired increment/decrement
+ * Borrow-sandwich elision (oir/borrow.ts): the paired increment/decrement
  * rc-insert leaves around borrow-only reads of heap locals — `dup t, x`
  * feeding only field/tag reads, `storeField` bases and borrowed call
  * arguments before `drop t` — is deleted and the reads point at `x`. These
@@ -22,7 +22,7 @@ import type { IrInstr, IrModule } from "../src/index.js";
  *    move cannot take, because the source is loop-carried) keeps its dup;
  *  - the runtime behavior: every elided shape answers the same values,
  *    with zero leaked objects and statically balanced RC (compile implies
- *    the balance verifier ran clean — its failure branch is the E0900
+ *    the balance verifier ran clean — its failure branch is the E9000
  *    tripwire).
  *
  * The elision never lets an object's strong count reach 0 inside a window
@@ -574,7 +574,7 @@ describe("borrow-sandwich elision: the widened windows (each side compiled by on
 
   it("the round-trip mutate loop carries no per-iteration pair: the body keeps only its borrowed calls", () => {
     // The escape-proto particles dance, on the spelling the unboxed twin
-    // write law (E0217) leaves: `ps[i].a = ps[i].a + ps[i].b` — the
+    // write law (E0218) leaves: `ps[i].a = ps[i].a + ps[i].b` — the
     // get/mutate/set loop through a bound twin (`let mut p = ps.get(i);
     // p.a = ...; ps.set(i, p)`) refused, since the twin write dies unseen;
     // the round-trip place lowers as the same s get (a fresh twin per

@@ -21,7 +21,7 @@
  * `fixed-memory` × `max-pages` at manifest parse time, the cross-layer
  * disagreement between a profile and `[build]` at profile activation
  * (crossLayerConflict below), a SIMD call with the `features` list off
- * at its compile-time site (the compiler's E0300), an `oom = "hook"`
+ * at its compile-time site (the compiler's E0318), an `oom = "hook"`
  * module at run selection (`--wasmtime` refuses it up front), and the
  * engine-support row by the browser hosts — @play-rho/vite-plugin maps
  * the project's browserslist onto it; the CLI cannot know the run target

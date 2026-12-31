@@ -45,7 +45,7 @@ describe("createLanguageService quickFixes", () => {
     // reference, and the applied program re-checks without the warning.
     const source = "fn bad_name(n: i32) -> i32 {\n  return n;\n}\n\nfn main() -> i32 {\n  bad_name(1)\n}\n";
     const diagnostics = service.diagnostics(source);
-    const warning = diagnostics.find((d) => d.code === "W0201")!;
+    const warning = diagnostics.find((d) => d.code === "W0002")!;
     assert.ok(warning !== undefined, JSON.stringify(diagnostics.map((d) => d.message)));
     const fixes = service.quickFixes(source, warning.start, warning.end);
     const fix = fixes.find((candidate) => candidate.title === "Rename to 'badName'");
@@ -67,7 +67,7 @@ describe("createLanguageService quickFixes", () => {
   it("a naming fix whose target already names a declaration refuses, like the server's", () => {
     const source = "fn bad_name() -> i32 { 1 }\nfn badName() -> i32 { 2 }\nfn main() -> i32 {\n  bad_name() + badName()\n}\n";
     const diagnostics = service.diagnostics(source);
-    const warning = diagnostics.find((d) => d.code === "W0201")!;
+    const warning = diagnostics.find((d) => d.code === "W0002")!;
     assert.ok(warning !== undefined);
     const fixes = service.quickFixes(source, warning.start, warning.end);
     assert.deepEqual(
@@ -194,7 +194,7 @@ describe("createLanguageService quickFixes", () => {
     // fix on top — it is the reason the caret is inside the impl at all.
     // The typed call lives in an inherent impl method: a trait impl carries
     // only its trait's requirements (the checker refuses an extra member,
-    // E0233), so the second diagnostic's body checks there.
+    // E0234), so the second diagnostic's body checks there.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",

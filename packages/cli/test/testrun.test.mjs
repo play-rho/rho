@@ -391,7 +391,7 @@ describe("rho test — the parallel runner", { skip: loadSkip }, () => {
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
       assert.equal(result.stdout, "✘ broken.test.rho — failed to compile\n✘ library.test.rho — does not define a 'main' function\n0 passed, 2 failed\n");
-      assert.match(result.stderr, /broken\.test\.rho:2:16: error\[E0207\]/);
+      assert.match(result.stderr, /broken\.test\.rho:2:16: error\[E0208\]/);
     }));
 
   it("a trapping main fails as its trap record, not an exit status, and the pool moves on", () =>

@@ -69,7 +69,7 @@ return class extends Base {
    * and every other position refuses at compile time naming the law —
    * outside a sized context a range with an unset endpoint has no iteration
    * and no length (the record's unset-endpoint law; the iterate refusal's
-   * E0207 family).
+   * E0208 family).
    */
   checkRangeExpr(expr: RangeExpr): RhoType {
     if (expr.start === undefined || expr.end === undefined) {
@@ -80,7 +80,7 @@ return class extends Base {
       this.error(
         "a range with an unset endpoint has no iteration and no length outside a sized bracket — write both bounds ('a..b' or 'a..=b') as a value, or slice a sized collection with the open form ('xs[a..]')",
         expr.span,
-        "E0207",
+        "E0208",
       );
       return { kind: "error" };
     }
@@ -121,7 +121,7 @@ return class extends Base {
         this.error(
           `method 'len' expects 0 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0230",
+          "E0231",
         );
         return argError();
       }
@@ -133,7 +133,7 @@ return class extends Base {
         this.error(
           `method 'step' expects 1 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0230",
+          "E0231",
         );
         return argError();
       }
@@ -144,7 +144,7 @@ return class extends Base {
           this.error(
             "a step of zero is refused at compile time: the walk would never move (the design record's step law) — spell the step you mean; a computed zero raises the invariant trap at the walk",
             arg.span,
-            "E0230",
+            "E0231",
           );
           return argError();
         }
@@ -152,7 +152,7 @@ return class extends Base {
           this.error(
             "a step of -2147483648 is refused at compile time: its negation would overflow the reversed walk (the design record's step law) — a computed minimum raises the invariant trap at the walk",
             arg.span,
-            "E0230",
+            "E0231",
           );
           return argError();
         }
@@ -165,7 +165,7 @@ return class extends Base {
         this.error(
           `method 'rev' expects 0 argument(s), found ${expr.args.length}`,
           expr.span,
-          "E0230",
+          "E0231",
         );
         return argError();
       }

@@ -53,7 +53,7 @@
  * The consumers: the project driver applies `attributeSelects` to drop the
  * `#[cfg]` variants a build does not select before anything type-checks; the
  * checker refuses a use whose stated `#[requires]` the build does not meet
- * (E0300); the emitter records the union (used or declared or stated wasm
+ * (E0318); the emitter records the union (used or declared or stated wasm
  * tiers, inferred host groups) into the `rho_abi` section; `rho doc
  * --capabilities` and the capability page read the same vocabulary over the
  * std sources.
@@ -61,7 +61,7 @@
  * The WASI seam rides the same law from the manifest side: the `[host]
  * wasi` setting (`none | streams | fs | full` — see `WASI_SETTINGS` below)
  * names the tiers the build's host surface offers, and the checker refuses
- * every need that outruns it (E0302): a `print` under `none`, an fs-tier
+ * every need that outruns it (E0320): a `print` under `none`, an fs-tier
  * declaration under `streams`.
  *
  * Zero imports of the checker (the driver imports this, not the reverse) and
@@ -391,7 +391,7 @@ export function hostGroupLabel(name: string): string {
 }
 
 /**
- * The shared region's build contract (E0305): the manifest loader accepts
+ * The shared region's build contract (E0323): the manifest loader accepts
  * `shared-region-bytes` without the feature on purpose (a profile may layer
  * the `threads` feature in), so the pairing is the compile's own contract
  * to judge — the check stage refuses with this message naming the cure, in
@@ -555,7 +555,7 @@ export function firstFailingCfg(
  * attributes state nothing (they select). The names are the build's feature
  * set — the parser refused anything else, and a refused name (the attribute
  * carries the parser's mark) never reads as a stated tier: the refusal is
- * the one diagnostic for it, and the checker's E0300 and the emitter's
+ * the one diagnostic for it, and the checker's E0318 and the emitter's
  * recorded set judge only names the vocabulary accepted.
  */
 export function statedRequires(

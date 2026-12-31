@@ -460,7 +460,7 @@ describe("typed scalar loads and stores: the view and slice laws", () => {
       }
     `);
     assert.equal(frozen.ok, false);
-    assert.ok(frozen.diagnostics.some((d) => d.code === "E0216"), "an immutable view refuses a store");
+    assert.ok(frozen.diagnostics.some((d) => d.code === "E0217"), "an immutable view refuses a store");
 
     // A load through the same view is a read: fine.
     const reading = check(`
@@ -540,7 +540,7 @@ describe("typed scalar loads and stores: the carrier and refusal laws", () => {
       const result = check(src);
       assert.equal(result.ok, false, src);
       assert.ok(
-        result.diagnostics.some((d) => d.code === "E0230" && d.message.includes(needle)),
+        result.diagnostics.some((d) => d.code === "E0231" && d.message.includes(needle)),
         JSON.stringify(result.diagnostics.map((d) => d.message)),
       );
     }
@@ -554,7 +554,7 @@ describe("typed scalar loads and stores: the carrier and refusal laws", () => {
       const result = check(src);
       assert.equal(result.ok, false, src);
       assert.ok(
-        result.diagnostics.some((d) => d.code === "E0230" && d.message.includes(needle)),
+        result.diagnostics.some((d) => d.code === "E0231" && d.message.includes(needle)),
         JSON.stringify(result.diagnostics.map((d) => d.message)),
       );
     }
@@ -594,13 +594,13 @@ describe("typed scalar loads and stores: the carrier and refusal laws", () => {
     assert.equal(result3.ok, false, "a float does not ride an i32 slot");
   });
 
-  it("refuses wrong arities with the E0230 voice", () => {
+  it("refuses wrong arities with the E0231 voice", () => {
     const result = check("fn main() -> i32 { let mut b = Bytes.new(); return b.loadI32(); }");
     assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some((d) => d.code === "E0230" && d.message.includes("expects 1 argument(s)")));
+    assert.ok(result.diagnostics.some((d) => d.code === "E0231" && d.message.includes("expects 1 argument(s)")));
     const result2 = check("fn main() -> i32 { let mut b = Bytes.new(); b.storeI32(0); return 0; }");
     assert.equal(result2.ok, false);
-    assert.ok(result2.diagnostics.some((d) => d.code === "E0230" && d.message.includes("expects 2 argument(s)")));
+    assert.ok(result2.diagnostics.some((d) => d.code === "E0231" && d.message.includes("expects 2 argument(s)")));
   });
 
   it("no 8-bit float scalar type joins the language", () => {
@@ -608,7 +608,7 @@ describe("typed scalar loads and stores: the carrier and refusal laws", () => {
       const result = check(`fn main() -> i32 { let f: ${name} = 0; return 0; }`);
       assert.equal(result.ok, false, `${name} is not a type`);
       assert.ok(
-        result.diagnostics.some((d) => d.code === "E0207"),
+        result.diagnostics.some((d) => d.code === "E0208"),
         `${name} is the unknown-type refusal, not a silent alias`,
       );
     }

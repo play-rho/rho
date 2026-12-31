@@ -5,7 +5,7 @@
 // store grows only through append, so count is the buffer's length over
 // the stride. Reading is slice-shaped, and the shape is forced by the
 // move law: a view is three scalar words borrowed from the owner, and
-// E0221 refuses returning one (a returned view would outlive the callee's
+// E0222 refuses returning one (a returned view would outlive the callee's
 // frame), so this unit's decoders TAKE the view and the consumer cuts it
 // — `rec = buf[a..b]` at the call site, `idAt(rec)` borrowed, no copy of
 // any byte anywhere. The decoders read the u16/u32 fields with shifts and

@@ -72,7 +72,7 @@ export function fixArrayElementStride(def: StructDef): number {
  * the engine's own validation with no rho diagnostic, span or cure. The
  * abort carries the declaration's name span and the measured count; the
  * compile driver (`compileChecked`) maps it to the E0400 diagnostic. The
- * checker's per-array width law (E0219, `FIXED_ARRAY_MAX_ELEMENTS`) names
+ * checker's per-array width law (E0220, `FIXED_ARRAY_MAX_ELEMENTS`) names
  * the single-huge-array face first; this refusal is the class's backstop —
  * several lawful arrays whose frames sum past the budget.
  */

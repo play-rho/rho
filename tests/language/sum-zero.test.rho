@@ -11,7 +11,7 @@
 // tool for the hot path), and the user-type closure proves the law no
 // width-named surface could ever carry: a local struct joining through
 // its own Add and Zero impls sums through the same generic. The refusal
-// faces (an element type missing Zero, or Add, refuses E0230 naming the
+// faces (an element type missing Zero, or Add, refuses E0231 naming the
 // missed trait) are pinned per compiled unit in the std suite
 // (tools/std-tests-core.test.mjs) beside the coverage cross-pin holding
 // the Zero impl set against the checker's own Add row; the widths'

@@ -153,7 +153,7 @@ describe("project dependencies: the forgotten-import hint", () => {
       hit.message,
       "unknown name 'vec' — geom/vec exists but is not imported; add 'import \"geom/vec\";'",
     );
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0208");
   });
 
   it("without the unit table the same reference keeps the plain unknown wording", () => {
@@ -488,7 +488,7 @@ describe("one package resolved through two install roots", () => {
   // (bytes-equal, two roots) — registers twice under the loader's `$N`
   // mint. The method-call sugar's fallback searches the merged table, so
   // without the mint-alias collapse a receiver call in EITHER copy's
-  // consumer read one function as several candidates and refused E0224,
+  // consumer read one function as several candidates and refused E0225,
   // while the qualified spelling (what the sugar desugars to) resolved
   // through each file's own binding without a whisper. The collapse makes
   // the two registrations one candidate again.
@@ -535,7 +535,7 @@ describe("one package resolved through two install roots", () => {
 });
 
 
-describe("project imports: an ambiguous bare imported trait (the E0256 cure)", () => {
+describe("project imports: an ambiguous bare imported trait (the E0206 cure)", () => {
   const A = "pub trait Tr { fn a(self) -> i32; }";
   const B = "pub trait Tr { fn b(self) -> i32; }";
   const compile = (main: string, filesMap: Record<string, string>) =>
@@ -568,16 +568,16 @@ describe("project imports: an ambiguous bare imported trait (the E0256 cure)", (
     for (const result of [first, second]) {
       assert.equal(result.result.ok, false, "the bare ambiguous trait refuses");
       const errors = result.result.diagnostics.filter((d) => d.severity === "error");
-      const hit = errors.find((d) => d.code === "E0256");
+      const hit = errors.find((d) => d.code === "E0206");
       assert.ok(hit !== undefined, JSON.stringify(errors.map((d) => [d.code, d.message])));
       assert.equal(
         hit.message,
         "bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait",
       );
-      // The ambiguity is the one root cause: no E0233 cascade blaming a
+      // The ambiguity is the one root cause: no E0234 cascade blaming a
       // silently chosen import's requirements.
       assert.ok(
-        !errors.some((d) => d.code === "E0233" || d.code === "E0230"),
+        !errors.some((d) => d.code === "E0234" || d.code === "E0231"),
         JSON.stringify(errors.map((d) => [d.code, d.message])),
       );
     }
@@ -738,7 +738,7 @@ describe("project imports: a dependency impl's associated bindings", () => {
       TOK_SCOPES,
       "unknown type 'NotAType'",
       "/proj/src/main.rho",
-      "E0207",
+      "E0208",
     );
   });
 });
@@ -748,7 +748,7 @@ describe("project imports: range and slice bounds in expression position", () =>
   // bounds — `(0..bitLen(a)).rev()` in a for header, a let-bound range, an
   // `xs[0..span(n)]` endpoint — must rewrite its bounds like any callee, or
   // the merged checker reads the bare name the merge prefixed away and
-  // refuses E0224 "undefined function 'bitLen'" while the same module as the
+  // refuses E0225 "undefined function 'bitLen'" while the same module as the
   // entry compiles clean. The for header's own `for i in a..b` iterable
   // rewrote its endpoints at the statement; the expression-position nodes
   // (RangeExpr, SliceExpr) reached the rewrite's leaves.
@@ -845,7 +845,7 @@ describe("project imports: range and slice bounds in expression position", () =>
       SCOPES,
       "undefined function 'ghost'",
       "/proj/src/main.rho",
-      "E0224",
+      "E0225",
     );
   });
 });

@@ -1296,7 +1296,7 @@ export type MainRun =
        * The engine's own validation refused the module at instantiate — a
        * wasm-valid, rho_abi-valid module whose functions pass the compiler
        * but not an engine limit no rho budget names (the frame-budget class
-       * refuses at compile time now — E0219 the width law, E0400 the frame
+       * refuses at compile time now — E0220 the width law, E0400 the frame
        * budget — so this face covers the shapes outside those named
        * budgets). The reason is the CLI's voice over the engine's own
        * complaint, so the caller renders a named `error:` line and exits 1
@@ -2609,7 +2609,7 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
  * The structured failure for an instantiation the engine's own validation
  * refused — the `WebAssembly.CompileError` class. The frame-budget class —
  * the size cliff a source spelling dies of at instantiate — refuses at
- * compile time under named rho diagnostics (E0219 the fixed array's width law, E0400
+ * compile time under named rho diagnostics (E0220 the fixed array's width law, E0400
  * the function frame budget), and this failure stays the CLI's named voice
  * over any engine limit the compiler imposes no budget for: a module past
  * such a limit compiles green and dies at instantiate. The refusal keeps

@@ -10,16 +10,16 @@ capability boundary is the compiler's own reserved intrinsic module
 The law has three tiers. The container and text twins (`str_len`,
 `array_push`, …) have a user-surface twin each — the camelCase builtin
 method — so the bare spelling refuses at every site, the standard library's
-own files included, with the twin named (E0224); a std unit calls `a.push(v)`
+own files included, with the twin named (E0225); a std unit calls `a.push(v)`
 exactly the way a user program does. The raw implementation vocabulary
 (`raw_load32`, `rho_alloc`, `raw_trap`, …) has no user-surface twin; it
 resolves only at the intrinsic module's own sites — an `import "core/raw"`
 compile, project or single file alike — and refuses everywhere else with
-the import named as the only door (E0224). The public builtin families —
+the import named as the only door (E0225). The public builtin families —
 the atomics (`atomic_add_i32`, …) and the memory statistics
 (`mem_stats_live_objects`, …) — are documented builtins, callable bare in
 any source; the atomics' gate is the build's `threads` feature alone
-(E0300, the same voice the SIMD surface answers). spec/style.md states the
+(E0318, the same voice the SIMD surface answers). spec/style.md states the
 naming law this enforces: user-visible names are camelCase or PascalCase;
 snake_case belongs to the runtime primitives and is never user-visible.
 
@@ -28,7 +28,7 @@ The eight visible builtins (`print`, `println`, `eprint`, `eprintln`,
 I/O and checking vocabulary — camelCase or law words — and resolve in every
 file. Beside them the public builtin families resolve bare in every source:
 the threads tier's 21 atomic operations (the build's `threads` feature the
-one gate, E0300) and the 7 memory statistics readers, `rho doc --builtins`
+one gate, E0318) and the 7 memory statistics readers, `rho doc --builtins`
 documenting all three groups together.
 
 Four rows carry the `(sugar)` mark — the collection constructors. The
@@ -103,7 +103,7 @@ The lowercase `weak[T]` form refuses with a pointed error naming `Weak[T]`.
 `Some` of the object while its strong count is positive, `None` after the
 last strong reference dropped. The memory-model law (the weak count in the
 object header, the drop timing) is `spec/internals/memory.md`'s; the cycle
-lint's remedy text (W0202) names this surface.
+lint's remedy text (W0003) names this surface.
 
 ## core.builtins — the method surface in rho
 

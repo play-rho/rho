@@ -10,7 +10,7 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * body can still read its own fields — through `?` early returns and
  * `break`, in reverse declaration order at a scope's end, and iteratively
  * through the disposal walk (a 20k-deep chain of hooks stays at constant
- * Wasm call depth). The refusals pin the E0232 header law (heap structs
+ * Wasm call depth). The refusals pin the E0233 header law (heap structs
  * only, one `fn drop(mut self)`, no return value, no generic-parameter
  * form, no `dyn Drop`, no re-declared trait). The byte pins hold the
  * release build to the pre-hook shape for Drop-free programs: the hashes
@@ -381,7 +381,7 @@ describe("the disposal walk's buffer recycling: the wide-array strand", () => {
   });
 });
 
-describe("drop impl refusals: the E0232 header law", () => {
+describe("drop impl refusals: the E0233 header law", () => {
   it("refuses a value struct — no heap identity, no death to hook", () => {
     expectError(
       `value struct P { x: i32 }
@@ -392,7 +392,7 @@ impl Drop for P {
 }
 fn main() -> i32 { 0 }
 `,
-      "E0232",
+      "E0233",
       "cannot impl 'Drop' for value struct 'P': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'P' a plain (heap) struct, or move the cleanup into a method the code calls explicitly",
     );
   });
@@ -407,7 +407,7 @@ impl Drop for E {
 }
 fn main() -> i32 { 0 }
 `,
-      "E0232",
+      "E0233",
       "cannot impl 'Drop' for 'E': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'E' has no such death to hook",
     );
   });
@@ -421,7 +421,7 @@ fn main() -> i32 { 0 }
 }
 fn main() -> i32 { 0 }
 `,
-      "E0232",
+      "E0233",
       "cannot impl 'Drop' for 'i32': the drop hook rides a heap struct's release — a struct's 'fn drop(mut self)' runs when its strong count reaches zero, and 'i32' has no such death to hook",
     );
   });
@@ -436,7 +436,7 @@ impl Drop for S {
 }
 fn main() -> i32 { 0 }
 `,
-      "E0232",
+      "E0233",
       "the drop hook's receiver must be mutable: write 'fn drop(mut self)' — the plain 'self' spelling would hand the hook an owned reference and release the object the disposal walk still owns",
     );
   });
@@ -451,7 +451,7 @@ impl Drop for S {
 }
 fn main() -> i32 { 0 }
 `,
-      "E0232",
+      "E0233",
       "the drop hook takes exactly the receiver: write 'fn drop(mut self)' — no other parameters, and no return value",
     );
     expectError(
@@ -463,7 +463,7 @@ impl Drop for S {
 }
 fn main() -> i32 { 0 }
 `,
-      "E0232",
+      "E0233",
       "the drop hook returns nothing: write 'fn drop(mut self)' without a '-> T' — the walk calls it for its effect, and its value has no reader",
     );
   });
@@ -478,12 +478,12 @@ impl Drop for S {
 }
 fn main() -> i32 { 0 }
 `,
-      "E0232",
+      "E0233",
       "an impl 'Drop' for 'S' carries exactly one method 'fn drop(mut self)' — the runtime's disposal walk calls it when a 'S' value's strong count reaches zero",
     );
   });
 
-  it("refuses a second impl — one hook per struct (E0230)", () => {
+  it("refuses a second impl — one hook per struct (E0231)", () => {
     const errs = errorsOf(`struct S { n: i32 }
 impl Drop for S {
   fn drop(mut self) {
@@ -498,7 +498,7 @@ impl Drop for S {
 fn main() -> i32 { 0 }
 `);
     assert.equal(errs.length, 1);
-    assert.equal(errs[0]!.code, "E0230");
+    assert.equal(errs[0]!.code, "E0231");
     assert.match(errs[0]!.message, /method 'drop' is already defined on 'S'/);
   });
 
@@ -512,18 +512,18 @@ impl Drop for P[T] {
 fn main() -> i32 { 0 }
 `);
     assert.equal(errs.length, 1);
-    assert.equal(errs[0]!.code, "E0232");
+    assert.equal(errs[0]!.code, "E0233");
     assert.match(errs[0]!.message, /a Drop impl cannot target a generic type's parameter form/);
   });
 
-  it("refuses a re-declared `trait Drop` (E0230)", () => {
+  it("refuses a re-declared `trait Drop` (E0231)", () => {
     expectError(
       `trait Drop {
   fn drop(mut self);
 }
 fn main() -> i32 { 0 }
 `,
-      "E0230",
+      "E0231",
       "trait 'Drop' is the compiler's destructor trait — write 'impl Drop for S { fn drop(mut self) { ... } }' to hook a struct's release; the trait itself cannot be re-declared",
     );
   });

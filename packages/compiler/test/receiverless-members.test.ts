@@ -282,7 +282,7 @@ struct V { n: i32 }
 impl Numeric for V { fn zero() -> V { return V { n: 0 }; } }
 fn main() -> i32 { let v = V.zero(); return v.n; }`,
       "the member 'zero' of trait 'Numeric' is not callable on a concrete type — call it through a bounded type parameter: write 'fn f[T: Numeric](...) { T.zero(...) }'",
-      "E0230",
+      "E0231",
     );
     expectExact(
       `trait Numeric { fn zero() -> Self; }
@@ -290,7 +290,7 @@ impl Numeric for i32 { fn zero() -> i32 { return 0; } }
 fn f[T: Numeric](x: T) -> i32 { return 0; }
 fn main() -> i32 { let z = i32.zero(); return z; }`,
       "the member 'zero' of trait 'Numeric' is not callable on a concrete type — call it through a bounded type parameter: write 'fn f[T: Numeric](...) { T.zero(...) }'",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -300,7 +300,7 @@ fn main() -> i32 { let z = i32.zero(); return z; }`,
 fn f[T](x: T) -> i32 { let z = T.zero(); return 0; }
 fn main() -> i32 { return f(1); }`,
       "type parameter 'T' has no bound providing 'zero'; a member of a type parameter must come from one of its trait bounds — 'zero' is a member of trait 'Numeric': add ': Numeric' to 'T'",
-      "E0230",
+      "E0231",
     );
     expectExact(
       `trait A { fn ident(self) -> i32; }
@@ -309,7 +309,7 @@ impl A for S { fn ident(self) -> i32 { return self.n; } }
 fn f[T: A](x: T) -> i32 { return T.nope(); }
 fn main() -> i32 { return f[S](S { n: 1 }); }`,
       "type parameter 'T' has no bound providing 'nope'; a member of a type parameter must come from one of its trait bounds",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -321,7 +321,7 @@ impl M for V { fn bump(self, x: i32) -> V { return V { n: self.n + x }; } }
 fn f[T: M](x: T) -> T { return T.bump(1); }
 fn main() -> i32 { return f[V](V { n: 0 }).n; }`,
       "member 'bump' of trait 'M' takes a receiver — spell the call on a value of the type ('v.bump(...)'), never through the type parameter",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -333,7 +333,7 @@ impl Numeric for V { fn zero() -> V { return V { n: 0 }; } }
 fn f[T: Numeric](x: T) -> i32 { return x.zero().n; }
 fn main() -> i32 { return f[V](V { n: 1 }); }`,
       "type 'V' has no method 'zero': trait 'Numeric' spells 'zero' receiverless — call it through the type parameter the bound hangs on ('T.zero(...)'), never on a value",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -344,7 +344,7 @@ struct V { n: i32 }
 impl N for V { fn zero(self) -> V { return V { n: 0 }; } }
 fn main() -> i32 { 0 }`,
       "method 'zero' must not take a receiver — trait 'N' spells 'zero' receiverless, and the impl spells the member the same way: write 'fn zero()' with no 'self' (the call resolves through the bounded type parameter: 'T.zero(...)')",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -355,7 +355,7 @@ struct S { v: i32 }
 impl A for S { fn m() -> i32 { return 5; } }
 fn main() -> i32 { return 0; }`,
       "method 'm' must take 'self' as its first parameter — trait 'A' spells 'm' with a receiver, and the impl spells the member the same way",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -363,12 +363,12 @@ fn main() -> i32 { return 0; }`,
     expectExact(
       "struct P[T] { v: T }\nimpl P[T] { fn get() -> i32 { return 1; } }\nfn main() -> i32 { return 0; }",
       "method 'get' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn get(...)', and the call resolves through the bounded type parameter)",
-      "E0230",
+      "E0231",
     );
     expectExact(
       "struct S { v: i32 }\nimpl S { fn m() -> i32 { return 1; } }\nfn main() -> i32 { return 0; }",
       "method 'm' must take 'self' as its first parameter — an inherent impl's method is a method on the type, and a receiverless member belongs to a trait impl (the trait declares 'fn m(...)', and the call resolves through the bounded type parameter)",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -380,7 +380,7 @@ struct Q { k: i32 }
 impl N for V { fn zero() -> Q { return Q { k: 0 }; } }
 fn main() -> i32 { 0 }`,
       "method 'zero' returns 'Q', but trait 'N' expects 'V'",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -390,7 +390,7 @@ fn main() -> i32 { 0 }`,
 fn f(x: dyn N) -> i32 { return 0; }
 fn main() -> i32 { 0 }`,
       "'dyn N' has no trait-object form: its member 'zero' takes no receiver — the member is a conversion or identity of the implementing type itself, resolved through the type parameter at compile time ('T.zero(...)'), and a vtable entry is a call on the boxed value with no member resolution to hang it on; bound a type parameter with '[T: N]' instead — 'dyn' is for traits whose signatures stay concrete",
-      "E0230",
+      "E0231",
     );
   });
 

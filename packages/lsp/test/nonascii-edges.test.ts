@@ -158,7 +158,7 @@ describe("spans over non-ASCII sources (UTF-16 columns)", () => {
     // the Chinese above must not shift the columns of the lines below.
     assert.deepEqual(diagnosticRanges(h, uri), ["3:15-3:19"]);
     const diag = h.lastDiagnostics(uri)!.diagnostics[0]!;
-    assert.equal(diag.code, "E0207");
+    assert.equal(diag.code, "E0208");
   });
 
   it("a diagnostic after astral-only string literals keeps the UTF-16 columns exact", () => {

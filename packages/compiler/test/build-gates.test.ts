@@ -4,7 +4,7 @@ import { compile, compileProject, type EmitOptions } from "../src/index.js";
 
 /**
  * The build feature gates: a build whose `features` list omits "simd"
- * rejects every SIMD builtin call at its site with a pointed E0300
+ * rejects every SIMD builtin call at its site with a pointed E0318
  * diagnostic — the gate the compile PROFILE system sets (a
  * `[profiles.<name>] features = []` row, the `[build] features = []` key, or
  * a host's `build: { features: [] }`). The retired `simd = false` spelling
@@ -14,9 +14,9 @@ import { compile, compileProject, type EmitOptions } from "../src/index.js";
  * lane-typed families whole — the associated splats, the family methods,
  * the builtin operators (binary, compound and unary), the conversions, the
  * bitcast bridges and the family-typed windows — each refusing BY NAME
- * through the same E0300; the family receivers' `bits()` bridge back — the
+ * through the same E0318; the family receivers' `bits()` bridge back — the
  * one direction whose method gate an off build still reaches — names the op
- * and the direction in its E0300 (`F32x4→V128 bitcast bridge`). The default
+ * and the direction in its E0318 (`F32x4→V128 bitcast bridge`). The default
  * (the SIMD tier available) compiles
  * every one of them, and the gate must not disturb any other build option's
  * behavior.
@@ -44,11 +44,11 @@ const SURFACES: { name: string; source: string }[] = [
 
 describe("build gates: the SIMD tier off", () => {
   for (const surface of SURFACES) {
-    it(`rejects ${surface.name} with the pointed E0300 diagnostic (features without simd)`, () => {
+    it(`rejects ${surface.name} with the pointed E0318 diagnostic (features without simd)`, () => {
       const off = compile(surface.source, { build: { features: [] } });
       assert.equal(off.ok, false, "the gated build must fail");
-      const diag = off.diagnostics.find((d) => d.code === "E0300");
-      assert.ok(diag, `expected an E0300, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+      const diag = off.diagnostics.find((d) => d.code === "E0318");
+      assert.ok(diag, `expected an E0318, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
       assert.match(diag.message, /SIMD method '.*' is disabled by this build/);
       assert.match(diag.message, /'features' list omits 'simd' rejects every SIMD builtin call/);
       assert.ok(diag.start > 0, "the diagnostic points into the source");
@@ -92,8 +92,8 @@ describe("build gates: the SIMD tier off", () => {
       build: { features: [] },
     });
     assert.equal(off.result.ok, false, "the gated project must fail");
-    const diag = off.result.diagnostics.find((d) => d.code === "E0300");
-    assert.ok(diag, `expected an E0300, got: ${off.result.diagnostics.map((d) => d.code).join(", ")}`);
+    const diag = off.result.diagnostics.find((d) => d.code === "E0318");
+    assert.ok(diag, `expected an E0318, got: ${off.result.diagnostics.map((d) => d.code).join(", ")}`);
     // The call site lives in the imported unit, not the root file.
     assert.equal(diag.file, "lib.rho");
   });
@@ -109,10 +109,10 @@ describe("build gates: the SIMD tier off", () => {
   // producer and consumer of a family value — the associated splats, the
   // family methods, the builtin operators (the binary forms, their compound
   // `op=` forms and the unary neg), the conversions, the bitcast bridges
-  // and the family-typed windows — refuses by name through E0300 in a
+  // and the family-typed windows — refuses by name through E0318 in a
   // features=[] build. No surface silently emulates on an off build.
   // The sources take the family values as PARAMETERS (the type surface is
-  // not gated — the producers are), so the E0300 each pin reads names THAT
+  // not gated — the producers are), so the E0318 each pin reads names THAT
   // surface, not a gated producer feeding it.
   // `clause` overrides the shared features-clause assert for the one shape
   // whose FIRST SIMD use is the type spelling itself (the receiver's
@@ -173,7 +173,7 @@ describe("build gates: the SIMD tier off", () => {
       name: "a bitcast bridge to a family",
       source: `fn probe(raw: V128) -> i32 { let r = raw.asF32x4(); return 0; }\nfn main() -> i32 { 0 }`,
       // The receiver's annotation is the first SIMD use in this shape, so
-      // the type-spelling gate answers first (E0300, the same code the
+      // the type-spelling gate answers first (E0318, the same code the
       // method gates carry) — the type wording IS the named refusal here.
       message: /the SIMD vector type 'V128' is disabled by this build/,
       clause: /'features' list omits 'simd' rejects every use of the raw SIMD surface/,
@@ -262,11 +262,11 @@ describe("build gates: the SIMD tier off", () => {
 
   describe("the typed SIMD surface answers to the same gate", () => {
     for (const surface of TYPED_SURFACES) {
-      it(`rejects ${surface.name} by name through E0300 (features without simd)`, () => {
+      it(`rejects ${surface.name} by name through E0318 (features without simd)`, () => {
         const off = compile(surface.source, { build: { features: [] } });
         assert.equal(off.ok, false, "the gated build must fail");
-        const diag = off.diagnostics.find((d) => d.code === "E0300");
-        assert.ok(diag, `expected an E0300, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+        const diag = off.diagnostics.find((d) => d.code === "E0318");
+        assert.ok(diag, `expected an E0318, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
         assert.match(diag.message, surface.message);
         assert.match(diag.message, surface.clause ?? /'features' list omits 'simd' rejects every SIMD builtin call/);
       });
@@ -287,18 +287,18 @@ describe("build gates: the SIMD tier off", () => {
     // off build (the annotation is the raw use the type gate refuses before
     // any method is named), so each spelling's refusal carries the type
     // voice — the proof that no raw receiver slips past it. The bridge
-    // branch behind them stays the defense in depth, its own E0300 naming
+    // branch behind them stays the defense in depth, its own E0318 naming
     // the op and the family (V128→Fam bitcast bridge) should a producer
     // ever escape its gate.
     const AS_BRIDGES = ["asF32x4", "asI32x4", "asF64x2", "asI64x2", "asI16x8", "asI8x16"] as const;
     const asBridgeSource = AS_BRIDGES.map(
       (bridge, i) => `fn probe${i}(raw: V128) -> i32 { let r = raw.${bridge}(); return 0; }`,
     ).join("\n") + "\nfn main() -> i32 { 0 }";
-    it("refuses a bitcast bridge to every family by name through E0300 (features without simd)", () => {
+    it("refuses a bitcast bridge to every family by name through E0318 (features without simd)", () => {
       const off = compile(asBridgeSource, { build: { features: [] } });
       assert.equal(off.ok, false, "the gated build must fail");
-      const diag = off.diagnostics.find((d) => d.code === "E0300");
-      assert.ok(diag, `expected an E0300, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
+      const diag = off.diagnostics.find((d) => d.code === "E0318");
+      assert.ok(diag, `expected an E0318, got: ${off.diagnostics.map((d) => d.code).join(", ")}`);
       assert.match(diag.message, /the SIMD vector type 'V128' is disabled by this build/);
     });
 
@@ -347,18 +347,18 @@ describe("build gates: the SIMD tier off", () => {
   });
 });
 
-describe("build gates: the shared region's build contract (E0305)", () => {
+describe("build gates: the shared region's build contract (E0323)", () => {
   const SOURCE = `fn main() -> i32 { 0 }`;
 
-  it("the manifest's reachable orphan answers as the E0305 diagnostic naming the cure", () => {
+  it("the manifest's reachable orphan answers as the E0323 diagnostic naming the cure", () => {
     // The manifest loader accepts `shared-region-bytes` without the
     // feature on purpose (a profile may layer the feature in), so this
     // shape reaches the compile — where it must be the build gate's
     // diagnostic, never an emit-time throw with a raw stack.
     const orphan = compile(SOURCE, { build: { sharedRegionBytes: 4096 } });
     assert.equal(orphan.ok, false, "the orphan build must fail");
-    const diag = orphan.diagnostics.find((d) => d.code === "E0305");
-    assert.ok(diag, `expected an E0305, got: ${orphan.diagnostics.map((d) => d.code).join(", ")}`);
+    const diag = orphan.diagnostics.find((d) => d.code === "E0323");
+    assert.ok(diag, `expected an E0323, got: ${orphan.diagnostics.map((d) => d.code).join(", ")}`);
     assert.match(diag.message, /shared region/);
     assert.match(diag.message, /add "threads" to the build's \[build\]\.features list, or drop shared-region-bytes/);
   });
@@ -366,8 +366,8 @@ describe("build gates: the shared region's build contract (E0305)", () => {
   it("the project path answers the same diagnostic", () => {
     const orphan = compileProject(SOURCE, { path: "main.rho", resolve: () => null, build: { sharedRegionBytes: 16 } });
     assert.equal(orphan.result.ok, false, "the orphan project must fail");
-    const diag = orphan.result.diagnostics.find((d) => d.code === "E0305");
-    assert.ok(diag, `expected an E0305, got: ${orphan.result.diagnostics.map((d) => d.code).join(", ")}`);
+    const diag = orphan.result.diagnostics.find((d) => d.code === "E0323");
+    assert.ok(diag, `expected an E0323, got: ${orphan.result.diagnostics.map((d) => d.code).join(", ")}`);
   });
 
   it("the paired build compiles", () => {

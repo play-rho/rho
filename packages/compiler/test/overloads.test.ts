@@ -44,7 +44,7 @@ async function runMain(
   return 0;
 }
 
-function expectCheckerError(source: string, message: string, code = "E0207"): void {
+function expectCheckerError(source: string, message: string, code = "E0208"): void {
   const result = check(source);
   assert.equal(result.ok, false, "expected the program to be rejected");
   const hit = result.diagnostics.find((d) => d.message === message);
@@ -229,77 +229,77 @@ describe("overload resolution", () => {
   it("an unsuffixed literal matching two numeric candidates is ambiguous", () => {
     expectCheckerError(
       "fn f(a: i32) -> i32 { a }\nfn f(a: i64) -> i32 { a as i32 }\nfn main() -> i32 { f(1) }",
-      "call to 'f' is ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches", "E0224",
+      "call to 'f' is ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches", "E0225",
     );
   });
 
   it("an empty literal fitting two candidates is ambiguous", () => {
     expectCheckerError(
       "fn f(a: Array[i32]) -> i32 { 1 }\nfn f(a: Array[i64]) -> i32 { 2 }\nfn main() -> i32 { f([]) }",
-      "call to 'f' is ambiguous between 'f(Array[i32]) -> i32' and 'f(Array[i64]) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches", "E0224",
+      "call to 'f' is ambiguous between 'f(Array[i32]) -> i32' and 'f(Array[i64]) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches", "E0225",
     );
   });
 
   it("an arity mismatch names the declared signatures", () => {
     expectCheckerError(
       "fn f(a: i32) -> i32 { a }\nfn f(a: string) -> i32 { 1 }\nfn main() -> i32 { f(1, 2, 3) }",
-      "no overload of 'f' takes 3 argument(s); declared as 'f(i32) -> i32', 'f(string) -> i32'", "E0224",
+      "no overload of 'f' takes 3 argument(s); declared as 'f(i32) -> i32', 'f(string) -> i32'", "E0225",
     );
   });
 
   it("a no-match call names the argument types and the candidates", () => {
     expectCheckerError(
       "fn f(a: i32) -> i32 { a }\nfn f(a: string) -> i32 { 1 }\nfn main() -> i32 { f(true) }",
-      "no overload of 'f' matches the argument types (bool); declared as 'f(i32) -> i32', 'f(string) -> i32'", "E0224",
+      "no overload of 'f' matches the argument types (bool); declared as 'f(i32) -> i32', 'f(string) -> i32'", "E0225",
     );
   });
 
   it("a bare overloaded name cannot become a function value", () => {
     expectCheckerError(
       "fn f(a: i32) -> i32 { a }\nfn f(a: string) -> i32 { 1 }\nfn main() -> i32 { let g = f; return g(2); }",
-      "function 'f' is overloaded ('f(i32) -> i32', 'f(string) -> i32'); a bare function name cannot pick one — call 'f' with arguments so a member resolves", "E0224",
+      "function 'f' is overloaded ('f(i32) -> i32', 'f(string) -> i32'); a bare function name cannot pick one — call 'f' with arguments so a member resolves", "E0225",
     );
   });
 
   it("an overload set may not mix with a generic function", () => {
     expectCheckerError(
       "fn j[T](x: T) -> T { x }\nfn j(a: i32) -> i32 { a }\nfn main() -> i32 { 0 }",
-      "cannot overload a generic function: 'j' takes type parameters and compiles one specialized copy per call site, so its name must stay unique", "E0224",
+      "cannot overload a generic function: 'j' takes type parameters and compiles one specialized copy per call site, so its name must stay unique", "E0225",
     );
     expectCheckerError(
       "fn j(a: i32) -> i32 { a }\nfn j[T](x: T) -> T { x }\nfn main() -> i32 { 0 }",
-      "cannot overload a generic function: 'j' takes type parameters and compiles one specialized copy per call site, so its name must stay unique", "E0224",
+      "cannot overload a generic function: 'j' takes type parameters and compiles one specialized copy per call site, so its name must stay unique", "E0225",
     );
   });
 
   it("an extern declaration cannot join an overload set, either direction", () => {
     expectCheckerError(
       'fn probe(a: i32) -> i32 { a }\nextern "env" fn probe(a: string) -> i32;\nfn main() -> i32 { 0 }',
-      "extern 'probe' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it", "E0224",
+      "extern 'probe' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it", "E0225",
     );
     expectCheckerError(
       'extern "env" fn probe(a: string) -> i32;\nfn probe(a: i32) -> i32 { a }\nfn main() -> i32 { 0 }',
-      "function 'probe' cannot overload 'extern probe': an extern imports a single fixed host function and cannot join an overload set", "E0224",
+      "function 'probe' cannot overload 'extern probe': an extern imports a single fixed host function and cannot join an overload set", "E0225",
     );
   });
 
   it("impl methods are not overloadable", () => {
     expectCheckerError(
       "struct V { x: i32 }\nimpl V { fn a(self) -> i32 { self.x } fn a(self, b: i32) -> i32 { b } }\nfn main() -> i32 { 0 }",
-      "method 'a' is already defined on 'V'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type", "E0230",
+      "method 'a' is already defined on 'V'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type", "E0231",
     );
   });
 
   it("two declarations with identical signatures are a redefinition", () => {
     expectCheckerError(
       "fn f(a: i32) -> i32 { a }\nfn f(a: i32) -> i32 { a }\nfn main() -> i32 { 0 }",
-      "function 'f' is already defined with the same parameter types (i32) -> i32; an overload must differ in arity or parameter types", "E0224",
+      "function 'f' is already defined with the same parameter types (i32) -> i32; an overload must differ in arity or parameter types", "E0225",
     );
     // The return type cannot distinguish members: resolution looks only at
     // the arguments, so the same parameter list is one declaration again.
     expectCheckerError(
       'fn f(a: i32) -> i32 { a }\nfn f(a: i32) -> string { "x" }\nfn main() -> i32 { 0 }',
-      "function 'f' is already defined with the same parameter types (i32) -> string; an overload must differ in arity or parameter types", "E0224",
+      "function 'f' is already defined with the same parameter types (i32) -> string; an overload must differ in arity or parameter types", "E0225",
     );
   });
 
@@ -307,12 +307,12 @@ describe("overload resolution", () => {
     expectCheckerError(
       "pub fn f(a: i32) -> i32 { a }\nfn f(a: string) -> i32 { 1 }\nfn main() -> i32 { 0 }",
       "exported function 'f' cannot join an overload set: an export is one name in the module ABI — the rho_abi section, the generated .d.ts and rho doc each carry one signature per export — so pub fn names must stay unique; overload private helpers instead",
-      "E0236",
+      "E0300",
     );
     expectCheckerError(
       "pub fn f(a: i32) -> i32 { a }\npub fn f(a: string) -> i32 { 1 }\nfn main() -> i32 { 0 }",
       "exported function 'f' cannot join an overload set: an export is one name in the module ABI — the rho_abi section, the generated .d.ts and rho doc each carry one signature per export — so pub fn names must stay unique; overload private helpers instead",
-      "E0236",
+      "E0300",
     );
   });
 
@@ -334,7 +334,7 @@ describe("overload resolution", () => {
   it("two mains are a redefinition, not an overload set", () => {
     expectCheckerError(
       "fn main() -> i32 { 0 }\nfn main() -> i32 { 1 }",
-      "function 'main' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types", "E0224",
+      "function 'main' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types", "E0225",
     );
   });
 
@@ -437,6 +437,6 @@ describe("overloads and the ABI tools", () => {
     // declaration generator nor rho doc ever runs on a set.
     const result = check("pub fn f(a: i32) -> i32 { a }\nfn f(a: string) -> i32 { 1 }");
     assert.equal(result.ok, false);
-    assert.ok(result.diagnostics.some((d) => d.code === "E0236"));
+    assert.ok(result.diagnostics.some((d) => d.code === "E0300"));
   });
 });

@@ -115,7 +115,7 @@ Lane types before the typed layer: **no**. One primitive, no lane tag on
 the type, family taken from method names (§1). What the checker enforced
 then was the **placement law**: V128 is a pure value that never lives on
 the heap or behind a pointer, and every carrier that would box one refuses
-loudly (E0214) — struct fields (items.ts:2282-2288, the value-struct field
+loudly (E0215) — struct fields (items.ts:2282-2288, the value-struct field
 law at :2249-2288 with the explicit note that the design "keeps V128 out
 of struct fields until field layout admits 16-byte fields", items.ts:2250),
 Array elements and array literals (items.ts:1331, probed: `Array[V128]`
@@ -237,7 +237,7 @@ integer laws) untouched; keep `V128` for the raw mnemonic module.
 | binary-interface reach | generic kernels are source-package items forever; exports ride the recorded instantiation list (generics.md:206-209) | concrete primitives cross every package signature like `f32`; the kernels package exports normally | **(b)** |
 | Array/Bytes conversions | `a.loadVec(0)` with N from the parameter/expectation — or another bracket | `a.loadF32x4(0)` — today's names, the family in the return type | tie; (b) keeps existing spellings |
 | `[T; N]` interaction | two spellings for "four f32s" with different reprs | `F32x4` vs `[f32; 4]` are visibly unrelated kinds | **(b)** |
-| lane literals / extract-replace | compile-time literal law either way (methods.ts:1140-1160; the E0215 precedent at builtins.md:1062 if `[i]` indexing is later adopted) | same | tie |
+| lane literals / extract-replace | compile-time literal law either way (methods.ts:1140-1160; the E0216 precedent at builtins.md:1062 if `[i]` indexing is later adopted) | same | tie |
 | completion/LSP | completions list every (T,N) method generically | completions after `F32x4.` show that family's ~25 methods, not 169 flat names | **(b) slightly** |
 | migration of the 170 wrappers + 193 arm sites | textual either way (§1: wrappers carry zero runtime weight) | textual; method names mostly lose their prefix | tie |
 | V128 in structs/arrays/payloads (the layout slice) | shared work — the refusal is on the value kind, not the spelling; layout must admit a 16-byte slot (items.ts:2250; types.ts:1086/1110 already answer 16) | same shared work | tie — and explicitly NOT a reason to prefer either |
@@ -264,10 +264,10 @@ Supporting questions the choice implies, each decided:
 
 - **Lane literals.** The compile-time-literal law is unchanged — the wasm
   instruction carries the lane as an immediate (ir.ts:627-630) and the
-  checker already refuses a runtime lane (methods.ts:1140-1160, E0206).
+  checker already refuses a runtime lane (methods.ts:1140-1160, E0207).
   Spellings: `v.lane(i)` / `v.withLane(i, x)` (today's extract/replace
   re-keyed). `v[i]` indexing with the fixed-array's own literal law
-  (builtins.md:1062, E0215) is a possible later sweetener riding the index
+  (builtins.md:1062, E0216) is a possible later sweetener riding the index
   path — deferred, not decided here.
 - **Splat.** `F32x4.splat(x)` / `I16x8.splat(x: i32)` as associated
   functions (the narrow splats keep taking i32 and the low-bits law,
@@ -326,7 +326,7 @@ demotion fourth):
 
 1. **The six types and the method re-key.** The checker gains the family
    primitives and per-type method tables (the mechanical re-key of
-   surfaces.ts:240's map; splats as associated functions; the E0214
+   surfaces.ts:240's map; splats as associated functions; the E0215
    placement law's messages re-worded per family name); the lowering takes
    `simdOp`/`simdLanes` from the receiver type. std/simd gains a typed
    submodule whose functions mirror the wrappers' laws over the new types;
@@ -353,7 +353,7 @@ demotion fourth):
    and the only sub-slice the spelling choice does not shape).**
    Field layout admits the 16-byte slot — struct fields, group-array
    elements at stride 16 (the groups.ts family), inline-enum payloads,
-   closure-capture words — lifting the E0214 placements items.ts:2250
+   closure-capture words — lifting the E0215 placements items.ts:2250
    deferred, the host boundary refusal staying (signatures.ts:506-553).
    Tests: layout pins (offset/stride assertions in the dts/abi shape), a
    struct-of-vectors kernel compiling allocation-free, the ABI walk
@@ -382,8 +382,8 @@ this worktree at master, `/tmp/vecprobe/`):
   trunc-sat stays a legal associated conversion).
 - **The placement refusals, verbatim** (`struct.rho`, `array.rho`):
   `field 'origin' of struct 'Ray' cannot hold V128: the SIMD vector is a
-  pure value type ...` (E0214) and `Array[V128] elements cannot hold V128`
-  (E0214) — the messages the widening sub-slice (§7.4) re-words per family.
+  pure value type ...` (E0215) and `Array[V128] elements cannot hold V128`
+  (E0215) — the messages the widening sub-slice (§7.4) re-words per family.
 - **Operators refuse today** (`ops.rho`): `a + b` on two V128s is E0200
   "operator '+' requires numeric operands" — slice 2's operator wiring
   replaces this refusal with the per-family lane laws.

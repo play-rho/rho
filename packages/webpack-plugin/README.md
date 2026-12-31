@@ -99,7 +99,7 @@ Options (all optional; unknown keys are refused by name):
   fails the build instead of printing the WARNING; `RHO_STRICT=1` spells
   the same demand in the environment.
 - `features` — the wasm feature tiers the build declares. Omitting
-  `"simd"` rejects every SIMD call at its site with `E0300` — the build for
+  `"simd"` rejects every SIMD call at its site with `E0318` — the build for
   engines without wasm SIMD wants it off. When spelled, the list overrides
   the project's browserslist AND the manifest's `[build] features` (a CLI
   flag's precedence).

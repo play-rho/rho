@@ -493,7 +493,7 @@ export const HT_LOAD_FACTOR_NUM = 3;
 //   +0    .. +512  the INVOKE AREA — `rho_invoke`'s argument/answer buffer,
 //                  packed per the fn-kind record's own offsets (abi.ts's
 //                  `fnInvokeLayout`); a signature that does not fit refused
-//                  at compile time (E0249's area clause).
+//                  at compile time (E0313's area clause).
 //   +512   depth   the entry-context save stack's depth (u32): how many
 //                  nested entries (host calls re-entering through
 //                  `rho_invoke`) have saved the running context.

@@ -36,7 +36,7 @@ return class extends Base {
   // Capabilities — the stated #[requires] contracts and the cfg'd-out names
   // ---------------------------------------------------------------------------
 
-  /** The build's enabled feature set (E0300's gate; absent = the default surface). */
+  /** The build's enabled feature set (E0318's gate; absent = the default surface). */
   enabledFeatureSet(): readonly string[] {
     return this.features ?? DEFAULT_FEATURES;
   }
@@ -54,7 +54,7 @@ return class extends Base {
   }
 
   /**
-   * E0300 at a use of `written` whose function states a `#[requires(...)]`
+   * E0318 at a use of `written` whose function states a `#[requires(...)]`
    * contract this build does not meet. The message names the capability and
    * the flag — the `[build].features` list is what provides one. The item
    * stays defined under every build (a library states contracts); a build
@@ -71,7 +71,7 @@ return class extends Base {
   }
 
   /**
-   * E0300 over an explicit stated-tier list: the tiers the build's features
+   * E0318 over an explicit stated-tier list: the tiers the build's features
    * lack refuse the use, naming each capability and the flag.
    */
   requireStatedTiers(required: readonly string[], written: string, span: Span, useWord = "call"): void {
@@ -83,7 +83,7 @@ return class extends Base {
     this.error(
       `${useWord} '${written}' states ${attr} and this build does not provide ${list} — add ${flags} to the build's [build].features list, or drop the ${useWord}`,
       span,
-      "E0300",
+      "E0318",
       {
         help: `the [build].features list lives in rho.toml ([build] features = [${flags}]), a profile's features key, or the host's EmitOptions — the item itself stays defined under every build, so library consumers pick their tier at the build`,
       },
@@ -91,7 +91,7 @@ return class extends Base {
   }
 
   /**
-   * Whether the build's `[host] wasi` setting offers `tier` — the E0302
+   * Whether the build's `[host] wasi` setting offers `tier` — the E0320
    * host-surface gate's one question. `hostWasi` defaults to `full`, so a
    * build that spells nothing (no manifest key, no compiler option) offers
    * every tier and the gate never fires.
@@ -101,7 +101,7 @@ return class extends Base {
   }
 
   /**
-   * The E0302 host-surface refusal: a need whose WASI seam tier the build's
+   * The E0320 host-surface refusal: a need whose WASI seam tier the build's
    * `[host] wasi` setting withholds. `subject` names the refused thing as
    * the source wrote it (`print`, `readLine`, `extern 'path_open'`),
    * `fn` the preview1 function that carries the need, `dropClause` the
@@ -117,7 +117,7 @@ return class extends Base {
     this.error(
       `${subject} needs the WASI ${tierLabel} tier ('${fn}') and this build's [host] wasi = "${this.hostWasi}" setting does not offer it — raise the key to ${raise}, or ${dropClause}`,
       span,
-      "E0302",
+      "E0320",
       {
         help: `the [host] wasi key lives in rho.toml ([host] wasi = "none" | "streams" | "fs" | "full"; the default "full" offers every tier) or the host's EmitOptions ({ host: { wasi } }) — preview1 is declared in exactly std/stream (fd 0/1/2), std/fs (the file functions) and std/clock (the blocking wait)`,
       },
@@ -163,7 +163,7 @@ return class extends Base {
   }
 
   /**
-   * The naming lint (W0201, see NAMING_LINT_CODE above): one warning per
+   * The naming lint (W0002, see NAMING_LINT_CODE above): one warning per
    * declaration that breaks spec/style.md's naming laws. `kind` picks the
    * law — "function"/"local" outlaw underscores in the name, "type"/"member"
    * demand shout-free PascalCase. Every warning carries the style-guide
@@ -229,7 +229,7 @@ return class extends Base {
   }
 
   /**
-   * The qualified-builtin-constructor style lint (W0207, see
+   * The qualified-builtin-constructor style lint (W0008, see
    * QUALIFIED_CTOR_LINT_CODE above): one warning per site that spells a
    * built-in Option/Result constructor qualified where the bare form provably
    * resolves to the same constructor. The proof is this checker's own bare
@@ -270,7 +270,7 @@ return class extends Base {
   }
 
   /**
-   * The struct-reference-cycle lint (W0202, see CYCLE_LINT_CODE above): the
+   * The struct-reference-cycle lint (W0003, see CYCLE_LINT_CODE above): the
    * struct field-type graph's SCC check. The graph's nodes are the program's
    * concrete struct declarations (a merged project contributes every file's,
    * module-qualified names included); S has a strong edge to T when one of
@@ -633,7 +633,7 @@ return class extends Base {
         this.error(
           `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
           span,
-          "E0214",
+          "E0215",
         );
         return;
       }
@@ -661,7 +661,7 @@ return class extends Base {
             this.error(
               `cannot use '${name}': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('${name}.len()', '${name}[i]') observe it; re-slice the view ('s[a..b]') instead`,
               span,
-              "E0207",
+              "E0208",
             );
           }
         } else if (binding.movedKind === "await") {
@@ -671,13 +671,13 @@ return class extends Base {
           this.error(
             `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
             span,
-            "E0229",
+            "E0230",
           );
         } else {
           this.error(
             `cannot use '${name}': it was moved into a closure and is no longer usable here`,
             span,
-            "E0229",
+            "E0230",
           );
         }
       }
@@ -692,7 +692,7 @@ return class extends Base {
       this.error(
         `cannot capture 'self' in a closure inside a mut method: 'self' is the borrowed receiver and a struct capture moves its value into the closure — copy the fields the closure needs first (e.g. 'let snapshot = self.n;') and capture that`,
         span,
-        "E0216",
+        "E0217",
       );
       return;
     }
@@ -711,7 +711,7 @@ return class extends Base {
     // object, no RC word per capture. The aggregate law below moves the
     // value (a `let mut` one boxes into a cell whose field is the group).
     if (isSlice(binding.type)) {
-      // The dispatch answered for slices (E0221, refused — never moved:
+      // The dispatch answered for slices (E0222, refused — never moved:
       // a slice is a pure three-word value, and the env object may outlive
       // the owner's frame entirely). The inline groups outside its cover
       // cover fall through to the capture law above.
@@ -719,7 +719,7 @@ return class extends Base {
       return;
     }
     if (isPackedView(binding.type)) {
-      // A packed-struct view captures NOWHERE (E0221): its two words are a
+      // A packed-struct view captures NOWHERE (E0222): its two words are a
       // borrowed address — the region pointer plus the view offset — and a
       // closure object may outlive the bytes binding's frame entirely, so
       // the copy would read and write a dropped region. The fields are the
@@ -728,7 +728,7 @@ return class extends Base {
       this.error(
         `cannot capture a view '${typeName(binding.type)}' in a closure: the view's words are a borrowed address over the Bytes it was created from, and the closure may outlive that binding's frame — copy the fields out first ('let x = v.field;') and capture the copies, or pass the fields as closure parameters`,
         span,
-        "E0221",
+        "E0222",
       );
       return;
     }
@@ -756,19 +756,19 @@ return class extends Base {
         this.error(
           `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
           span,
-          "E0207",
+          "E0208",
         );
       } else if (binding.movedKind === "await") {
         this.error(
           `cannot use '${name}': an await already consumed this future — one delivery per future, and a second await would silently drop the first awaiter; bind the second completion through a new call`,
           span,
-          "E0229",
+          "E0230",
         );
       } else {
         this.error(
           `cannot use '${name}': it was moved into a closure and is no longer usable here`,
           span,
-          "E0229",
+          "E0230",
         );
       }
       return;
@@ -790,7 +790,7 @@ return class extends Base {
         this.error(
           `cannot move '${name}' into a closure inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
           span,
-          "E0229",
+          "E0230",
         );
       }
     }
@@ -860,7 +860,7 @@ return class extends Base {
     this.error(
       `cannot write through captured variable '${name}': the binding is mutable but no single cell can carry the mutation (only a 'let mut x' declaration boxes into one) — each closure would write its own copy and the mutation would be silently lost; bind the value to a plain 'let mut' first ('let mut v = ${name};')`,
       span,
-      "E0216",
+      "E0217",
     );
     return true;
   }

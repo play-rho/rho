@@ -12,7 +12,7 @@ a minimal reproducer whose compiled output this page renders verbatim. A raise
 site without a registry entry fails the census test, so this page, `rho --explain`
 and the compiler's codes cannot drift apart.
 
-Reach a code from everywhere: `rho --explain E0207` prints its row in the
+Reach a code from everywhere: `rho --explain E0208` prints its row in the
 terminal, `rho check` names this page's anchor under every code it reports, and
 the language server attaches the same anchor to each diagnostic as the code's
 "more information" link.
@@ -29,11 +29,11 @@ commit that adds the raise site.
 |---|---|---|
 | `E00xx` | lexer | lexing: comments, radix literals, float literals, literal suffixes, string escapes, string and char literals, unknown characters, path separators, raw string layout; E0008 is the phase-wide truncation note — allocated through the current set; the next family takes `E0012` |
 | `E01xx` | parser | parsing: every syntax error carries E0100 — allocated through the current set; the next family takes `E0101` |
-| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0205 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration); E0206-E0213 the checker's modules & paths, the fallback voice (E0207 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0214-E0215 the statement families — deferred init and match & patterns; E0216-E0217 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0218-E0223 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0224-E0229 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0230-E0235 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0236-E0252 the export/extern boundary surface — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, E0253 the trap entry's surface, E0254 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block), E0255 the index overload surface — the further get/set overloads an `impl Index` declares beside the trait's required pair and the one refusal that holds for every index form (no overload's answer is a `Result` or an `Option`), E0256 the ambiguous imported trait family (a bare imported trait name two or more imports declare) — append-only, so the next family takes the block's next code — allocated through the current set; the next family takes `E0257` |
-| `E03xx` | capabilities & features | capabilities and features: a use under a build without the capability (E0300 the build feature gates family — the disabled-feature refusal, E0301 the panic hook's intrinsic-module-only registration, E0302 the host surface's wasi-tier gate, E0303 the target-arm coverage family, E0304 the handle capability law, E0305 the shared region's build contract) and the next capability or feature family takes the table's next code — allocated through the current set; the next family takes `E0306` |
+| `E02xx` | type checker, project driver | type checking and the project driver, one code per family in contiguous ranges that follow the pipeline: E0200-E0206 the project driver's families — the import naming law, unresolved and ambiguous imports, the file-spelling refusal, the binary dependency link surfaces, the import visibility law (the cross-module use of a non-pub declaration), and the ambiguous imported trait family (a bare imported trait name two or more imports declare — resolution answers before bodies check); E0207-E0214 the checker's modules & paths, the fallback voice (E0208 — general type, binding and statement errors), and the constants families — float literal fit, top-level constants, the build-time constant overrides, the comptime evaluation law, the const generic arguments, the layout constants' shape (sizeOf / alignOf / offsetOf asked off the law); E0215-E0216 the statement families — deferred init and match & patterns; E0217-E0218 the mutability laws — the one mutability law (writes through a binding) and the unboxed twin write law (the lost write through an unboxed-element array's boxed twin, by field or place write, through the `for` loop's bind, or through a mut-method call's receiver); E0219-E0224 collections & value placement — the Map/Set key-type law, value-type placements, fixed-array indexing, the slice laws, inline enums, and collection construction without type information; E0225-E0230 calls, inference & generics — calls & overloads, type inference, explicit type arguments, generic declarations & methods, closure inference, closures & captures; E0231-E0236 traits & impls — traits/impls & methods, the conversion impls, the drop hook, trait impl membership, associated types and consts, impl ownership & extension methods; E0237 the impl block bounds (the bounded impl's candidate gate — the refusal names the missing bound and the block), E0238 the index overload surface — the further get/set overloads an `impl Index` declares beside the trait's required pair and the one refusal that holds for every index form (no overload's answer is a `Result` or an `Option`) — append-only, so the next family takes the block's next code — allocated through the current set; the next family takes `E0239` |
+| `E03xx` | the module boundary (ABI) and capabilities | the compiled module's contract with the host, and the capability gates that decide a build can ship it: E0300-E0317 the module boundary surface, checked during checking — the export and extern boundaries, the #[export] attribute, export names, the export closure's privacy and boundary families, the [lib.instantiate] instantiation lists, the link door boundary, the real-time allocation law, the throws extern's wrap families (the double wrap, the optional dispatch and the unit return), the fn-value position and fn invoke set families, the worker export's module law, the extern class member law, the async marks' laws, E0317 the trap entry's surface; E0318-E0323 the capability gates — a build without the capability cannot ship the contract (E0318 the build feature gates family — the disabled-feature refusal, E0319 the panic hook's intrinsic-module-only registration, E0320 the host surface's wasi-tier gate, E0321 the target-arm coverage family, E0322 the handle capability law, E0323 the shared region's build contract) — and the next boundary or capability family takes the table's next code — allocated through the current set; the next family takes `E0324` |
 | `E04xx` | post-check lowering | post-check lowering refusals: a program the type checker admits whose lowered shape the substrate refuses under a named resource limit — E0400 the function frame budget (the lowering refuses a function whose own spelling demands more than 45000 declared wasm locals, the substrate's frame ceiling under the engines' 50000-local function limit with the later passes' bounded additions reserving the gap; a fixed array's elements ride the frame one wasm local per element per copy, so bulk data belongs on the heap — 'Array.new' or 'Bytes' — or the function splits); the block is append-only, and the next post-check family takes the table's next code — allocated through the current set; the next family takes `E0401` |
-| `E09xx` | emit | emission: the RC balance tripwire (E0900) and the unwind landing pad verification (E0901) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E0902` |
-| `W02xx` | type checker, language server, lint command | checker warnings and style lints; W0200 is the fallback voice, W0201 the naming-style lint, W0202 the struct-reference-cycle lint, W0203 the checker's redundant-widening-cast lint, W0204 the checker's unknown-build-time-override warning, W0205 the worker export's discarded-output warning, W0206 the checker's unawaited-future warning, W0207 the qualified-builtin-constructor style lint, W0208-W0209 `rho lint`'s documentation-coverage lints, W0210 the manual-index-loop style hint (the block's one non-gating advisory), W0211 the manual-unwrap-or style lint, W0212-W0215 the language server's camelCase, discarded-result, float-equality and reference-cycle lints, W0216 the language server's too-large-document skip (the degrade law's one diagnostic), W0217 the driver's module-shadowing lint; append-only, so the next lint family takes the table's next code — allocated through the current set; the next family takes `W0218` |
+| `E90xx` | emit | emission: the RC balance tripwire (E9000) and the unwind landing pad verification (E9001) — both internal, a compiler bug a rho program can never cause — allocated through the current set; the next family takes `E9002` |
+| `W00xx` | type checker, language server, lint command | checker warnings and style lints, grouped by voice in pipeline order: W0001-W0008 the checker's warning families — W0001 the fallback voice, W0002 the naming-style lint, W0003 the struct-reference-cycle lint, W0004 the checker's redundant-widening-cast lint, W0005 the checker's unknown-build-time-override warning, W0006 the worker export's discarded-output warning, W0007 the checker's unawaited-future warning, W0008 the qualified-builtin-constructor style lint — and W0009 the driver's module-shadowing lint; W0010-W0011 `rho lint`'s documentation-coverage lints, W0012 the manual-index-loop style hint (the block's one non-gating advisory), W0013 the manual-unwrap-or style lint; W0014-W0018 the language server's camelCase, discarded-result, float-equality and reference-cycle lints and its too-large-document skip (the degrade law's one diagnostic); append-only, so the next lint family takes the block's next code — allocated through the current set; the next family takes `W0019` |
 
 ## The library trap entry's kinds
 
@@ -710,9 +710,41 @@ main.rho:3:18: error[E0205]: 'helper.helper' is not pub — a module's import su
 
 <a id="E0206"></a>
 
-### E0206 — module-path-error
+### E0206 — ambiguous-imported-trait
 
-`E0206` · type checker · modules & paths
+`E0206` · project driver · ambiguous imported traits
+
+a bare imported trait name an impl header spells (`impl Tr for Local`) is declared by two or more of the file's imported modules — the project driver refuses the ambiguity instead of letting one import win silently, naming every module that owns the name and the qualified spelling that picks one
+
+**Cause.** two different modules the file imports each declare a pub trait of the same bare name, so `impl Tr for Local` names no single trait — the trait the impl conforms to and registers under would depend on import order, not on the source's meaning
+
+**Fix.** spell the trait with its module qualifier — `impl a.Tr for Local` or `impl b.Tr for Local` — so the impl names exactly one imported trait
+
+**Example message.**
+
+```text
+bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "a";
+import "b";
+struct Local { v: i32 }
+impl Tr for Local { fn a(self) -> i32 { return self.v; } }
+fn main() -> i32 { return 0; }
+```
+
+```text
+main.rho:4:6: error[E0206]: bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait
+```
+
+<a id="E0207"></a>
+
+### E0207 — module-path-error
+
+`E0207` · type checker · modules & paths
 
 checker-level module rules: unsupported imports, malformed `A.B.C` paths
 
@@ -733,14 +765,14 @@ fn main() -> i32 { let x = a.b.c.d; 0 }
 ```
 
 ```text
-main.rho:1:28: error[E0206]: path 'a.b.c.d' has too many segments; at most module.Type.Variant is supported
+main.rho:1:28: error[E0207]: path 'a.b.c.d' has too many segments; at most module.Type.Variant is supported
 ```
 
-<a id="E0207"></a>
+<a id="E0208"></a>
 
-### E0207 — type-error
+### E0208 — type-error
 
-`E0207` · type checker · types & bindings (fallback)
+`E0208` · type checker · types & bindings (fallback)
 
 general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions, the iterate law a for's iterable answers (the builtin sequences, or the iterator trait's `for`) — and the fallback for anything unmatched
 
@@ -771,14 +803,14 @@ fn main() -> i32 { let x: i32 = "s"; 0 }
 ```
 
 ```text
-main.rho:1:33: error[E0207]: initializing 'x': expected 'i32', found 'string'
+main.rho:1:33: error[E0208]: initializing 'x': expected 'i32', found 'string'
 ```
 
-<a id="E0208"></a>
+<a id="E0209"></a>
 
-### E0208 — float-literal-fit
+### E0209 — float-literal-fit
 
-`E0208` · type checker · float literal fit
+`E0209` · type checker · float literal fit
 
 a float literal that does not fit its width: a literal whose digits round (IEEE round-to-nearest, ties to even) to infinity, or a non-zero literal whose digits round to zero, at the precision its type names
 
@@ -799,14 +831,14 @@ fn main() -> i64 { let x: f64 = 1e999; 0 }
 ```
 
 ```text
-main.rho:1:33: error[E0208]: float literal '1e999' rounds to infinity in f64 — the nearest representable neighbors are '1.7976931348623157e308' and 'inf'
+main.rho:1:33: error[E0209]: float literal '1e999' rounds to infinity in f64 — the nearest representable neighbors are '1.7976931348623157e308' and 'inf'
 ```
 
-<a id="E0209"></a>
+<a id="E0210"></a>
 
-### E0209 — const-law
+### E0210 — const-law
 
-`E0209` · type checker · top-level constants
+`E0210` · type checker · top-level constants
 
 a top-level `const` declaration breaks the constant law: the initializer is not a literal of the declared type (a number, bool, char or string literal, an array, struct, enum or tuple literal — nested — or a constant expression over constants of scalar type: the arithmetic and bitwise operators, a leading '-', a numeric `as` cast), the name collides with a function of the same name, the constant is declared twice, or the name is reserved (`rho_` prefix); the initializer must also honor the declared annotation
 
@@ -817,7 +849,7 @@ a top-level `const` declaration breaks the constant law: the initializer is not 
 **Example message.**
 
 ```text
-constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0209); a computed value needs a zero-arg function or a local binding
+constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0210); a computed value needs a zero-arg function or a local binding
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -829,14 +861,14 @@ fn main() -> i32 { N }
 ```
 
 ```text
-main.rho:2:16: error[E0209]: constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0209); a computed value needs a zero-arg function or a local binding
+main.rho:2:16: error[E0210]: constant initializer must be a literal of the declared type — a number, bool, char or string literal, an array, struct, enum or tuple literal (nested), or a constant expression over constants of scalar type (E0210); a computed value needs a zero-arg function or a local binding
 ```
 
-<a id="E0210"></a>
+<a id="E0211"></a>
 
-### E0210 — build-define-mismatch
+### E0211 — build-define-mismatch
 
-`E0210` · type checker · build-time constant overrides
+`E0211` · type checker · build-time constant overrides
 
 a build-time constant override whose value does not fit the constant's declared type — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` naming a `const` whose type is not the one the value spells (an int constant takes an integer in its range, a float constant a decimal number, a bool constant true or false, a string constant any text; a char or aggregate constant takes no override)
 
@@ -847,7 +879,7 @@ a build-time constant override whose value does not fit the constant's declared 
 **Example message.**
 
 ```text
-build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0210); spell a value the declared type accepts, or drop the override
+build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0211); spell a value the declared type accepts, or drop the override
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -858,14 +890,14 @@ fn main() -> i32 { RELEASE }
 ```
 
 ```text
-main.rho:1:7: error[E0210]: build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0210); spell a value the declared type accepts, or drop the override
+main.rho:1:7: error[E0211]: build-time override 'RELEASE' = 'true' does not fit the declared type 'i32' — the value must be an integer literal (decimal, 0x, 0o or 0b, optional sign) (E0211); spell a value the declared type accepts, or drop the override
 ```
 
-<a id="E0211"></a>
+<a id="E0212"></a>
 
-### E0211 — comptime-eval
+### E0212 — comptime-eval
 
-`E0211` · type checker · the comptime evaluation law
+`E0212` · type checker · the comptime evaluation law
 
 a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses — the prefix wrapping anything but one call, an argument that is not a compile-time value, a callee whose body the compiler does not hold (an extern or binary-package function), a reached construct the evaluator does not carry, an impure builtin (I/O, a clock, an allocation side), a budget exceeded (the build's `[build.comptime]` steps or call-depth ceiling), or a trap the compile-time world has no runtime for (a division by zero, an out-of-range index, a failed assert)
 
@@ -876,7 +908,7 @@ a `const NAME: T = comptime f(args);` evaluation the compile-time law refuses �
 **Example message.**
 
 ```text
-comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
+comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0212); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -888,14 +920,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:25: error[E0211]: comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0211); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
+main.rho:2:25: error[E0212]: comptime evaluation of 'T' called 'now', whose body the compiler does not hold — an extern (or binary-package) function imports its body from another module, and comptime evaluates source this compile carries only (E0212); a comptime callee is a function this compile holds the source of, and its evaluation stays pure and inside the budgets
 ```
 
-<a id="E0212"></a>
+<a id="E0213"></a>
 
-### E0212 — const-generic-argument
+### E0213 — const-generic-argument
 
-`E0212` · type checker · const generic arguments
+`E0213` · type checker · const generic arguments
 
 a `const` parameter or argument breaking the const-generic law: a const parameter declared over a non-scalar type (a float's bit pattern or a string's heap reference has no compile-time identity), a method declaring its own const parameter, a const-argument slot (the `[3, 4]` of `Mat[3, 4]`, the length of `[f64; N]`) written a non-constant — a call, a runtime binding, a string or float literal — a constant of the wrong family, a value out of the declared width, or a constant expression that divides by zero
 
@@ -906,7 +938,7 @@ a `const` parameter or argument breaking the const-generic law: a const paramete
 **Example message.**
 
 ```text
-the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0212)
+the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0213)
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -921,15 +953,15 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:4:14: error[E0212]: the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0212)
-main.rho:1:38: error[E0212]: the fixed-array length: the name 'N' (it names no constant in scope) — a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0212)
+main.rho:4:14: error[E0213]: the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0213)
+main.rho:1:38: error[E0213]: the fixed-array length: the name 'N' (it names no constant in scope) — a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0213)
 ```
 
-<a id="E0213"></a>
+<a id="E0214"></a>
 
-### E0213 — layout-constant-shape
+### E0214 — layout-constant-shape
 
-`E0213` · type checker · the layout constants (sizeOf / alignOf / offsetOf)
+`E0214` · type checker · the layout constants (sizeOf / alignOf / offsetOf)
 
 a sizeOf, alignOf or offsetOf call whose shape the compile-time question cannot take — a type argument that is not a type name, an arity off the law, or an offsetOf whose field name is not a string literal
 
@@ -951,14 +983,14 @@ fn main() -> i32 { println(offsetOf(V, x)); 0 }
 ```
 
 ```text
-main.rho:2:28: error[E0213]: 'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
+main.rho:2:28: error[E0214]: 'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, "u"); the field name is a compile-time question, no string value crosses here
 ```
 
-<a id="E0214"></a>
+<a id="E0215"></a>
 
-### E0214 — use-before-init
+### E0215 — use-before-init
 
-`E0214` · type checker · deferred init
+`E0215` · type checker · deferred init
 
 use of a deferred binding before its initializing assignment
 
@@ -979,14 +1011,14 @@ fn main() -> i32 { let x: i32; let y = x + 1; y }
 ```
 
 ```text
-main.rho:1:40: error[E0214]: cannot use 'x': it is not assigned yet — a 'let x: ...' binding starts unassigned and reads only after its first assignment
+main.rho:1:40: error[E0215]: cannot use 'x': it is not assigned yet — a 'let x: ...' binding starts unassigned and reads only after its first assignment
 ```
 
-<a id="E0215"></a>
+<a id="E0216"></a>
 
-### E0215 — match-pattern-error
+### E0216 — match-pattern-error
 
-`E0215` · type checker · match & patterns
+`E0216` · type checker · match & patterns
 
 match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring
 
@@ -1009,14 +1041,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:21: error[E0215]: match on P is not exhaustive: no arm covers P { a: true, b: true }; add a total struct pattern or a catch-all '_ =>'
+main.rho:2:21: error[E0216]: match on P is not exhaustive: no arm covers P { a: true, b: true }; add a total struct pattern or a catch-all '_ =>'
 ```
 
-<a id="E0216"></a>
+<a id="E0217"></a>
 
-### E0216 — mut-self-law
+### E0217 — mut-self-law
 
-`E0216` · type checker · the one mutability law (writes through a binding)
+`E0217` · type checker · the one mutability law (writes through a binding)
 
 a write through a binding whose root is not mutable. Mutability is a property of the binding, and every write through one requires `let mut` (or a `mut` parameter): a `mut self` call whose receiver is not a mutable place (a `let mut` binding, or a chain of field, index and `get` steps over one) — call results and literals (the fresh value's only reference dies at the statement end), a step through a slice view's element read (a view hands out fresh references into a frozen region), a step into a moved value, immutable roots, and constant roots (a constant's name answers its static value and is not addressable for writing — over a value struct or inline enum the members ride back out through the receiver's place, which the constant cannot be); a builtin mutator (`push`, `pop`, `set`, `setUnchecked`, `insert`, `removeAt`, `clear`, `truncate`, `add`, `remove`, the SIMD `store*` windows) or an index write (`a[i] = v`) whose receiver's root binding is a `let`, or a fresh temporary the write would die in — the same law as `mut self`, with the offending method named; the operator-trait impl methods (the operator laws pin by-value `self`); a method value of a mut method whose receiver breaks the place law (a root that is not a `let mut` binding, an immutable root, a parameter root, or a group receiver — a value struct's or inline enum's members have no cell to capture, so the closure over the copy would lose the write); a closure capture of `self` in a mut body (struct captures move and the borrowed slot is never consumed); a whole-binding assignment to `self` inside a mut method of a heap struct (the borrowed view is never moveable) and a computed whole-variant assignment inside a boxed enum's mut method (the borrowed pointer must not move — spell the constructor form); a trait impl whose method's receiver mutability disagrees with the requirement it implements (`mut self` missing where the trait spells the mutating receiver, or spelled where the trait spells the plain by-value `self` — the dispatcher's ABI and the impl's must agree); and a mut call on a bare type parameter (the method must come from a bound)
 
@@ -1037,14 +1069,14 @@ fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }
 ```
 
 ```text
-main.rho:1:24: error[E0216]: receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
+main.rho:1:24: error[E0217]: receiver of a mut call must be a mutable place: 'xs' is immutable, and 'push' writes through the caller's object — change its declaration to 'let mut xs'
 ```
 
-<a id="E0217"></a>
+<a id="E0218"></a>
 
-### E0217 — unboxed-twin-write
+### E0218 — unboxed-twin-write
 
-`E0217` · type checker · the unboxed twin write law
+`E0218` · type checker · the unboxed twin write law
 
 a field or place write through a local whose value is the boxed twin an unboxed-element array handed out — `Array[S]` over a plain struct whose elements ride the inline strided storage: every index read over such an array boxes a fresh twin (the member words copied out, the heap-field handles dup'd), the `for` loop's element bind runs the same read once per iteration, and a mut-method call on the twin (or on a chain of the twin's own inline words) writes through it — so the write or the call mutates the twin alone and the element never sees it. A write or call through any other read's result stays legal: a boxed-array read hands out the shared element object the slot points at, a value-struct array read hands out the group copy the value law keeps, a clone is the explicit copy, a descent through the twin's heap-typed fields reaches shared pointees the write is visible in, and a pop hands out the retired element's own boxed value — its slot is beyond the new length, so the popped binding is the value's only home
 
@@ -1072,14 +1104,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:6:3: error[E0217]: cannot assign to 'p.x': 'p' holds the boxed twin the index read 'a[0]' handed out — an array whose element type stores inline boxes a fresh element per read, so this write mutates the twin and the array's element never sees it — write the element in place ('a[0].x = v'), or bind an explicit copy ('let mut p = a[0].clone();') when a scratch value is what you meant
+main.rho:6:3: error[E0218]: cannot assign to 'p.x': 'p' holds the boxed twin the index read 'a[0]' handed out — an array whose element type stores inline boxes a fresh element per read, so this write mutates the twin and the array's element never sees it — write the element in place ('a[0].x = v'), or bind an explicit copy ('let mut p = a[0].clone();') when a scratch value is what you meant
 ```
 
-<a id="E0218"></a>
+<a id="E0219"></a>
 
-### E0218 — key-type-law
+### E0219 — key-type-law
 
-`E0218` · type checker · Map/Set key types
+`E0219` · type checker · Map/Set key types
 
 a Map key or a Set element that cannot key a hash table — the table stores a deep copy of a composite key and synthesizes the hash, the equality and the copy walks for it, so a type without such a walk refuses with its own reason: a float member (a float's bit pattern is not its value), a user `impl Eq` (the impl's equality and the field-walk hash could disagree), a self-referential shape (no bounded walk), `dyn`, closures, collections, `Weak`, slices, `V128` and `unit`
 
@@ -1103,20 +1135,20 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:2:10: error[E0218]: Map keys: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)
+main.rho:2:10: error[E0219]: Map keys: 'f64' cannot be hashed — a float's bit pattern is not its value (0.0 and -0.0 compare equal, NaN is not even equal to itself)
 ```
 
-<a id="E0219"></a>
+<a id="E0220"></a>
 
-### E0219 — value-type-placement
+### E0220 — value-type-placement
 
-`E0219` · type checker · value-type placements
+`E0220` · type checker · value-type placements
 
-an inline group of wasm locals used where it cannot travel: a `value struct` as a `dyn Trait` payload (the box stores one reference), as a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0218, boxes the group member-wise), inside `Weak[T]` (a weak reference needs a heap object), across the `pub fn` export / `extern` boundary unless the build states `[abi] canonical = "flat"` (the flat wire carries the group member-wise — the wasm multi-value ABI flattens a group result into one wasm value per member), or as a field of a `#[repr(packed)]` struct (the packed law has no 16-byte width) — and the SIMD `V128` vector (the raw surface or one of the six lane-typed family primitives, `F32x4` and friends) in the placements its pure-value law still refuses: a `Map`/`Set` slot, a packed struct field, a `Weak` inner, a `dyn` box, or the host boundary — a pure value type (like f64) that never lives on the heap or behind a pointer. Field layout admits the 16-byte slot: an `Array` element (a vector rides as the one-member group, one 16-byte slot per element at stride 16), a closure capture, an enum variant payload, a struct field and a tuple element ride the group layouts: one packed group per array slot with no header and no RC word, the env object's capture span packing the captured member words. Function and closure returns are not carriers. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), a generic value struct instantiated at a heap type argument, and a fixed array over 8192 laid-out elements (the width law — one declared wasm local per element per copy, and the engines cap a function at 50000 declared locals; nested arrays count flattened, so the law judges the laid-out total; the heap `Array.new(N, v)`/`Bytes` spellings are the cure, and the frame-budget backstop E0400 refuses what several lawful arrays sum to in one function)
+an inline group of wasm locals used where it cannot travel: a `value struct` as a `dyn Trait` payload (the box stores one reference), as a `Map`/`Set` value (slots are reference-sized; a value struct still keys a table — the key law, E0219, boxes the group member-wise), inside `Weak[T]` (a weak reference needs a heap object), across the `pub fn` export / `extern` boundary unless the build states `[abi] canonical = "flat"` (the flat wire carries the group member-wise — the wasm multi-value ABI flattens a group result into one wasm value per member), or as a field of a `#[repr(packed)]` struct (the packed law has no 16-byte width) — and the SIMD `V128` vector (the raw surface or one of the six lane-typed family primitives, `F32x4` and friends) in the placements its pure-value law still refuses: a `Map`/`Set` slot, a packed struct field, a `Weak` inner, a `dyn` box, or the host boundary — a pure value type (like f64) that never lives on the heap or behind a pointer. Field layout admits the 16-byte slot: an `Array` element (a vector rides as the one-member group, one 16-byte slot per element at stride 16), a closure capture, an enum variant payload, a struct field and a tuple element ride the group layouts: one packed group per array slot with no header and no RC word, the env object's capture span packing the captured member words. Function and closure returns are not carriers. Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), a generic value struct instantiated at a heap type argument, and a fixed array over 8192 laid-out elements (the width law — one declared wasm local per element per copy, and the engines cap a function at 50000 declared locals; nested arrays count flattened, so the law judges the laid-out total; the heap `Array.new(N, v)`/`Bytes` spellings are the cure, and the frame-budget backstop E0400 refuses what several lawful arrays sum to in one function)
 
 **Cause.** an inline group is placed where its wasm-local representation cannot travel — the carrier (a dyn box, a Map/Set value slot, a weak inner, a packed span, a boundary without the flat policy) holds one reference-sized word or a heap pointer, not the group; the SIMD vector is the one-member group of the same law, refused wherever the slot is a reference-sized word or the wire is the host's; a fixed array over the width ceiling would ride its frame as more declared locals than a function may carry
 
-**Fix.** use the workaround the diagnostic names — box the value in a heap struct for the dyn box and the Map/Set value sides, key the table by the group (E0218's member-wise boxing) instead of storing it as a value, flatten the fields into scalars at the host boundary or state `[abi] canonical = "flat"`, keep a SIMD vector in a local, a parameter, a return, a struct field, or an `Array` element, and build a too-wide fixed array's bulk data on the heap with `Array.new(N, v)` or `Bytes`
+**Fix.** use the workaround the diagnostic names — box the value in a heap struct for the dyn box and the Map/Set value sides, key the table by the group (E0219's member-wise boxing) instead of storing it as a value, flatten the fields into scalars at the host boundary or state `[abi] canonical = "flat"`, keep a SIMD vector in a local, a parameter, a return, a struct field, or an `Array` element, and build a too-wide fixed array's bulk data on the heap with `Array.new(N, v)` or `Bytes`
 
 **Example message.**
 
@@ -1135,14 +1167,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:3:10: error[E0219]: collections cannot hold 'Point': a value struct is an inline group of wasm locals and collection slots are reference-sized words — use a plain struct, or store the fields separately
+main.rho:3:10: error[E0220]: collections cannot hold 'Point': a value struct is an inline group of wasm locals and collection slots are reference-sized words — use a plain struct, or store the fields separately
 ```
 
-<a id="E0220"></a>
+<a id="E0221"></a>
 
-### E0220 — fixed-array-index
+### E0221 — fixed-array-index
 
-`E0220` · type checker · fixed-array indexing
+`E0221` · type checker · fixed-array indexing
 
 a fixed array's index the compiler can already judge, or cannot lower: an out-of-range literal (the check is a compile-time law — a literal the compiler knows the answer for never reaches a runtime trap) or a runtime index whose receiver serves neither lowering (a long local group: a group of wasm locals has no address and no compact dispatch past 16 elements — iterate with `for v in arr`, move the data under a heap object, or copy to a heap array with `arr.toArray()`; a runtime index on a short group or on a heap-object field compiles and traps instead)
 
@@ -1153,7 +1185,7 @@ a fixed array's index the compiler can already judge, or cannot lower: an out-of
 **Example message.**
 
 ```text
-fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0220) — a literal the compiler can already judge never reaches a runtime trap
+fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0221) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -1163,16 +1195,16 @@ fn main() -> i32 { let a: [i32; 3] = [1, 2, 3]; a[3] }
 ```
 
 ```text
-main.rho:1:51: error[E0220]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0220) — a literal the compiler can already judge never reaches a runtime trap
+main.rho:1:51: error[E0221]: fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0221) — a literal the compiler can already judge never reaches a runtime trap
 ```
 
-<a id="E0221"></a>
+<a id="E0222"></a>
 
-### E0221 — slice-law
+### E0222 — slice-law
 
-`E0221` · type checker · slice laws
+`E0222` · type checker · slice laws
 
-a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: a returned view whose root owner is not one of the returning function's PARAMETERS (the parameter law — a view over a local dangles at return; the legal shape returns a view over a parameter, the caller's argument owning the region), a slice-typed closure return or fn value (no parameter discipline), a trait requirement or trait impl method (a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived; a value-struct or owning return crosses the vtable fine, a borrowing view cannot), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0218, naming the view's own reason), an enum payload (Option/Result included — the iterator's own `Option[Item]` included, so `type Item = Slice[i32]` refuses at `next`'s signature and an iterator cannot yield a view), a `Weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a temporary passed where the callee's returned view borrows it (the region a temporary owns is dropped when the call returns), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)
+a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: a returned view whose root owner is not one of the returning function's PARAMETERS (the parameter law — a view over a local dangles at return; the legal shape returns a view over a parameter, the caller's argument owning the region), a slice-typed closure return or fn value (no parameter discipline), a trait requirement or trait impl method (a view returned across a trait boundary dispatches through the dyn vtable, whose indirect call carries no borrow marks — the dispatch could not tell the caller which argument's region the view borrows, so the caller's move/drop law could not be derived; a value-struct or owning return crosses the vtable fine, a borrowing view cannot), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element (a key is refused by the key law instead, E0219, naming the view's own reason), an enum payload (Option/Result included — the iterator's own `Option[Item]` included, so `type Item = Slice[i32]` refuses at `next`'s signature and an iterator cannot yield a view), a `Weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a temporary passed where the callee's returned view borrows it (the region a temporary owns is dropped when the call returns), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)
 
 **Cause.** a slice view is placed where its borrowing three-i32 representation cannot travel, or created where no owner's scope can protect it for the view's whole life — local-rooted returns, captures, boxes, collection slots, payloads, fields, boundaries and the markless dyn vtable all outlive or misplace the borrow
 
@@ -1196,14 +1228,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:4:10: error[E0221]: cannot return 'Slice[i32]' over the local 'xs': the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here
+main.rho:4:10: error[E0222]: cannot return 'Slice[i32]' over the local 'xs': the binding lives in this function's own frame, and its scope ends at return — the view would dangle. The parameter law: a function may return a view only when the view's root owner is one of its PARAMETERS, whose caller argument owns the region; take the region as a parameter and slice it here
 ```
 
-<a id="E0222"></a>
+<a id="E0223"></a>
 
-### E0222 — inline-enum-placement
+### E0223 — inline-enum-placement
 
-`E0222` · type checker · inline enums
+`E0223` · type checker · inline enums
 
 an inline enum value (an enum whose every payload is a non-heap type and whose widest variant fits a tag word plus two payload words — `Option[i32]`, a payload-less flag enum, an enum over value structs) is placed where the inline representation cannot live: a `Map` value or a `Set` element (those slots are reference-sized words; an `Array` slot rides the inline element layout — one packed group per element, no header, no RC word), a `dyn Trait` box (the box stores one reference), or an export/extern boundary unless the build states `[abi] canonical = "flat"` (the flat wire carries the group — the variant tag plus the payload words, the wasm multi-value ABI)
 
@@ -1227,14 +1259,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:2:10: error[E0222]: collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }'; an Array slot rides the inline element layout)
+main.rho:2:10: error[E0223]: collections cannot hold 'Option[i32]': an inline enum is a group of scalar locals (a tag word plus payload words) that never lives on the heap and collection slots are reference-sized words — store a plain struct that holds the value instead ('Map[i32, BoxedOpt]' over 'struct BoxedOpt { v: Option[i32] }'; an Array slot rides the inline element layout)
 ```
 
-<a id="E0223"></a>
+<a id="E0224"></a>
 
-### E0223 — collection-type-info
+### E0224 — collection-type-info
 
-`E0223` · type checker · collection construction without type information
+`E0224` · type checker · collection construction without type information
 
 a collection is built with no type information anywhere at the site: `Array.new()` or `Array.new(n)` with no `Array[T]` expectation, the bare `Map.new[K, V]()`-less `Map.new()` / `Map.new(n)`, `Set.new()` / `Set.new(n)`, an empty array literal `[]`, or an empty map literal `{}` — nothing names the element (or key and value) type, so nothing can be allocated. Nothing defaults silently to i32: the type arguments, a fill value, or an annotation must name the type
 
@@ -1255,14 +1287,14 @@ fn main() -> i32 { let xs = Array.new(); return 0; }
 ```
 
 ```text
-main.rho:1:29: error[E0223]: Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')
+main.rho:1:29: error[E0224]: Array.new has no type information: collections do not default to i32 — write 'Array.new[C]()' with the element type, 'Array.new(count, fill)' to fill it, or annotate the binding ('let xs: Array[i32] = Array.new()')
 ```
 
-<a id="E0224"></a>
+<a id="E0225"></a>
 
-### E0224 — call-mismatch
+### E0225 — call-mismatch
 
-`E0224` · type checker · calls & overloads
+`E0225` · type checker · calls & overloads
 
 call errors: not-callable values, undefined functions, argument counts and types, overload resolution, variadic call sites, builtin and enum-constructor calls
 
@@ -1285,14 +1317,14 @@ fn main() -> i32 { min(1, 2, 3) }
 ```
 
 ```text
-main.rho:3:20: error[E0224]: no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'
+main.rho:3:20: error[E0225]: no overload of 'min' takes 3 argument(s); declared as 'min(i32, i32) -> i32', 'min(f64, f64) -> i32'
 ```
 
-<a id="E0225"></a>
+<a id="E0226"></a>
 
-### E0225 — inference-failure
+### E0226 — inference-failure
 
-`E0225` · type checker · type inference
+`E0226` · type checker · type inference
 
 the checker cannot pin a type parameter: a generic call's parameter appears in no argument, a generic struct literal's arguments are not derivable from its fields, a generic enum variant's arguments are not derivable from its payload, a generic declaration's parameter appears in no member type (a projection names its head — 'Array[T.Store]' names 'T' — and a 'phantom'-marked parameter is exempt by declaration), a variadic call's rest element appears in no gathered argument (an empty tail infers nothing), or the arguments contradict each other (or an explicit type argument) mid-unification
 
@@ -1314,14 +1346,14 @@ fn main() -> i32 { return make(); }
 ```
 
 ```text
-main.rho:2:27: error[E0225]: cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments
+main.rho:2:27: error[E0226]: cannot infer type parameter 'T' at this call; pass it explicitly — write 'make[T](...)' — or annotate the arguments
 ```
 
-<a id="E0226"></a>
+<a id="E0227"></a>
 
-### E0226 — explicit-type-arguments
+### E0227 — explicit-type-arguments
 
-`E0226` · type checker · explicit type arguments
+`E0227` · type checker · explicit type arguments
 
 an explicit type-argument list written where it misfits: a call site's list (`f[T](x)`, `mod.f[T](x)`, `Map.new[K, V]()`, `Result.Err[T, E](e)`) whose count does not match the callee's type parameters or whose callee takes none (a non-generic function, an overload set, a bare builtin constructor or builtin function, a method, a concrete enum's variant, a type name used as a callee, a plain variable whose brackets meant an index — the refusal returns the parenthesized index-then-call spelling); a TYPE EXPRESSION whose brackets misfit (`Option[i32, i64]`, a user-generic type with the wrong count, a generic type used bare, a type parameter written with arguments, a struct literal's `[...]` group, a function name used as a value without a call); an index written where type arguments were meant (the hint returns the generic-call spelling); and explicit arguments that conflict with what inference pinned
 
@@ -1343,14 +1375,14 @@ fn main() -> i32 { return id[i32, i32](1); }
 ```
 
 ```text
-main.rho:2:30: error[E0226]: function 'id' expects 1 type argument(s), found 2
+main.rho:2:30: error[E0227]: function 'id' expects 1 type argument(s), found 2
 ```
 
-<a id="E0227"></a>
+<a id="E0228"></a>
 
-### E0227 — generic-declaration-error
+### E0228 — generic-declaration-error
 
-`E0227` · type checker · generic declarations & methods
+`E0228` · type checker · generic declarations & methods
 
 the generic machinery's declaration and instantiation laws: a duplicate type parameter, a parameter that shadows a known type name (on a fn, a struct or an ext block — a method's own parameters may shadow nothing of their owner), a trait impl method declaring its own type parameters against a concrete requirement signature (a generic requirement is served by the impl method's own parameters — the trait-method-parameters law), and a generic instantiation that recurses without converging (the depth limit or the mangled-name length limit)
 
@@ -1373,14 +1405,14 @@ fn main() -> i32 { let p: P[i32] = P { v: 1 }; return p.get(); }
 ```
 
 ```text
-main.rho:2:16: error[E0227]: method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter
+main.rho:2:16: error[E0228]: method 'get' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter
 ```
 
-<a id="E0228"></a>
+<a id="E0229"></a>
 
-### E0228 — closure-inference
+### E0229 — closure-inference
 
-`E0228` · type checker · closure inference
+`E0229` · type checker · closure inference
 
 a light `=>` closure whose bare parameters cannot take a type: no expected fn type exists at the site and the body pins nothing (a parameter no use gives a type to, two uses naming two different types, a receiver method no builtin surface carries), or the expectation the site carries is not a fn type
 
@@ -1404,14 +1436,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:2:11: error[E0228]: closure parameter 'x' has nothing to pin its type — no use in the body gives it a type; write the typed form 'fn(x: T) -> R { ... }' or bind the closure where a fn type is expected
+main.rho:2:11: error[E0229]: closure parameter 'x' has nothing to pin its type — no use in the body gives it a type; write the typed form 'fn(x: T) -> R { ... }' or bind the closure where a fn type is expected
 ```
 
-<a id="E0229"></a>
+<a id="E0230"></a>
 
-### E0229 — closure-capture-error
+### E0230 — closure-capture-error
 
-`E0229` · type checker · closures & captures
+`E0230` · type checker · closures & captures
 
 closure rules: capture/move violations into closures and method values, closure return and parameter errors
 
@@ -1441,14 +1473,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:6:34: error[E0229]: cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop body and would be read again after being moved
+main.rho:6:34: error[E0230]: cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop body and would be read again after being moved
 ```
 
-<a id="E0230"></a>
+<a id="E0231"></a>
 
-### E0230 — trait-impl-error
+### E0231 — trait-impl-error
 
-`E0230` · type checker · traits, impls & methods
+`E0231` · type checker · traits, impls & methods
 
 trait declarations and bounds, impl conformance, dyn trait objects, method resolution, the receiverless members (a member's impl spells the receiver shape its trait spells, and the call through a bounded type parameter resolves the impl's member — never a concrete type's), operator-overload impls, the synthesized deep copy
 
@@ -1472,14 +1504,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:1: error[E0230]: missing method 'area' in impl 'Shape' for 'Circle'
+main.rho:3:1: error[E0231]: missing method 'area' in impl 'Shape' for 'Circle'
 ```
 
-<a id="E0231"></a>
+<a id="E0232"></a>
 
-### E0231 — from-conversion-impl
+### E0232 — from-conversion-impl
 
-`E0231` · type checker · the conversion impls (From, TryFrom)
+`E0232` · type checker · the conversion impls (From, TryFrom)
 
 a conversion impl violates its header law. `impl From[S] for T { fn from(s: S) -> T }` — the conversion surface `?` consults to lift one error type into another and `s as T` consults for every pair the scalar cast table does not own — and `impl TryFrom[S] for T { fn tryFrom(s: S) -> Result[T, E] }` — the fallible surface `s as? T` consults, answering the impl's own `Result[T, E]` — each carries: exactly one source type argument on the trait name (`From[S]`), a concrete target after `for` (a user struct or enum, or a scalar prim, string or Bytes the project provides a conversion for), exactly one conversion method spelled as the law spells it (no `self`), the pair defined once, and no generic-parameter form (each instantiation names its own concrete pair). A pair the scalar cast table owns refuses — the built-in law wins where both apply (`impl From[i64] for i32` cannot shadow `x as i32`), a target with no conversion surface refuses (an array, a map, a slice), and a user `trait From` or `trait TryFrom` declaration is refused — the names are the compiler's
 
@@ -1507,16 +1539,16 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:4:6: error[E0231]: the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseErr) -> NetErr' — it is a conversion function, not a method call
+main.rho:4:6: error[E0232]: the 'from' method takes exactly one non-self parameter: write 'fn from(e: ParseErr) -> NetErr' — it is a conversion function, not a method call
 ```
 
-<a id="E0232"></a>
+<a id="E0233"></a>
 
-### E0232 — drop-impl-law
+### E0233 — drop-impl-law
 
-`E0232` · type checker · the drop hook (`impl Drop`)
+`E0233` · type checker · the drop hook (`impl Drop`)
 
-an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — violates its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); a generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (the vtable forwards the payload by value; E0230)
+an `impl Drop for S` — the destructor hook the runtime's disposal walk calls when a value's strong count reaches zero, before the memory returns to the free list — violates its header law: the target must be a concrete heap struct (a value struct is an inline group of scalars with no heap identity, an enum rebuilds its variants rather than mutating them, a primitive or a slice has no hook surface, and a generic type's parameter form has no concrete def to record the hook on), and the block carries exactly one method spelled `fn drop(mut self)` with no other parameters and no return value (the plain-`self` spelling would hand the hook an owned reference and release the object the walk still owns); a generic-parameter impl form is refused (each instantiation names its own impl), and `dyn Drop` has no trait-object form (the vtable forwards the payload by value; E0231)
 
 **Cause.** an `impl Drop` breaks its header law — the target is not a concrete heap struct, the block carries a method other than the one `drop` hook, the receiver is not `mut self`, the hook declares a return value, or the impl targets the generic parameter form
 
@@ -1541,14 +1573,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:15: error[E0232]: cannot impl 'Drop' for value struct 'Point': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'Point' a plain (heap) struct, or move the cleanup into a method the code calls explicitly
+main.rho:2:15: error[E0233]: cannot impl 'Drop' for value struct 'Point': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run; make 'Point' a plain (heap) struct, or move the cleanup into a method the code calls explicitly
 ```
 
-<a id="E0233"></a>
+<a id="E0234"></a>
 
-### E0233 — trait-impl-extra-method
+### E0234 — trait-impl-extra-method
 
-`E0233` · type checker · trait impl membership
+`E0234` · type checker · trait impl membership
 
 a trait impl declares a method the trait does not require. The trait is the whole contract — an impl carries exactly the trait's requirements and nothing else (the operator traits' one method, From's `from`, Show's `show`, the json tree's `toJson`/`fromJson`) — so the extra method is refused at the impl (concrete and generic alike), is not registered on the type, and a call site spelling it reads the ordinary no-method diagnostic
 
@@ -1575,14 +1607,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:5:6: error[E0233]: method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'
+main.rho:5:6: error[E0234]: method 'extra' is not a requirement of trait 'Eq2'; a trait impl carries exactly its trait's requirements ('eq2') — move 'extra' into an inherent 'impl P'
 ```
 
-<a id="E0234"></a>
+<a id="E0235"></a>
 
-### E0234 — unbound-associated-member
+### E0235 — unbound-associated-member
 
-`E0234` · type checker · associated types and consts
+`E0235` · type checker · associated types and consts
 
 an impl that omits (or invents, or duplicates) a binding for one of its trait's associated members — `type Item;` / `const CAP: i32;` are requirements the impl answers with `type Item = i32;` / `const CAP: i32 = 64;`
 
@@ -1606,14 +1638,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:6: error[E0234]: unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl
+main.rho:3:6: error[E0235]: unbound associated type 'Item' in impl 'Iter' — the trait requires it, so every impl binds it: write 'type Item = <the type>;' in this impl
 ```
 
-<a id="E0235"></a>
+<a id="E0236"></a>
 
-### E0235 — impl-ownership-error
+### E0236 — impl-ownership-error
 
-`E0235` · type checker · impl ownership & extension methods
+`E0236` · type checker · impl ownership & extension methods
 
 the impl-ownership and ext-header laws: an inherent impl written outside the type's own module (the reader of one module resolves every inherent call from the type's own source), a trait impl of a user trait written in a third module (the orphan rule — the trait's module or the type's), an ext block whose target names no user struct or enum or builtin container (the containers 'Array', 'Map', 'Set' and 'Bytes' take ext blocks; the primitives, string, Slice and Option/Result refuse — their surfaces are compiler-owned and total), whose header fixes a type parameter (an ext takes the type's parameter form whole — `ext[T] List[T]` — because a parameterized instance is a specialization and specialization belongs to the inherent impls), or an ext method whose name the target's own surface already declares (the type's impls, and on a builtin container the builtin method vocabulary — such a name would sit behind the dispatch that wins the lookup and never answer)
 
@@ -1636,14 +1668,86 @@ fn main() -> i32 { let p = pair.Pair { a: 1, b: 2 }; return p.sum(); }
 ```
 
 ```text
-main.rho:2:6: error[E0235]: an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)
+main.rho:2:6: error[E0236]: an inherent impl of 'pair.Pair' must be written in the type's own module 'pair' — this block sits in the root module; move the block into pair's source, or spell the method as an 'ext' block (an ext adds methods to a type from any module)
 ```
 
-<a id="E0236"></a>
+<a id="E0237"></a>
 
-### E0236 — export-boundary
+### E0237 — impl-bound-not-carried
 
-`E0236` · type checker · export boundary
+`E0237` · type checker · impl block bounds
+
+a call, method or member of an impl block that declares its own bounds resolves only where the instance's type argument carries them: the call's argument implements none of the bound's traits (or binds a constrained associated type differently), so the block is no candidate for the instance; the refusal names the missing bound and the block
+
+**Cause.** an impl block may bound a type parameter the declaration leaves free (`impl[T: Dtype] NdArray[T] { ... }`) — the declaration's own bounds still hold and the block's are additional, and a member of the block is a candidate for an instance only where the instance's argument carries the block's bound. A call whose argument does not carry it (no impl of the bounding trait for that argument) matches no declaring impl that resolves: bounds never specialize, so the bounded block and an unbounded one are distinct candidate sets joined only by the method-name law
+
+**Fix.** implement the bound's trait for the argument type beside the block (the ordinary `impl Trait for Type`), or call the member on an instance that carries the bound; the coherence law keeps one impl of one trait per type head whatever its bounds, so the fix is an impl for the missing argument, never a second block
+
+**Example message.**
+
+```text
+the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+trait Dtype {}
+struct Cell {}
+struct NdArray[T] { v: T }
+impl[T: Dtype] NdArray[T] {
+  fn loadWindow(self) -> i32 { return 0; }
+}
+fn main() -> i32 {
+  let a = NdArray[Cell] { v: Cell {} };
+  return a.loadWindow();
+}
+```
+
+```text
+main.rho:9:12: error[E0237]: the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds
+```
+
+<a id="E0238"></a>
+
+### E0238 — index-overload-trap-answer
+
+`E0238` · type checker · the index overload surface
+
+an `impl Index` member whose answer is a `Result` or an `Option` — the one refusal that holds for every index form (the bracket's required `get`, its `set`, and every further `get`/`set` overload the impl declares beside the required pair)
+
+**Cause.** `t[i]` is the trapping read: the trait's required `get` answers the associated `Item` and traps out of range, so the index surface exists to answer the element, never a maybe — an overload answering `Result` or `Option` would hand the bracket a failure shape the trap law refuses, and a read that may fail is an ordinary method the type's author writes under its own name (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an index form
+
+**Fix.** answer the overload with the element type it stores (or the value the impl computes) and spell the non-trapping read as an ordinary method under its own name — `tryGet(...) -> Option[...]` or `getOr(i, fallback)` — which the bracket never reaches
+
+**Example message.**
+
+```text
+an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+struct Grid { cells: Array[i32] }
+impl Index for Grid {
+  type Item = i32;
+  fn get(self, i: i32) -> i32 { return self.cells[i]; }
+  fn set(mut self, i: i32, v: i32) { self.cells[i] = v; }
+  fn get(self, i: i32, j: i32) -> Option[i32] { return None; }
+}
+fn main() -> i32 { 0 }
+```
+
+```text
+main.rho:6:35: error[E0238]: an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')
+```
+
+<a id="E0300"></a>
+
+### E0300 — export-boundary
+
+`E0300` · the module boundary (ABI) and capabilities · export boundary
 
 a `pub fn` export violates the export contract
 
@@ -1665,14 +1769,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:10: error[E0236]: exported function 'f' takes a 'Array[Array[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far
+main.rho:1:10: error[E0300]: exported function 'f' takes a 'Array[Array[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option, Result, Map and Set so far
 ```
 
-<a id="E0237"></a>
+<a id="E0301"></a>
 
-### E0237 — extern-boundary
+### E0301 — extern-boundary
 
-`E0237` · type checker · extern boundary
+`E0301` · the module boundary (ABI) and capabilities · extern boundary
 
 an `extern` declaration violates the host ABI boundary
 
@@ -1695,14 +1799,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:19: error[E0237]: extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far
+main.rho:2:19: error[E0301]: extern 'f' takes a 'Array[E]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), Array[string], Array over an exported struct, structs, tuples, enums, Option and Map/Set so far
 ```
 
-<a id="E0238"></a>
+<a id="E0302"></a>
 
-### E0238 — export-attribute
+### E0302 — export-attribute
 
-`E0238` · type checker · the #[export] attribute
+`E0302` · the module boundary (ABI) and capabilities · the #[export] attribute
 
 a `#[export]` attribute is misplaced: the item it marks is not `pub`, the item kind has no export slot (a trait, a constant, an extern, an impl or trait method), the marked type is generic (no concrete shape exists to record), or the JS-facing rename is not a legal, unreserved JavaScript identifier
 
@@ -1725,14 +1829,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:8: error[E0238]: 'Helper' carries #[export] but is not pub — #[export] marks the compiled module's host boundary, and only a pub item may cross it: make the type pub, or drop the attribute
+main.rho:2:8: error[E0302]: 'Helper' carries #[export] but is not pub — #[export] marks the compiled module's host boundary, and only a pub item may cross it: make the type pub, or drop the attribute
 ```
 
-<a id="E0239"></a>
+<a id="E0303"></a>
 
-### E0239 — export-name-collision
+### E0303 — export-name-collision
 
-`E0239` · type checker · export names
+`E0303` · the module boundary (ABI) and capabilities · export names
 
 two of the compiled module's exports resolve to one JavaScript name — two `pub fn`s sharing a rho name is refused by the overload law first, so the collision is an `#[export("rename")]` spelled over an existing rho name, or two renames spelled alike; the module's export section cannot carry two entries of one name
 
@@ -1757,14 +1861,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:4:8: error[E0239]: 'g' and 'f' both export as 'run' — one JavaScript name carries one export: spell #[export("…")] on one of them to rename it, or make one of them non-pub
+main.rho:4:8: error[E0303]: 'g' and 'f' both export as 'run' — one JavaScript name carries one export: spell #[export("…")] on one of them to rename it, or make one of them non-pub
 ```
 
-<a id="E0240"></a>
+<a id="E0304"></a>
 
-### E0240 — export-closure-privacy
+### E0304 — export-closure-privacy
 
-`E0240` · type checker · the export closure (privacy)
+`E0304` · the module boundary (ABI) and capabilities · the export closure (privacy)
 
 a type an export's signature reaches — a parameter, a result, a field, an enum payload, an Option/Result inner, transitively — is not `pub`: every type the export closure crosses the host ABI with is named and shaped there (the section's records, the .d.ts and the glue spell it), so the private-in-public law holds on the whole path
 
@@ -1787,14 +1891,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:8: error[E0240]: exported function 'decode' returns a 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Image): make 'Image' pub, or #[export] a pub type instead
+main.rho:1:8: error[E0304]: exported function 'decode' returns a 'Image' whose export closure reaches 'Image', which is not pub — every type a module export crosses the host ABI with is named and shaped there, so it must be pub (the path Image): make 'Image' pub, or #[export] a pub type instead
 ```
 
-<a id="E0241"></a>
+<a id="E0305"></a>
 
-### E0241 — export-closure-boundary
+### E0305 — export-closure-boundary
 
-`E0241` · type checker · the export closure (the boundary)
+`E0305` · the module boundary (ABI) and capabilities · the export closure (the boundary)
 
 a type an export's signature reaches carries a member that cannot cross the host boundary — a closure or fn value, a trait object, a slice view, a Weak reference, an array over enum or array elements, a table keyed outside the boundary key kinds, a nested Result or Option-in-Option, an inline group (value struct, fixed array, inline enum), or a type reaching itself — and the diagnostic names the whole path (decode → Image.pixels → Slice[byte])
 
@@ -1818,14 +1922,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:8: error[E0241]: exported function 'draw' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.sprites → Array[Sprite] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields
+main.rho:1:8: error[E0305]: exported function 'draw' returns a 'Image' whose export closure carries a member that cannot cross the host boundary: Image.sprites → Array[Sprite] — an array over enum values has no section kind (the element walk serves string and exported-struct elements) — export the elements as Array of a plain struct, or flatten them into a struct's fields
 ```
 
-<a id="E0242"></a>
+<a id="E0306"></a>
 
-### E0242 — lib-instantiate-key
+### E0306 — lib-instantiate-key
 
-`E0242` · type checker · [lib.instantiate] instantiation lists
+`E0306` · the module boundary (ABI) and capabilities · [lib.instantiate] instantiation lists
 
 a `[lib.instantiate]` key that is not an instantiation spelling of this package: not spelled as `item[T]` (or the checker's `__`-mangled form), naming no generic function of the package, carrying the wrong number of type arguments, or spelling a type argument that does not resolve
 
@@ -1846,14 +1950,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0242]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key
+main.rho:1:1: error[E0306]: the [lib.instantiate] key 'map[i32]' names no generic function of this package — a library link import exists only for an item that declares type parameters; check the spelling, or drop the key
 ```
 
-<a id="E0243"></a>
+<a id="E0307"></a>
 
-### E0243 — link-door-boundary
+### E0307 — link-door-boundary
 
-`E0243` · type checker · the link door boundary
+`E0307` · the module boundary (ABI) and capabilities · the link door boundary
 
 a `[lib.instantiate]` key whose instantiation's signature carries a shape outside the seed gate's flat set — an instantiation's door call crosses modules through the flat shared-heap set only (the scalars, string, Bytes, the scalar arrays)
 
@@ -1876,14 +1980,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0243]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
+main.rho:1:1: error[E0307]: the [lib.instantiate] door 'make[S]' cannot carry 'S' — a link door's signature crosses the boundary set only (scalars, string, Bytes, the scalar arrays); drop the parameter, spell the value as a boundary kind, or drop the key
 ```
 
-<a id="E0244"></a>
+<a id="E0308"></a>
 
-### E0244 — real-time-allocation
+### E0308 — real-time-allocation
 
-`E0244` · type checker · the real-time allocation law
+`E0308` · the module boundary (ABI) and capabilities · the real-time allocation law
 
 a `#[real_time]` function whose body — or something its call graph reaches — allocates or grows: a heap struct literal, a boxed enum variant, an array/map/set construction or growth, a closure/fn-value/method-value object, a `dyn` box, a string template or concatenation, a `?` propagation's failure variant, an extern call whose host side allocates, or the mark on an item that is not a function
 
@@ -1915,14 +2019,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:8:3: error[E0244]: #[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
+main.rho:8:3: error[E0308]: #[real_time] function 'pull' allocates: this call to 'build' reaches 'build', which builds an 'Array.new' call — a real-time function and everything it calls must allocate nothing and grow nothing (the audio-callback law: the audio thread cannot construct, grow or build a string; compute into preallocated buffers instead)
 ```
 
-<a id="E0245"></a>
+<a id="E0309"></a>
 
-### E0245 — throws-result-wrap
+### E0309 — throws-result-wrap
 
-`E0245` · type checker · the throws extern's Result wrap
+`E0309` · the module boundary (ABI) and capabilities · the throws extern's Result wrap
 
 a `throws`-marked extern whose declared return is already a `Result` — the mark wraps the declared return into `Result[T, JsError]` itself, so a Result return would be wrapped twice
 
@@ -1944,14 +2048,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:44: error[E0245]: extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
+main.rho:1:44: error[E0309]: extern 'parse' already returns 'Result[i32, string]' — the 'throws' mark wraps the declared return into Result[T, JsError] itself, so a Result return would be wrapped twice; declare the plain Ok type (-> i32) and let the mark add the Result
 ```
 
-<a id="E0246"></a>
+<a id="E0310"></a>
 
-### E0246 — throws-optional-extern
+### E0310 — throws-optional-extern
 
-`E0246` · type checker · the throws extern (the optional dispatch)
+`E0310` · the module boundary (ABI) and capabilities · the throws extern (the optional dispatch)
 
 an extern marked both `optional` and `throws` — the optional dispatch runs inside the module, where no JavaScript boundary exists to catch a host exception at
 
@@ -1973,14 +2077,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:33: error[E0246]: extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
+main.rho:1:33: error[E0310]: extern 'parse' cannot be both 'optional' and 'throws' — an optional extern dispatches through the module's exported rho_optional table inside the module, so a host exception has no boundary to catch at; drop one of the two marks
 ```
 
-<a id="E0247"></a>
+<a id="E0311"></a>
 
-### E0247 — throws-unit-return
+### E0311 — throws-unit-return
 
-`E0247` · type checker · the throws extern (the unit return)
+`E0311` · the module boundary (ABI) and capabilities · the throws extern (the unit return)
 
 a `throws`-marked extern whose declared return is unit — the Result wrap has no Ok payload to spell on the boundary (the section's value grammar carries no unit edge)
 
@@ -2002,14 +2106,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:24: error[E0247]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
+main.rho:1:24: error[E0311]: extern 'ping' returns unit — the 'throws' mark wraps the return into Result[T, JsError], and a unit Ok arm has no boundary spelling; declare a value return (-> bool, answering true) or drop the mark
 ```
 
-<a id="E0248"></a>
+<a id="E0312"></a>
 
-### E0248 — fn-value-position
+### E0312 — fn-value-position
 
-`E0248` · type checker · the fn-value boundary
+`E0312` · the module boundary (ABI) and capabilities · the fn-value boundary
 
 an `fn` value at a host-boundary position that cannot carry one: an export's parameter or result. An fn value crosses OUT to the host only as an extern declaration's parameter
 
@@ -2034,14 +2138,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:8: error[E0248]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
+main.rho:2:8: error[E0312]: exported function 'make' returns an 'fn' value — an fn value crosses OUT to the host only as an extern's parameter (the registration table and rho_invoke serve the import side); declare an extern that receives the callback and pass it there, or return a boundary kind
 ```
 
-<a id="E0249"></a>
+<a id="E0313"></a>
 
-### E0249 — fn-invoke-set
+### E0313 — fn-invoke-set
 
-`E0249` · type checker · the fn invoke set
+`E0313` · the module boundary (ABI) and capabilities · the fn invoke set
 
 a member of an `fn` parameter's signature is outside the invoke set, or the packed signature passes the invoke area: an fn value's parameters and result carry the boundary scalars, string, Bytes and Array[byte] only, packed within 512 bytes
 
@@ -2064,14 +2168,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:22: error[E0249]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
+main.rho:2:22: error[E0313]: extern 'fire' carries a callback whose parameter is a 'Point' — an fn value's parameters and result carry the invoke set only (the boundary scalars, string, Bytes, Array[byte]): the invoke area has no composite spelling; pass the scalars instead, or capture the shape in the closure
 ```
 
-<a id="E0250"></a>
+<a id="E0314"></a>
 
-### E0250 — worker-export-required-extern
+### E0314 — worker-export-required-extern
 
-`E0250` · type checker · the worker export's module law
+`E0314` · the module boundary (ABI) and capabilities · the worker export's module law
 
 a `#[export(worker)]` export on a module that declares a required extern — a worker instance binds no host function, and a JS function cannot cross postMessage
 
@@ -2097,14 +2201,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:8: error[E0250]: #[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional
+main.rho:3:8: error[E0314]: #[export(worker)] on 'crunch' — the module imports the host function 'env.fetch', and a worker instance binds no host function (a JS function cannot cross postMessage): drop the worker mark, or make that extern optional
 ```
 
-<a id="E0251"></a>
+<a id="E0315"></a>
 
-### E0251 — extern-class-member
+### E0315 — extern-class-member
 
-`E0251` · type checker · the extern class member law
+`E0315` · the module boundary (ABI) and capabilities · the extern class member law
 
 a member of an `extern "ns" class` breaking the member law: a getter with parameters or without a result type, a setter without exactly one parameter or with a result type, a method without `self` first (or a second `self`), a static carrying a receiver, a constructor carrying `self`, a compound assignment (`op=`) over a property, a read-only property written, or one member name binding two host doors (the same name at one arity twice, or the same name across kinds)
 
@@ -2129,14 +2233,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:3: error[E0251]: class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
+main.rho:3:3: error[E0315]: class 'Element' declares 'tag' twice at arity 0 — a member name binds one host door per shape; overloads live at distinct arities of the same kind
 ```
 
-<a id="E0252"></a>
+<a id="E0316"></a>
 
-### E0252 — async-mark-law
+### E0316 — async-mark-law
 
-`E0252` · type checker · the async marks' laws
+`E0316` · the module boundary (ABI) and capabilities · the async marks' laws
 
 an `async` spelling breaking the async laws: an `await` outside an `async fn` (a closure inside one included), an `await` inside a larger expression instead of a statement's own shape, an await operand that is neither a future value in a provably single-delivery shape nor an async extern call, an `async` fn that is generic, carries the export mark, is `main`, returns a value struct, is taken as a first-class value, or an `async` extern marked `optional` or `throws` too, an `async` extern returning unit, an `async` impl or trait method, or a `defer` inside an `async fn`
 
@@ -2162,14 +2266,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:11: error[E0252]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
+main.rho:3:11: error[E0316]: 'await' outside an async fn — 'await' suspends the enclosing function's state machine, and 'helper' is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells
 ```
 
-<a id="E0253"></a>
+<a id="E0317"></a>
 
-### E0253 — trap-entry-surface
+### E0317 — trap-entry-surface
 
-`E0253` · type checker · the trap entry's surface
+`E0317` · the module boundary (ABI) and capabilities · the trap entry's surface
 
 a trap entry taken as a first-class fn value — a function whose shape is the trap entry's (a `TrapKind` first parameter, three `i32` operand words, a unit answer; the std trap unit's `raise` is the sanctioned spelling) named as a value instead of called
 
@@ -2194,118 +2298,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:3:11: error[E0253]: 'myRaise' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('myRaise(kind, a, b, c)') so the record locates at that call
+main.rho:3:11: error[E0317]: 'myRaise' is a trap entry and has no first-class value — the record's site word is the trap's law, and a call through a fn value carries no call site to name; call it directly ('myRaise(kind, a, b, c)') so the record locates at that call
 ```
 
-<a id="E0254"></a>
+<a id="E0318"></a>
 
-### E0254 — impl-bound-not-carried
+### E0318 — feature-disabled
 
-`E0254` · type checker · impl block bounds
-
-a call, method or member of an impl block that declares its own bounds resolves only where the instance's type argument carries them: the call's argument implements none of the bound's traits (or binds a constrained associated type differently), so the block is no candidate for the instance; the refusal names the missing bound and the block
-
-**Cause.** an impl block may bound a type parameter the declaration leaves free (`impl[T: Dtype] NdArray[T] { ... }`) — the declaration's own bounds still hold and the block's are additional, and a member of the block is a candidate for an instance only where the instance's argument carries the block's bound. A call whose argument does not carry it (no impl of the bounding trait for that argument) matches no declaring impl that resolves: bounds never specialize, so the bounded block and an unbounded one are distinct candidate sets joined only by the method-name law
-
-**Fix.** implement the bound's trait for the argument type beside the block (the ordinary `impl Trait for Type`), or call the member on an instance that carries the bound; the coherence law keeps one impl of one trait per type head whatever its bounds, so the fix is an impl for the missing argument, never a second block
-
-**Example message.**
-
-```text
-the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds
-```
-
-**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
-
-```rho
-trait Dtype {}
-struct Cell {}
-struct NdArray[T] { v: T }
-impl[T: Dtype] NdArray[T] {
-  fn loadWindow(self) -> i32 { return 0; }
-}
-fn main() -> i32 {
-  let a = NdArray[Cell] { v: Cell {} };
-  return a.loadWindow();
-}
-```
-
-```text
-main.rho:9:12: error[E0254]: the call's instance does not carry the bound the block needs: 'Cell' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'loadWindow' — is no candidate for this instance (its members resolve only where the type argument carries the block's bound); implement 'Dtype' for 'Cell' beside the block, or call a method of a block whose bound holds
-```
-
-<a id="E0255"></a>
-
-### E0255 — index-overload-trap-answer
-
-`E0255` · type checker · the index overload surface
-
-an `impl Index` member whose answer is a `Result` or an `Option` — the one refusal that holds for every index form (the bracket's required `get`, its `set`, and every further `get`/`set` overload the impl declares beside the required pair)
-
-**Cause.** `t[i]` is the trapping read: the trait's required `get` answers the associated `Item` and traps out of range, so the index surface exists to answer the element, never a maybe — an overload answering `Result` or `Option` would hand the bracket a failure shape the trap law refuses, and a read that may fail is an ordinary method the type's author writes under its own name (`tryGet(i) -> Option[Item]`, `getOr(i, fallback)`), never an index form
-
-**Fix.** answer the overload with the element type it stores (or the value the impl computes) and spell the non-trapping read as an ordinary method under its own name — `tryGet(...) -> Option[...]` or `getOr(i, fallback)` — which the bracket never reaches
-
-**Example message.**
-
-```text
-an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')
-```
-
-**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
-
-```rho
-struct Grid { cells: Array[i32] }
-impl Index for Grid {
-  type Item = i32;
-  fn get(self, i: i32) -> i32 { return self.cells[i]; }
-  fn set(mut self, i: i32, v: i32) { self.cells[i] = v; }
-  fn get(self, i: i32, j: i32) -> Option[i32] { return None; }
-}
-fn main() -> i32 { 0 }
-```
-
-```text
-main.rho:6:35: error[E0255]: an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')
-```
-
-<a id="E0256"></a>
-
-### E0256 — ambiguous-imported-trait
-
-`E0256` · project driver · ambiguous imported traits
-
-a bare imported trait name an impl header spells (`impl Tr for Local`) is declared by two or more of the file's imported modules — the project driver refuses the ambiguity instead of letting one import win silently, naming every module that owns the name and the qualified spelling that picks one
-
-**Cause.** two different modules the file imports each declare a pub trait of the same bare name, so `impl Tr for Local` names no single trait — the trait the impl conforms to and registers under would depend on import order, not on the source's meaning
-
-**Fix.** spell the trait with its module qualifier — `impl a.Tr for Local` or `impl b.Tr for Local` — so the impl names exactly one imported trait
-
-**Example message.**
-
-```text
-bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait
-```
-
-**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
-
-```rho
-import "a";
-import "b";
-struct Local { v: i32 }
-impl Tr for Local { fn a(self) -> i32 { return self.v; } }
-fn main() -> i32 { return 0; }
-```
-
-```text
-main.rho:4:6: error[E0256]: bare trait 'Tr' is ambiguous: the imported modules 'a' and 'b' each declare a pub trait 'Tr' — spell the trait with its module qualifier ('a.Tr' or 'b.Tr') so the impl names one trait
-```
-
-<a id="E0300"></a>
-
-### E0300 — feature-disabled
-
-`E0300` · type checker · build feature gates
+`E0318` · type checker · build feature gates
 
 a use of a capability the build's `[build].features` list does not provide: the SIMD builtin surface (every V128 method, splat and window load/store, and the raw surface's own `V128` type spelling in any type position) under a list that omits "simd", the atomic builtin surface (every `atomic_*` operation over the shared region) under a list that omits "threads", and a stated `#[requires(...)]` contract at its use — a call, a first-class fn or method value, a constant read — a type item's at its declaration, a module's `#![requires(...)]` at the attribute; the message names the feature and the flag
 
@@ -2328,14 +2328,14 @@ fn main() -> i32 { fast() }
 ```
 
 ```text
-main.rho:3:20: error[E0300]: call 'fast' states #[requires(simd)] and this build does not provide 'simd' — add "simd" to the build's [build].features list, or drop the call
+main.rho:3:20: error[E0318]: call 'fast' states #[requires(simd)] and this build does not provide 'simd' — add "simd" to the build's [build].features list, or drop the call
 ```
 
-<a id="E0301"></a>
+<a id="E0319"></a>
 
-### E0301 — panic-hook-intrinsic-only
+### E0319 — panic-hook-intrinsic-only
 
-`E0301` · type checker · the panic hook's registration surface
+`E0319` · type checker · the panic hook's registration surface
 
 a `setPanicHook` registration in a compile that carries none of the compiler's `core/raw` intrinsic module — the bare single-file path, whose module set has no fire path for the trap body to dispatch
 
@@ -2359,14 +2359,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:2:3: error[E0301]: `setPanicHook` resolves where the compile carries the compiler's 'core/raw' intrinsic module — every project build does, and a lone file that imports "core/raw" does too; move the sources into a project (a rho.toml naming the files), import "core/raw", or drop the registration
+main.rho:2:3: error[E0319]: `setPanicHook` resolves where the compile carries the compiler's 'core/raw' intrinsic module — every project build does, and a lone file that imports "core/raw" does too; move the sources into a project (a rho.toml naming the files), import "core/raw", or drop the registration
 ```
 
-<a id="E0302"></a>
+<a id="E0320"></a>
 
-### E0302 — host-surface
+### E0320 — host-surface
 
-`E0302` · type checker · the host surface's wasi-tier gate
+`E0320` · type checker · the host surface's wasi-tier gate
 
 a use or declaration whose WASI tier the build's `[host] wasi` setting withholds — `print` under `none`, an fs-tier extern declaration under `streams`, the blocking wait under `fs`, a status-returning `main` under `none` — refused at its site, naming the setting
 
@@ -2389,14 +2389,14 @@ fn main() {
 ```
 
 ```text
-main.rho:2:3: error[E0302]: 'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
+main.rho:2:3: error[E0320]: 'print' needs the WASI streams tier ('fd_write') and this build's [host] wasi = "none" setting does not offer it — raise the key to 'streams', 'fs' or 'full', or drop the call
 ```
 
-<a id="E0303"></a>
+<a id="E0321"></a>
 
-### E0303 — target-arm-coverage
+### E0321 — target-arm-coverage
 
-`E0303` · project driver · target arm coverage
+`E0321` · project driver · target arm coverage
 
 a name whose declarations all carry a `cfg(target(…))` selection keeps no arm under this build's target and has no unconditional fallback — the target group compiled to nothing
 
@@ -2423,14 +2423,14 @@ fn main() -> i32 { readConfig() }
 ```
 
 ```text
-main.rho:2:4: error[E0303]: no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
+main.rho:2:4: error[E0321]: no arm of 'readConfig' survives this build: its declarations are target-selected (target(browser), target(node)) and the build's target is 'wasm' — add an unconditional fallback declaration, or an arm for target 'wasm' (the manifest's [host].target names the build's target)
 ```
 
-<a id="E0304"></a>
+<a id="E0322"></a>
 
-### E0304 — handle-capability
+### E0322 — handle-capability
 
-`E0304` · type checker · the handle capability law
+`E0322` · type checker · the handle capability law
 
 a use that breaks the opaque handle's capability law: `.clone()` (or a `Clone` impl) over an `extern` handle type, a handle at a position the host ABI cannot carry it (V128's word slots, a slice view's owner word — the placements the group laws already name), a `#[export]` or `pub` mark on the declaration, an empty or preview1 namespace, or a Json/Show synthesis over a member whose tree the host side holds
 
@@ -2441,7 +2441,7 @@ a use that breaks the opaque handle's capability law: `.clone()` (or a `Clone` i
 **Example message.**
 
 ```text
-cannot clone a value of type 'Element' — an extern handle is a capability (E0304): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+cannot clone a value of type 'Element' — an extern handle is a capability (E0322): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -2459,14 +2459,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:7:13: error[E0304]: cannot clone a value of type 'Element' — an extern handle is a capability (E0304): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
+main.rho:7:13: error[E0322]: cannot clone a value of type 'Element' — an extern handle is a capability (E0322): the value names ONE host object (the host table releases its id when the last reference drops), so a copy would name it twice; pass the handle as-is, or copy the fields you need through the class's declared members
 ```
 
-<a id="E0305"></a>
+<a id="E0323"></a>
 
-### E0305 — shared-region-contract
+### E0323 — shared-region-contract
 
-`E0305` · type checker, project driver · the shared region's build contract
+`E0323` · type checker, project driver · the shared region's build contract
 
 a build that spells a shared region (the manifest's `[build].shared-region-bytes`, the host's EmitOptions.sharedRegionBytes) without the threads tier — the region exists only where a shared memory does
 
@@ -2487,7 +2487,7 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: error[E0305]: this build spells a shared region (the manifest's shared-region-bytes) without the threads tier — the region exists only where a shared memory does; add "threads" to the build's [build].features list, or drop shared-region-bytes
+main.rho:1:1: error[E0323]: this build spells a shared region (the manifest's shared-region-bytes) without the threads tier — the region exists only where a shared memory does; add "threads" to the build's [build].features list, or drop shared-region-bytes
 ```
 
 <a id="E0400"></a>
@@ -2496,7 +2496,7 @@ main.rho:1:1: error[E0305]: this build spells a shared region (the manifest's sh
 
 `E0400` · post-check lowering · the function frame budget
 
-a function whose own spelling lowers to a frame past the substrate's declared-local budget: 45000 wasm locals per function, the ceiling the pass pipeline's bounded additions can never bridge to the engines' 50000-local function limit (`local count too large` at instantiate). The wide face is bulk data spelled inline: a fixed array's elements ride the frame one wasm local per element per copy — the plain `[0i32; 30000]` literal measures 90002 slots in `main`, and several lawful arrays in one function sum past the budget the same way. The checker's per-array width law (E0219, a fixed array holds at most 8192 laid-out elements) names the single-huge-array face first; this refusal is the class's backstop. The diagnostic sits at the offending function's declaration, and the compile-time refusal replaces the engine-internal death this shape used to die of (the compiler imposed no size budget; the engine's validation answered at instantiate)
+a function whose own spelling lowers to a frame past the substrate's declared-local budget: 45000 wasm locals per function, the ceiling the pass pipeline's bounded additions can never bridge to the engines' 50000-local function limit (`local count too large` at instantiate). The wide face is bulk data spelled inline: a fixed array's elements ride the frame one wasm local per element per copy — the plain `[0i32; 30000]` literal measures 90002 slots in `main`, and several lawful arrays in one function sum past the budget the same way. The checker's per-array width law (E0220, a fixed array holds at most 8192 laid-out elements) names the single-huge-array face first; this refusal is the class's backstop. The diagnostic sits at the offending function's declaration, and the compile-time refusal replaces the engine-internal death this shape used to die of (the compiler imposed no size budget; the engine's validation answered at instantiate)
 
 **Cause.** the function's frame — its bindings and the lowering's per-expression temps — needs more declared wasm locals than one function may carry: every element of every fixed array in the frame is its own local slot, one per copy, and enough of them (three 8000-element arrays measure 72008 slots) push the frame past the budget the later passes' bounded additions reserve
 
@@ -2523,11 +2523,11 @@ fn main() -> i32 {
 main.rho:1:4: error[E0400]: function 'main' lowers to 72008 declared wasm locals, past the 45000-slot function frame budget — the engines cap one function at 50000 declared locals and the later passes' bounded additions reserve the gap, so a frame this wide refuses at compile time: a fixed array's elements ride the frame as one wasm local per element per copy — build bulk data on the heap with 'Array.new' (or 'Bytes'), or split the function
 ```
 
-<a id="E0900"></a>
+<a id="E9000"></a>
 
-### E0900 — rc-balance-tripwire
+### E9000 — rc-balance-tripwire
 
-`E0900` · emit · RC balance tripwire
+`E9000` · emit · RC balance tripwire
 
 internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input
 
@@ -2541,13 +2541,13 @@ internal: the RC balance verifier disagreed with the inserted counts — a compi
 internal RC balance error in 'f': slot 3 is consumed after its last use
 ```
 
-**Reproducer.** none — E0900 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
+**Reproducer.** none — E9000 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
 
-<a id="E0901"></a>
+<a id="E9001"></a>
 
-### E0901 — unwind-pad-verification
+### E9001 — unwind-pad-verification
 
-`E0901` · emit · unwind landing pad verification
+`E9001` · emit · unwind landing pad verification
 
 internal: the unwind build's landing-pad verifier disagreed with the recorded pad facts — a compiler bug, never caused by user input
 
@@ -2561,13 +2561,13 @@ internal: the unwind build's landing-pad verifier disagreed with the recorded pa
 unwind landing pad in 'f': pad drops 'b' twice
 ```
 
-**Reproducer.** none — E0901 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
+**Reproducer.** none — E9001 is a compiler-internal code; no rho program can raise it (the message names a compiler bug to report).
 
-<a id="W0200"></a>
+<a id="W0001"></a>
 
-### W0200 — checker-warning
+### W0001 — checker-warning
 
-`W0200` · type checker · warnings (fallback)
+`W0001` · type checker · warnings (fallback)
 
 checker warnings: field-less structs, discarded `if` values, unreachable match arms
 
@@ -2590,14 +2590,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:2:39: warning[W0200]: unreachable match arm: a previous arm already matches everything
+main.rho:2:39: warning[W0001]: unreachable match arm: a previous arm already matches everything
 ```
 
-<a id="W0201"></a>
+<a id="W0002"></a>
 
-### W0201 — naming-style
+### W0002 — naming-style
 
-`W0201` · type checker · naming style
+`W0002` · type checker · naming style
 
 a declaration breaks spec/style.md's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once
 
@@ -2619,18 +2619,18 @@ fn main() -> i32 { text_sub() }
 ```
 
 ```text
-main.rho:1:4: warning[W0201]: 'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')
+main.rho:1:4: warning[W0002]: 'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')
 ```
 
-<a id="W0202"></a>
+<a id="W0003"></a>
 
-### W0202 — struct-reference-cycle
+### W0003 — struct-reference-cycle
 
-`W0202` · type checker · struct reference cycles
+`W0003` · type checker · struct reference cycles
 
 two or more structs whose strong fields reference one another in a cycle — the type graph's shape for a leak reference counting cannot free
 
-**Cause.** the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0215 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)
+**Cause.** the struct field-type graph has a strongly connected component of size > 1 whose every edge is a strong field (a field whose declared type is a heap struct) — instances linked through those fields can form a cycle, and reference counting frees only when a cycle's counts reach zero, which they cannot. The exempt shapes stay quiet: a `Weak[T]` back edge (the fix), enum payload references (an enum's payload spine is the data shape — rho's own List enum self-references), struct self-reference (a lone struct whose field is its own type can still build acyclic chains, and the write-site lint W0017 catches the actual self-store), collections (an `Array[T]` field's element type is not a field edge), tuples and fixed arrays (not user struct declarations), and generic instantiations (the graph walks the program's concrete struct declarations; a monomorphized instance's fields are outside it)
 
 **Fix.** make one direction of the cycle weak: declare that field `Weak[T]`, store it with `Weak.new(value)` and read it back with `.upgrade()` — or restructure so one struct no longer names the other
 
@@ -2649,14 +2649,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:12: warning[W0202]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')
+main.rho:1:12: warning[W0003]: structs 'A' and 'B' reference each other through strong fields — a reference cycle reference counting cannot free; make one direction weak: declare 'b' as 'Weak[B]' in struct 'A' (store it with 'Weak.new', read it back with '.upgrade()')
 ```
 
-<a id="W0203"></a>
+<a id="W0004"></a>
 
-### W0203 — redundant-widening-cast
+### W0004 — redundant-widening-cast
 
-`W0203` · type checker · redundant widening casts
+`W0004` · type checker · redundant widening casts
 
 a scalar cast the implicit widening absorbs: the value already widens to (or already carries) the cast's target where it flows, so the written `as` spells a conversion the language inserts for free
 
@@ -2682,14 +2682,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:4:17: warning[W0203]: cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)
+main.rho:4:17: warning[W0004]: cast to 'i64' is redundant: 'i32' widens to 'i64' implicitly (remove ' as i64'; the language inserts the widening where the value flows)
 ```
 
-<a id="W0204"></a>
+<a id="W0005"></a>
 
-### W0204 — unknown-build-define
+### W0005 — unknown-build-define
 
-`W0204` · type checker · unknown build-time overrides
+`W0005` · type checker · unknown build-time overrides
 
 a build-time constant override — `--set NAME=value`, `[build.define]` or a bundler plugin's `define` — naming a constant the program does not declare: the value compiles nowhere, so the build silently misses what it asked for
 
@@ -2700,7 +2700,7 @@ a build-time constant override — `--set NAME=value`, `[build.define]` or a bun
 **Example message.**
 
 ```text
-build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0204); check the spelling (another module's constant is its qualified name) or drop the override
+build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0005); check the spelling (another module's constant is its qualified name) or drop the override
 ```
 
 **Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
@@ -2711,14 +2711,14 @@ fn main() -> i32 { RELEASE }
 ```
 
 ```text
-main.rho:1:1: warning[W0204]: build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0204); check the spelling (another module's constant is its qualified name) or drop the override
+main.rho:1:1: warning[W0005]: build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0005); check the spelling (another module's constant is its qualified name) or drop the override
 ```
 
-<a id="W0205"></a>
+<a id="W0006"></a>
 
-### W0205 — worker-export-prints
+### W0006 — worker-export-prints
 
-`W0205` · type checker · the worker export's discarded output
+`W0006` · type checker · the worker export's discarded output
 
 a `#[export(worker)]` export whose body prints directly — a worker instance's stdout is discarded, so the text never reaches the caller
 
@@ -2744,14 +2744,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:3:3: warning[W0205]: #[export(worker)] on 'crunch': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark
+main.rho:3:3: warning[W0006]: #[export(worker)] on 'crunch': this print writes to a worker instance's stdout, which is discarded — the words never reach the caller (a worker's fd_write throws its bytes away); return the text instead, or drop the worker mark
 ```
 
-<a id="W0206"></a>
+<a id="W0007"></a>
 
-### W0206 — future-never-awaited
+### W0007 — future-never-awaited
 
-`W0206` · type checker · unawaited futures
+`W0007` · type checker · unawaited futures
 
 a future value — an `async fn` call's answer — bound to a name the body never `await`s: the state machine frame stays alive to the run's end and the leak check reports it
 
@@ -2779,14 +2779,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:5:7: warning[W0206]: future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead
+main.rho:5:7: warning[W0007]: future 'fut' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead
 ```
 
-<a id="W0207"></a>
+<a id="W0008"></a>
 
-### W0207 — qualified-builtin-constructor
+### W0008 — qualified-builtin-constructor
 
-`W0207` · type checker · redundant qualified constructors
+`W0008` · type checker · redundant qualified constructors
 
 a built-in Option/Result constructor spelled qualified — `Option.Some(x)`, `Result.Err(e)`, the value `Option.None`, a `Result.Ok(v)` pattern — where the bare form (`Some(x)`, `Err(e)`, `None`, `Ok(v)`) resolves to the same constructor
 
@@ -2816,17 +2816,50 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:2:14: warning[W0207]: 'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
-main.rho:2:38: warning[W0207]: 'Option.None' resolves to the same constructor as the bare form — write 'None' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
-main.rho:7:5: warning[W0207]: 'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
-main.rho:8:5: warning[W0207]: 'Option.None' resolves to the same constructor as the bare form — write 'None' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+main.rho:2:14: warning[W0008]: 'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+main.rho:2:38: warning[W0008]: 'Option.None' resolves to the same constructor as the bare form — write 'None' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+main.rho:7:5: warning[W0008]: 'Option.Some' resolves to the same constructor as the bare form — write 'Some' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
+main.rho:8:5: warning[W0008]: 'Option.None' resolves to the same constructor as the bare form — write 'None' (bare constructor spellings resolve by the expected type per spec/style.md's constructor law; the qualified spelling is for explicit type arguments or disambiguation)
 ```
 
-<a id="W0208"></a>
+<a id="W0009"></a>
 
-### W0208 — missing-doc
+### W0009 — module-shadowing
 
-`W0208` · documentation · missing doc paragraphs
+`W0009` · project driver · module shadowing
+
+a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding
+
+**Cause.** a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import "json.rho"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use
+
+**Fix.** import the module under an alias and spell its uses through the alias ('import "json" as jsonMod'), or rename the binding
+
+**Example message.**
+
+```text
+'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json" as jsonMod') and spell its uses through the alias
+```
+
+**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
+
+```rho
+import "json";
+fn main() -> i32 {
+  let json = json.make();
+  let _ = json.used();
+  0
+}
+```
+
+```text
+main.rho:3:7: warning[W0009]: 'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json" as jsonMod') and spell its uses through the alias
+```
+
+<a id="W0010"></a>
+
+### W0010 — missing-doc
+
+`W0010` · documentation · missing doc paragraphs
 
 a `pub` item — fn, struct, enum, trait or const — with no `///` paragraph directly above it: the pub surface is the module's contract, and an undocumented item is a contract nobody wrote
 
@@ -2848,14 +2881,14 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:8: warning[W0208]: 'shout' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn shout'; the LSP's quick fix inserts the skeleton)
+main.rho:1:8: warning[W0010]: 'shout' carries no doc paragraph — every pub fn carries a /// paragraph directly above it (write one above 'pub fn shout'; the LSP's quick fix inserts the skeleton)
 ```
 
-<a id="W0209"></a>
+<a id="W0011"></a>
 
-### W0209 — missing-module-example
+### W0011 — missing-module-example
 
-`W0209` · documentation · module example coverage
+`W0011` · documentation · module example coverage
 
 a std-profile unit whose header `///` run carries no fenced `rho` example — the unit's page documents itself with a block the tested-examples law compiles and runs
 
@@ -2880,20 +2913,20 @@ fn main() -> i32 { 0 }
 ```
 
 ```text
-main.rho:1:1: warning[W0209]: std-profile unit 'hex' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
+main.rho:1:1: warning[W0011]: std-profile unit 'hex' documents no example — a std-profile unit's header /// run carries a fenced rho example (add a '# Example' section with a ```rho block; the tested-examples law compiles and runs it)
 ```
 
-<a id="W0210"></a>
+<a id="W0012"></a>
 
-### W0210 — manual-index-loop
+### W0012 — manual-index-loop
 
-`W0210` · style lint · manual index loops
+`W0012` · style lint · manual index loops
 
 a plain `let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }` loop over a built-in sequence, pacing itself by hand — an advisory style hint (the only one): it reports on every surface and never fails `rho lint`, and no directive, suppression file or baseline may silence it
 
 **Cause.** a `let mut` counter starts at 0 and a `while` compares it against a `.len()` whose sequence the body indexes by that counter, stepping it with a trailing `i += 1` — the manual spelling of a simple local indexed walk. The checker must resolve the sequence to a compiler-owned `Array` or `Bytes` (a `string` indexes no element — the language walks characters with `for..in` — so no manual loop shape can stand over one); a user-defined `len` or `Index.get`/`set` is code with unbounded effects, so it stays silent. The lints ride `rho lint` and the language server, never a plain compile. A loop whose body lacks the `xs[i]` read stays silent, and so does every walk that also writes the counter, continues, is read after the loop, touches the sequence by name, calls code, writes through an index, captures or defers work: those are deliberate shapes with semantics a range rewrite need not preserve, not warnings to suppress. The severity is the rule table's declared hint: pure style advice never blocks a build or a CI gate
 
-**Fix.** rewrite by hand only after checking that `for i in 0..xs.len()` preserves meaning: a range evaluates its bounds once, while the `while` re-evaluates `xs.len()` every iteration, and arrays alias. `rho lint --fix` deliberately never rewrites W0210 and there is no suppression file, baseline or ignore directive. The editor offers the conversion as an opt-in quick fix exactly where the proof holds — a built-in sequence, no call, closure, deferred statement or index write in the body, the counter never written elsewhere, rebound, captured or read after the loop, no `continue`, and no comment in a rewritten region — and nowhere else
+**Fix.** rewrite by hand only after checking that `for i in 0..xs.len()` preserves meaning: a range evaluates its bounds once, while the `while` re-evaluates `xs.len()` every iteration, and arrays alias. `rho lint --fix` deliberately never rewrites W0012 and there is no suppression file, baseline or ignore directive. The editor offers the conversion as an opt-in quick fix exactly where the proof holds — a built-in sequence, no call, closure, deferred statement or index write in the body, the counter never written elsewhere, rebound, captured or read after the loop, no `continue`, and no comment in a rewritten region — and nowhere else
 
 **Example message.**
 
@@ -2917,14 +2950,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:4:3: hint[W0210]: 'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)
+main.rho:4:3: hint[W0012]: 'i' paces the loop by hand — 'let mut i = 0; while i < xs.len() { ... xs[i] ...; i += 1 }' is the manual index loop (consider 'for i in 0..xs.len()' only after checking that the sequence length, the counter's lifetime and the indexed reads keep their meaning; 'rho lint --fix' does not rewrite it)
 ```
 
-<a id="W0211"></a>
+<a id="W0013"></a>
 
-### W0211 — manual-unwrap-or
+### W0013 — manual-unwrap-or
 
-`W0211` · style lint · manual unwrap-or matches
+`W0013` · style lint · manual unwrap-or matches
 
 a two-arm `match o { Some(x) => x, None => d }` (and the Result twin `Ok(v) => v, Err(_) => d`) spelling the builtin `unwrapOr` method by hand
 
@@ -2955,14 +2988,14 @@ fn main() -> i32 {
 ```
 
 ```text
-main.rho:6:11: warning[W0211]: match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)
+main.rho:6:11: warning[W0013]: match o { Some(x) => x, None => d } spells the builtin 'unwrapOr' by hand (write 'take(3).unwrapOr(d)' instead; 'rho lint --fix' rewrites it)
 ```
 
-<a id="W0212"></a>
+<a id="W0014"></a>
 
-### W0212 — camelcase-law
+### W0014 — camelcase-law
 
-`W0212` · language server · camelCase law
+`W0014` · language server · camelCase law
 
 a value or function name that starts uppercase — the camelCase law of spec/style.md, served by the language server's lint voice over the open buffer
 
@@ -2976,13 +3009,13 @@ a value or function name that starts uppercase — the camelCase law of spec/sty
 'Total' is not camelCase — locals are camelCase per spec/style.md's naming laws (write 'total')
 ```
 
-**Reproducer.** none — W0212 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0014 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0213"></a>
+<a id="W0015"></a>
 
-### W0213 — discarded-result
+### W0015 — discarded-result
 
-`W0213` · language server · discarded statement values
+`W0015` · language server · discarded statement values
 
 an expression statement's non-unit value is computed and dropped — the lint voice continues the checker's `if`-without-else warning over the other statement shapes
 
@@ -2996,13 +3029,13 @@ an expression statement's non-unit value is computed and dropped — the lint vo
 this statement's value of type 'i32' is discarded — no call produced it, so nothing else can read it (assign it, 'let _ = ...;', if the discard is deliberate)
 ```
 
-**Reproducer.** none — W0213 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0015 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0214"></a>
+<a id="W0016"></a>
 
-### W0214 — float-equality
+### W0016 — float-equality
 
-`W0214` · language server · float equality
+`W0016` · language server · float equality
 
 exact `==`/`!=` between two computed float operands, where rounding makes equality almost never hold
 
@@ -3016,13 +3049,13 @@ exact `==`/`!=` between two computed float operands, where rounding makes equali
 '==' on computed 'f64' operands compares floats exactly — rounding makes it almost never hold; compare with an epsilon (e.g. '(a - b).abs() < eps'), or anchor one side to a written constant if the exact comparison is intended
 ```
 
-**Reproducer.** none — W0214 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0016 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0215"></a>
+<a id="W0017"></a>
 
-### W0215 — reference-cycle
+### W0017 — reference-cycle
 
-`W0215` · language server · reference cycles
+`W0017` · language server · reference cycles
 
 a store that ties a reference-counted object to itself — `a.next = Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check
 
@@ -3036,13 +3069,13 @@ a store that ties a reference-counted object to itself — `a.next = Some(a)`, `
 this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'weak_new(a)' instead and read it back with 'weak_upgrade', or remove the self-reference)
 ```
 
-**Reproducer.** none — W0215 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
+**Reproducer.** none — W0017 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
 
-<a id="W0216"></a>
+<a id="W0018"></a>
 
-### W0216 — document-too-large
+### W0018 — document-too-large
 
-`W0216` · language server · oversized document
+`W0018` · language server · oversized document
 
 an open document above the language server's size budget is skipped with this one warning instead of a half-served analysis — the server's degrade law, never a compile result
 
@@ -3056,37 +3089,4 @@ an open document above the language server's size budget is skipped with this on
 this document is too large to analyze (1572864 bytes; the limit is 1048576) — the language server skips it rather than serve a half-answer
 ```
 
-**Reproducer.** none — W0216 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.
-
-<a id="W0217"></a>
-
-### W0217 — module-shadowing
-
-`W0217` · project driver · module shadowing
-
-a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding
-
-**Cause.** a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import "json.rho"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use
-
-**Fix.** import the module under an alias and spell its uses through the alias ('import "json" as jsonMod'), or rename the binding
-
-**Example message.**
-
-```text
-'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json" as jsonMod') and spell its uses through the alias
-```
-
-**Reproducer** — a minimal program that raises the code, followed by what the compiler reports:
-
-```rho
-import "json";
-fn main() -> i32 {
-  let json = json.make();
-  let _ = json.used();
-  0
-}
-```
-
-```text
-main.rho:3:7: warning[W0217]: 'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import "json" as jsonMod') and spell its uses through the alias
-```
+**Reproducer.** none — W0018 rides the language server's lint voice over the open buffer, not a compile; the server's own suites pin where it fires.

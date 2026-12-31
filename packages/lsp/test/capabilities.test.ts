@@ -524,11 +524,11 @@ describe("code actions", () => {
     "",
   ].join("\n");
 
-  it("the missing-doc lint publishes W0208 for the open buffer and its quick fix yields compiling code", () => {
+  it("the missing-doc lint publishes W0010 for the open buffer and its quick fix yields compiling code", () => {
     const h = createHarness();
     h.open(MISSING_DOC_URI, MISSING_DOC_SOURCE);
     const published = h.lastDiagnostics(MISSING_DOC_URI)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "W0208");
+    const hit = published.find((d) => d.code === "W0010");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => d.code)));
     assert.match(hit.message, /'area' carries no doc paragraph/);
 
@@ -544,7 +544,7 @@ describe("code actions", () => {
     // and the lint goes quiet on it.
     const rechecked = check(fixed, { lints: { all: true } });
     assert.equal(
-      rechecked.diagnostics.some((d) => d.code === "W0208"),
+      rechecked.diagnostics.some((d) => d.code === "W0010"),
       false,
       JSON.stringify(rechecked.diagnostics.map((d) => [d.code, d.message])),
     );
@@ -756,7 +756,7 @@ describe("code actions", () => {
     ].join("\n");
     h.open(uri, source);
     assert.ok(
-      h.lastDiagnostics(uri)!.diagnostics.some((d) => d.code === "W0201"),
+      h.lastDiagnostics(uri)!.diagnostics.some((d) => d.code === "W0002"),
       "the naming warning publishes",
     );
     const actions = actionsOver(h, uri, source, "bad_name");
@@ -862,7 +862,7 @@ describe("code actions", () => {
     const kwSource = ["fn main() -> i32 {", "  let _if = 1;", "  return _if;", "}", ""].join("\n");
     h.open(kwUri, kwSource);
     assert.ok(
-      h.lastDiagnostics(kwUri)!.diagnostics.some((d) => d.code === "W0201"),
+      h.lastDiagnostics(kwUri)!.diagnostics.some((d) => d.code === "W0002"),
       "the warning still publishes",
     );
     const kwActions = actionsOver(h, kwUri, kwSource, "_if");
@@ -883,7 +883,7 @@ describe("code actions", () => {
     );
   });
 
-  it("a stale W0201 diagnostic whose tokens do not spell the warned name refuses the fix", () => {
+  it("a stale W0002 diagnostic whose tokens do not spell the warned name refuses the fix", () => {
     const h = createHarness();
     const uri = "file:///workspace/naming-stale.rho";
     const source = ["fn main() -> i32 {", "  let other = 1;", "  other", "}", ""].join("\n");
@@ -893,7 +893,7 @@ describe("code actions", () => {
     const stale: LspDiagnostic = {
       range: { start: { line: 1, character: 6 }, end: { line: 1, character: 11 } },
       severity: 2,
-      code: "W0201",
+      code: "W0002",
       source: "rho",
       message:
         "'stale_name' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'staleName')",
@@ -1541,7 +1541,7 @@ describe("code actions: implement the missing trait methods", () => {
     // one request, and the client shows them in the order the server lists
     // them. The typed call lives in an inherent impl method — a trait impl
     // carries only its trait's requirements (the checker refuses an extra
-    // member, E0233), so the second diagnostic's body checks there.
+    // member, E0234), so the second diagnostic's body checks there.
     const source = [
       "trait Draw {",
       "  fn area(self) -> i32;",
@@ -1692,7 +1692,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
     return (published?.diagnostics ?? []).filter((d) => d.code === code);
   }
 
-  it("E0240 (a reached type that is not pub) publishes with both fixes, each applied", () => {
+  it("E0304 (a reached type that is not pub) publishes with both fixes, each applied", () => {
     const h = createHarness();
     const uri = "file:///workspace/export-closure-pub.rho";
     const source = [
@@ -1708,7 +1708,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
       "",
     ].join("\n");
     h.open(uri, source);
-    const hits = diagnosticsOf(h, uri, "E0240");
+    const hits = diagnosticsOf(h, uri, "E0304");
     assert.equal(hits.length, 1, JSON.stringify(hits));
     assert.ok(
       hits[0]!.message.includes("whose export closure reaches 'Image', which is not pub"),
@@ -1738,7 +1738,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
     assert.deepEqual(check(exportFixed).diagnostics.map((d) => d.message), [], "the export fix compiles");
   });
 
-  it("E0238's non-pub shape publishes with the make-pub fix", () => {
+  it("E0302's non-pub shape publishes with the make-pub fix", () => {
     const h = createHarness();
     const uri = "file:///workspace/export-nonpub.rho";
     const source = [
@@ -1751,7 +1751,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
       "",
     ].join("\n");
     h.open(uri, source);
-    const hits = diagnosticsOf(h, uri, "E0238");
+    const hits = diagnosticsOf(h, uri, "E0302");
     assert.equal(hits.length, 1, JSON.stringify(hits));
     assert.ok(hits[0]!.message.includes("'helper' carries #[export] but is not pub"), hits[0]!.message);
 
@@ -1768,7 +1768,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
     assert.deepEqual(check(fixed).diagnostics.map((d) => d.message), [], "the fix compiles");
   });
 
-  it("a type declared in another unit gets the E0240 diagnostic but no fix here", () => {
+  it("a type declared in another unit gets the E0304 diagnostic but no fix here", () => {
     const h = createHarness();
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-export-"));
     try {
@@ -1784,7 +1784,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
         "",
       ].join("\n");
       h.open(uri, source);
-      const hits = diagnosticsOf(h, uri, "E0240");
+      const hits = diagnosticsOf(h, uri, "E0304");
       assert.equal(hits.length, 1, JSON.stringify(hits));
       const line = hits[0]!.range.start.line;
       const actions = h.request("textDocument/codeAction", {
@@ -1792,7 +1792,7 @@ describe("the export closure's diagnostics and their quick fixes", () => {
         range: { start: { line, character: 0 }, end: { line, character: 200 } },
         context: { diagnostics: hits },
       }) as CodeAction[];
-      // The E0240 fix edits the open document alone — the declaration is
+      // The E0304 fix edits the open document alone — the declaration is
       // not here, so its insertion has no anchor. (The visibility law's own
       // E0205 refusal rides the same use site; its fix edits the declaring
       // lib.rho, a different action from a different diagnostic — see the
@@ -1842,7 +1842,7 @@ describe("the type-less collection quick fix", () => {
     return result;
   }
 
-  it("the E0223 refusal's fix annotates the binding, and the edited program compiles", () => {
+  it("the E0224 refusal's fix annotates the binding, and the edited program compiles", () => {
     const uri = "file:///workspace/typeless.rho";
     const source = [
       "fn main() -> i32 {",
@@ -1854,7 +1854,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0223");
+    const hit = published.find((d) => d.code === "E0224");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     assert.match(hit.message, /Array\.new\[C\]\(\)/);
     assert.match(hit.message, /let xs: Array\[i32\] = Array\.new\(\)/);
@@ -1882,7 +1882,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0223");
+    const hit = published.find((d) => d.code === "E0224");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     const actions = actionsIn2(h, uri, hit);
     const fix = actions.find((a) => a.title === "Annotate the binding as 'Map[string, i32]'");
@@ -1904,7 +1904,7 @@ describe("the type-less collection quick fix", () => {
     const h = createHarness();
     h.open(uri, source);
     const published = h.lastDiagnostics(uri)?.diagnostics ?? [];
-    const hit = published.find((d) => d.code === "E0223");
+    const hit = published.find((d) => d.code === "E0224");
     assert.ok(hit !== undefined, JSON.stringify(published.map((d) => [d.code, d.message])));
     const actions = actionsIn2(h, uri, hit);
     assert.equal(

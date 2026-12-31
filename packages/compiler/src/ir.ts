@@ -1137,7 +1137,7 @@ export interface IrFunc {
    * generated glue answers the export's call with a `Promise` — the call
    * running on a worker instance of the same module, the result crossing by
    * value. Refused at the checker when the module declares a required
-   * extern (E0250), so the glue never meets one.
+   * extern (E0314), so the glue never meets one.
    */
   workerExport?: boolean;
   /**

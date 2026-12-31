@@ -214,13 +214,13 @@ describe("the link: doors, hashes, instantiation lists, pruning, verification", 
     assert.equal(doorRow!.params.length, 1, "the door's row carries the concrete signature");
     assert.equal(doorRow!.params[0]!.kind, "scalar");
     // Without a list the pub generic does not compile at all: the export
-    // law refuses it, naming the [lib.instantiate] fix (the E0236 row's
+    // law refuses it, naming the [lib.instantiate] fix (the E0300 row's
     // second voice) — no list, no door, no module.
     const refused = compile(LIB_SOURCE, { build: { library: true, dynamicCore: true } });
     assert.equal(refused.ok, false, "the unlisted generic export refuses");
     assert.ok(
       refused.diagnostics.some(
-        (d) => d.code === "E0236" && d.message.includes("[lib.instantiate]"),
+        (d) => d.code === "E0300" && d.message.includes("[lib.instantiate]"),
       ),
       `the refusal names the fix: ${refused.diagnostics.map((d) => d.message).join(" | ")}`,
     );
@@ -526,7 +526,7 @@ describe("the type registry: cross-module identity resolves at instantiation", (
   });
 });
 
-describe("the instantiation list's laws (E0242, E0243)", () => {
+describe("the instantiation list's laws (E0306, E0307)", () => {
   // The registry rows carry the causes and fixes; these legs hold each
   // [lib.instantiate] refusal arm to the checker beside the census's one
   // repro per code, and pin the list's own cure — a boundary-kind spelled
@@ -538,26 +538,26 @@ describe("the instantiation list's laws (E0242, E0243)", () => {
     compile(source, { build: { library: true, dynamicCore: true, libInstantiate } }).diagnostics
       .map((d) => ({ code: d.code ?? "", message: d.message }));
 
-  it("a key naming no generic, a wrong arity and an unresolved type argument refuse with E0242", () => {
+  it("a key naming no generic, a wrong arity and an unresolved type argument refuse with E0306", () => {
     const generic = LIB_SOURCE + "\npub fn shoutTwice(s: string) -> string { s }\n";
     const noGeneric = diagnosticsOf(generic, ["shoutTwice[i32]"]);
     assert.ok(
-      noGeneric.some((d) => d.code === "E0242" && d.message.includes("names no generic function")),
+      noGeneric.some((d) => d.code === "E0306" && d.message.includes("names no generic function")),
       JSON.stringify(noGeneric),
     );
     const arity = diagnosticsOf(LIB_SOURCE, ["dup[i32, string]"]);
     assert.ok(
-      arity.some((d) => d.code === "E0242" && d.message.includes("2 type argument(s) but 'dup' declares 1")),
+      arity.some((d) => d.code === "E0306" && d.message.includes("2 type argument(s) but 'dup' declares 1")),
       JSON.stringify(arity),
     );
     const unresolved = diagnosticsOf(LIB_SOURCE, ["dup[Bogus]"]);
     assert.ok(
-      unresolved.some((d) => d.code === "E0242" && d.message.includes("does not resolve as a rho type")),
+      unresolved.some((d) => d.code === "E0306" && d.message.includes("does not resolve as a rho type")),
       JSON.stringify(unresolved),
     );
   });
 
-  it("a door over a user struct refuses with E0243; the boundary-kind spelling ships the door", () => {
+  it("a door over a user struct refuses with E0307; the boundary-kind spelling ships the door", () => {
     // The registry repro's arm beside its code: the struct param makes the
     // instantiation's signature a non-door shape, and the refusal names the
     // type and the cure (drop the parameter, spell the value as a boundary
@@ -567,7 +567,7 @@ describe("the instantiation list's laws (E0242, E0243)", () => {
       ["make[S]"],
     );
     assert.ok(
-      structDoor.some((d) => d.code === "E0243" && d.message.includes("cannot carry 'S'")),
+      structDoor.some((d) => d.code === "E0307" && d.message.includes("cannot carry 'S'")),
       JSON.stringify(structDoor),
     );
     // The cure: the same generic seeded with a boundary kind — the door

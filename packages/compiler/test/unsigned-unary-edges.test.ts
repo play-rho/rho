@@ -206,7 +206,7 @@ describe("the negate refusal's char row", () => {
       .diagnostics.filter((d) => d.severity === "error");
     const hit = diags.find((d) => d.message === "cannot negate value of type 'char'");
     assert.ok(hit !== undefined, `expected the char refusal in: ${JSON.stringify(diags)}`);
-    assert.equal(hit.code, "E0207");
+    assert.equal(hit.code, "E0208");
     assert.equal(hit.severity, "error");
   });
 });

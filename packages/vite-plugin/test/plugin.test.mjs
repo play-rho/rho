@@ -393,7 +393,7 @@ describe("@play-rho/vite-plugin", () => {
         buildApp(dir, join(dir, "index.ts"), { define: { APP_ID: "not-a-number" } }),
         (error) => {
           const message = error instanceof Error ? error.message : String(error);
-          assert.match(message, /E0210/);
+          assert.match(message, /E0211/);
           assert.match(message, /'APP_ID'/);
           assert.match(message, /'not-a-number'/);
           return true;
@@ -1107,7 +1107,7 @@ describe("@play-rho/vite-plugin: the manifest joins the dev loop", () => {
           ["error"],
           `the compile refusal rides the overlay: ${JSON.stringify(sent.map((m) => m.type))}`,
         );
-        assert.match(sent[0].err.message, /E0210/, `the refusal names the define's type law: ${sent[0].err.message}`);
+        assert.match(sent[0].err.message, /E0211/, `the refusal names the define's type law: ${sent[0].err.message}`);
 
         // The good manifest: the recompile succeeds — the served root's
         // glue module is handed back and the swap is announced.

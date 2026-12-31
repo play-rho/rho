@@ -382,7 +382,7 @@ return class extends Base {
       this.error(
         `'await' outside an async fn — 'await' suspends the enclosing function's state machine, and ${where} is not async; mark the enclosing function 'async fn' (a closure inside an async fn is still its own function: the await belongs in the async fn's own body), or keep the callback form the extern's call spells`,
         expr.span,
-        "E0252",
+        "E0316",
       );
       return this.ctx.unit;
     }
@@ -390,7 +390,7 @@ return class extends Base {
       this.error(
         `'await' fills a statement — it is legal as a whole 'let' initializer ('let x = await f();'), a whole expression statement ('await f();'), or a whole assignment right side ('x = await f();'), each optionally under '?' ('await f()?'); spell it there instead of inside a larger expression`,
         expr.span,
-        "E0252",
+        "E0316",
       );
       return this.ctx.unit;
     }
@@ -449,7 +449,7 @@ return class extends Base {
         this.error(
           `this await's operand shape cannot prove single delivery — a future read out of a field, an index or a call result may have copies elsewhere, and a second delivery would silently drop the first awaiter; await a binding ('let f = fetch(); await f;'), an async fn call ('await fetch(u)'), or an async extern call ('await fetch(u)')`,
           operand.span,
-          "E0252",
+          "E0316",
         );
         return this.ctx.unit;
       }
@@ -464,7 +464,7 @@ return class extends Base {
           operandType,
         )}'`,
         operand.span,
-        "E0252",
+        "E0316",
       );
     }
     return this.ctx.unit;
@@ -489,7 +489,7 @@ return class extends Base {
       this.error(
         `'${name}' expects ${calleeSig.params.length} argument${calleeSig.params.length === 1 ? "" : "s"} in its await form (the completion is the awaiting frame's own resumption), found ${call.args.length}`,
         call.span,
-        "E0224",
+        "E0225",
       );
       for (const arg of call.args) this.checkExpr(arg, undefined);
       return this.ctx.unit;
@@ -523,7 +523,7 @@ return class extends Base {
       this.error(
         `'${name}' expects ${calleeSig.params.length} argument${calleeSig.params.length === 1 ? "" : "s"}, found ${call.args.length}`,
         call.span,
-        "E0224",
+        "E0225",
       );
       for (const arg of call.args) this.checkExpr(arg, undefined);
       return this.ctx.unit;
@@ -553,7 +553,7 @@ return class extends Base {
       this.error(
         `'${name}' expects ${calleeSig.params.length} argument${calleeSig.params.length === 1 ? "" : "s"} in its await form (the completion is the awaiting frame's own resumption), found ${call.args.length}`,
         call.span,
-        "E0224",
+        "E0225",
       );
       for (const arg of call.args) this.checkExpr(arg, undefined);
       return this.ctx.unit;
@@ -582,7 +582,7 @@ return class extends Base {
       this.error(
         `async extern '${name}' expects ${sig.params.length + 1} arguments — its declared ${sig.params.length} and the completion closure (fn(r: ${typeName(delivered)}) the resolve delivers to — found ${expr.args.length}`,
         expr.span,
-        "E0224",
+        "E0225",
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return this.ctx.unit;
@@ -609,7 +609,7 @@ return class extends Base {
       this.error(
         `'${name}' expects ${sig.params.length} argument${sig.params.length === 1 ? "" : "s"}, found ${expr.args.length}`,
         expr.span,
-        "E0224",
+        "E0225",
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return this.futureStructs.get(name) ?? this.ctx.unit;
@@ -629,7 +629,7 @@ return class extends Base {
    * the await sites in walk order, the per-construct memo fields), the
    * position-law refusals the await forms have no machinery for yet (match
    * arms, `loop` bodies, `while let`, the non-indexable iterable shapes, a
-   * destructuring `let`, a closure-captured mutable binding), and the W0216
+   * destructuring `let`, a closure-captured mutable binding), and the W0018
    * scan over the future bindings the body never awaited.
    */
   finishAsyncBody(decl: FnDecl, sig: import("../types.js").FnSignature): void {
@@ -686,7 +686,7 @@ return class extends Base {
       this.error(
         `${what} has no form inside an async fn yet — the state machine splits the body at each await, and ${what} splits it in ways the first cut does not lower; ${fix}`,
         span,
-        "E0252",
+        "E0316",
       );
     };
     const walkBlock = (block: BlockExpr, inMatchArm: boolean, inLoopExpr: boolean): void => {
@@ -1050,7 +1050,7 @@ return class extends Base {
       awaitMovedSpillNodes,
     });
 
-    // The W0216 scan: a future binding this body never awaited keeps its
+    // The W0018 scan: a future binding this body never awaited keeps its
     // frame alive to the run's end — the leak check reports it at run time;
     // this warning names it at compile time.
     for (const future of this.futureBindings) {
@@ -1058,7 +1058,7 @@ return class extends Base {
         this.warning(
           `future '${future.name}' is never awaited — the state machine frame stays alive to the run's end and the leak check reports it; await the binding, or let the chain complete through the callback form instead`,
           future.span,
-          "W0206",
+          "W0007",
         );
       }
     }
