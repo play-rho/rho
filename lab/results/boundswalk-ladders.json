@@ -1,0 +1,335 @@
+{
+ "schema": "rho-boundswalk-ladders/1",
+ "record": "boundswalk-ladders",
+ "date": "2026-12-31T18:36:40.465Z",
+ "master": "f362e230b3c883b000bc5c76e7693f4e64e92da3",
+ "method": "the boundswalk lane's residual ladder table: checked-in-loop counts per function from the IR scan (lab/boundswalk-scan.mjs \u2014 every rho_* element-access and group-door call counted checked or _unchecked with loop depth, over drivers compiled through the repo dependency table at the default speed build), BEFORE the lane's re-spellings (master f24159e23's sources) and AFTER (the lane's), with the wall A/B rows beneath (lab/boundswalk-ab.json)",
+ "ladders": [
+  {
+   "fn": "nn.Matrix__relu",
+   "checkedInLoopBefore": 2,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 2
+  },
+  {
+   "fn": "nn.Matrix__sigmoid",
+   "checkedInLoopBefore": 2,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 2
+  },
+  {
+   "fn": "nn.Matrix__tanh",
+   "checkedInLoopBefore": 2,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 2
+  },
+  {
+   "fn": "nn.Matrix__softmax",
+   "checkedInLoopBefore": 7,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 6
+  },
+  {
+   "fn": "nn.Matrix__softmaxCrossEntropy",
+   "checkedInLoopBefore": 8,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 7
+  },
+  {
+   "fn": "nn.Matrix__softmaxCrossEntropyGrad",
+   "checkedInLoopBefore": 8,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 8
+  },
+  {
+   "fn": "nn.Matrix__bceLoss",
+   "checkedInLoopBefore": 6,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 6
+  },
+  {
+   "fn": "nn.Matrix__bceGrad",
+   "checkedInLoopBefore": 7,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 7
+  },
+  {
+   "fn": "nn.Matrix__adamStep",
+   "checkedInLoopBefore": 9,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 9
+  },
+  {
+   "fn": "nn.Matrix__adamWStep",
+   "checkedInLoopBefore": 9,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 9
+  },
+  {
+   "fn": "nn.Matrix__rmspropStep",
+   "checkedInLoopBefore": 7,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 7
+  },
+  {
+   "fn": "fft.runStage2_128",
+   "checkedInLoopBefore": 5,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 0,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  },
+  {
+   "fn": "fft.runStage3_128",
+   "checkedInLoopBefore": 8,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 0,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  },
+  {
+   "fn": "fft.runStage5_128",
+   "checkedInLoopBefore": 14,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 0,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  },
+  {
+   "fn": "fft.runStage2_64",
+   "checkedInLoopBefore": 5,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 0,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  },
+  {
+   "fn": "fft.runStage3_64",
+   "checkedInLoopBefore": 8,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 0,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  },
+  {
+   "fn": "fft.runStage5_64",
+   "checkedInLoopBefore": 14,
+   "checkedInLoopAfter": 0,
+   "uncheckedAfter": 0,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  },
+  {
+   "fn": "fft.runCore128",
+   "checkedInLoopBefore": 12,
+   "checkedInLoopAfter": 3,
+   "uncheckedAfter": 11,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  },
+  {
+   "fn": "fft.runCore64",
+   "checkedInLoopBefore": 12,
+   "checkedInLoopAfter": 3,
+   "uncheckedAfter": 11,
+   "note": "the stage rows' before counts are the split per-radix walks at their own sites before the slice conversion (master's one branched runStage body carried the same group doors inside the j loop); runCore's before is the group-door-aware count taken after the split and before the slice scopes"
+  }
+ ],
+ "ab": [
+  {
+   "name": "nn-forward-512",
+   "repsPerRound": 4,
+   "checksumBefore": "1",
+   "checksumAfter": "1",
+   "bitIdentical": true,
+   "minBeforeMs": 6.566041999999925,
+   "minAfterMs": 5.7834170000000995,
+   "speedup": 1.1353222498048838,
+   "roundsBefore": [
+    6.647040999999945,
+    6.571457999999893,
+    6.619083000000046,
+    6.783416999999872,
+    6.714167000000089,
+    6.757416000000148,
+    6.716457999999875,
+    6.619374999999991,
+    6.566041999999925
+   ],
+   "roundsAfter": [
+    5.885375000000067,
+    5.9441249999999854,
+    5.978833000000122,
+    5.811249999999973,
+    5.820917000000009,
+    5.7834170000000995,
+    5.999042000000145,
+    6.042042000000038,
+    6.024791999999934
+   ],
+   "churnBefore": [
+    6.561000000000149,
+    6.572709000000032,
+    6.479959000000008
+   ],
+   "churnAfter": [
+    6.152791999999863,
+    6.02087500000016,
+    5.9970830000002024
+   ],
+   "liveObjectsBefore": 0,
+   "liveObjectsAfter": 0,
+   "calibrationMs": 1.5157090000000153,
+   "weatherRatio": 0.3789272500000038
+  },
+  {
+   "name": "nn-optim-512",
+   "repsPerRound": 4,
+   "checksumBefore": "1",
+   "checksumAfter": "1",
+   "bitIdentical": true,
+   "minBeforeMs": 3.7632079999998496,
+   "minAfterMs": 2.282000000000153,
+   "speedup": 1.6490832602978078,
+   "roundsBefore": [
+    3.7632079999998496,
+    3.83524999999986,
+    3.838457999999946,
+    3.8503749999999854,
+    3.8594170000001213,
+    3.844291999999996,
+    3.7802500000000236,
+    3.8882500000001983,
+    3.859666999999945
+   ],
+   "roundsAfter": [
+    2.383583999999928,
+    2.358457999999928,
+    2.3919170000001486,
+    2.38412500000004,
+    2.380583000000115,
+    2.3853750000000673,
+    2.282000000000153,
+    2.3473750000000564,
+    2.40949999999998
+   ],
+   "churnBefore": [
+    3.8132089999999152,
+    3.8050000000000637,
+    3.8422910000001593
+   ],
+   "churnAfter": [
+    2.318749999999909,
+    2.3516250000000127,
+    2.3241250000000946
+   ],
+   "liveObjectsBefore": 0,
+   "liveObjectsAfter": 0,
+   "calibrationMs": 1.74612500000012,
+   "weatherRatio": 0.43653125000003
+  },
+  {
+   "name": "fft-c128-4096",
+   "repsPerRound": 50,
+   "checksumBefore": "4646844002237153280",
+   "checksumAfter": "4646844002237153280",
+   "bitIdentical": true,
+   "minBeforeMs": 40.47108299999991,
+   "minAfterMs": 27.96154200000001,
+   "speedup": 1.447383803082101,
+   "roundsBefore": [
+    40.49816699999974,
+    40.611667000000125,
+    40.47108299999991,
+    40.783500000000004,
+    40.74487500000032,
+    41.02299999999968,
+    40.79666700000007,
+    40.73179200000004,
+    40.91808400000036
+   ],
+   "roundsAfter": [
+    28.26949999999988,
+    27.96154200000001,
+    28.239125000000058,
+    28.341083999999682,
+    28.128583000000162,
+    28.40712500000018,
+    28.03862500000014,
+    28.19487500000014,
+    28.352542000000085
+   ],
+   "churnBefore": [
+    40.43733399999974,
+    40.46587499999987,
+    40.83479200000011
+   ],
+   "churnAfter": [
+    28.16991599999983,
+    28.27841699999999,
+    28.221500000000106
+   ],
+   "liveObjectsBefore": 0,
+   "liveObjectsAfter": 0,
+   "calibrationMs": 1.2330000000001746,
+   "weatherRatio": 0.30825000000004366
+  }
+ ],
+ "wins": [
+  {
+   "family": "nn.Matrix flat/row walks",
+   "files": [
+    "packages/rho-libs/nn/src/nn/elementwise.rho",
+    "packages/rho-libs/nn/src/nn/losses.rho",
+    "packages/rho-libs/nn/src/nn/optim.rho"
+   ],
+   "cure": "the walks' buffers bound before the loop \u2014 reads to locals (the condition names the walked local's len) or whole-window slice views over braced scopes (the one creation check per scope proves every door, and the value-struct write doors delete with it) \u2014 and the two-receiver validation loops split one pass per buffer, each riding its own buffer's length; the softmax row walks ride per-row slices of exactly the row. The builders' exactly rows*cols law fixes every window at the walked range, so every re-spelling is bit-identical; the split validation loops answer one refusal value whichever side trips (same variant, same message, no payload, nothing observable written before the refusal).",
+   "ab": [
+    "nn-forward-512 1.135x",
+    "nn-optim-512 1.649x"
+   ]
+  },
+  {
+   "family": "fft stage butterflies + runCore walks",
+   "files": [
+    "packages/rho-libs/ndarray/src/fft.rho"
+   ],
+   "cure": "the radix branch left the butterfly loop (per-radix stage walks, the branch was loop-invariant) and the stage walks take the data and table windows as slices whose whole range the caller's one creation check proves (the transform gate validated data.len() == plan.n before any walk; the stage slices are the buffers whole); runCore's own conjugate/permute/copy-back/scale walks ride whole-window slices over sequential braced scopes. The permute scatter's index stays checked \u2014 the plan's permutation is data the analysis cannot see through, and the check is semantically required there.",
+   "ab": [
+    "fft-c128-4096 1.447x"
+   ]
+  }
+ ],
+ "nonWins": [
+  {
+   "family": "vector map/mapInto/zipMap/zipMapInto (the closure carriers, census 3.5-3.9x)",
+   "reason": "the closure call is an indirect call: route A's stability walk refuses any window holding one and route B's qualifying body bans calls \u2014 no library re-spelling serves it under the existing law; the census row's own reason names the same face"
+  },
+  {
+   "family": "vector/intvector scalar tails (axpyCore/addCore/... 3 checked sites each)",
+   "reason": "the tails run n mod lane iterations (at most 1-3 per call); the seed is the pair walk's exit value (symbolic, not a nonnegative constant) and the receivers outnumber the condition's one len \u2014 the residual is negligible, not a ladder"
+  },
+  {
+   "family": "nn adam-family and linalg qrBlocked/lu column walks (i*n+t stride-composed indices)",
+   "reason": "stride-carrying composed indices over parameter bounds are exactly the class the compiler-side lane-strided window algebra is extending route B for \u2014 out of this lane's charter (never a new compiler recognizer); qrBlocked keeps 9 checked sites, luBlocked/luUnblocked 1 each, adam 0 after the view cure but its multi-buffer column cousins stay"
+  },
+  {
+   "family": "nn maxpool2x2Backward (6), maxpool2d (5), conv2dBackward (5), dense (3), mseGrad/l1Grad/huberGrad (3 each), transpose (2), row/col (1)",
+   "reason": "windowed 2D compositions (r*w+c, x+kx, (y+ky)*cols+du) with branch-bearing bodies \u2014 beyond bare and base+counter; each site count is small and the loops run once per window, not per cell of a separate hot pass"
+  },
+  {
+   "family": "linalggeneric.sortAscPerm (9 checked)",
+   "reason": "insertion sort with a data-dependent inner bound (vals[j] > v) \u2014 the descending-induction mirror needs a numeric floor; runs once per factorization over n pivots, noise against the O(n^3) core"
+  },
+  {
+   "family": "numeric.flatWindow / expandCells odometer walks (5-7 checked)",
+   "reason": "while !done odometer walks over strided views (the contiguous arm returns the buffer whole and never walks); the bodies hold generic T.load/T.store calls and the trip bound is not counter-shaped \u2014 no existing-law re-spelling serves them, and they are cold for contiguous census shapes"
+  },
+  {
+   "family": "array.toArray contiguous arm (7 checked)",
+   "reason": "the walk rides out.push (a call in the body refuses route B's qualifying body) and a generic T zero value to preallocate with does not exist on protocol.Cell \u2014 the conversion cost is the push growth, not the checks"
+  },
+  {
+   "family": "gemm.matmulCore k-tails (4 sites) + scalarColsF64/F32 (7)",
+   "reason": "cold at the census shapes: the k-tail runs k mod 2 iterations (zero at the 64-cube) and the scalar columns walk only the odd-shape remainders the SIMD core leaves; the A/B would measure nothing"
+  },
+  {
+   "family": "fft forwardR64/inverseR64 (+f32 twins) pack/unpack walks (9-11 checked)",
+   "reason": "stride-2 composed reads (x[2*j], x[2*j+1]) over an Array receiver and mixed-range scans (k <= m with k % m indices) \u2014 O(n) once per transform against the now-clean n log n butterflies; the residual rides the per-transform pass, not the hot loop"
+  }
+ ],
+ "hazard": "the first A/B take's 64x64 nn drivers read only five cells of each answer, and the optimizer dead-store-eliminated the walks \u2014 the take's small-shape rows were physically impossible (sub-picosecond per cell-op) and were discarded; the landed drivers walk every cell of every answer into the checksum, and the full-accumulation probe (one adamStep family at 64x64 with the whole result summed) reads ~2.8 ms per 200-rep round, the physics the 512-shape rows agree with"
+}

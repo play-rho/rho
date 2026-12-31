@@ -1,0 +1,148 @@
+{
+ "schema": "rho-boundswalk-ab/1",
+ "record": "boundswalk-ab",
+ "date": "2026-12-31T18:36:40.465Z",
+ "master": "f362e230b3c883b000bc5c76e7693f4e64e92da3",
+ "method": "per family: the driver compiled twice through one compiler \u2014 BEFORE against the touched routes' master spellings out of a per-run shadow tree, AFTER against the worktree \u2014 3 warm-ups, one checksum line per arm held equal, 9 interleaved min-of rounds (A then B), a 3-round churn re-check, the live-object counter read after every run, and the fixed-kernel calibration wall printed as the weather ratio",
+ "rows": [
+  {
+   "name": "nn-forward-512",
+   "repsPerRound": 4,
+   "checksumBefore": "1",
+   "checksumAfter": "1",
+   "bitIdentical": true,
+   "minBeforeMs": 6.566041999999925,
+   "minAfterMs": 5.7834170000000995,
+   "speedup": 1.1353222498048838,
+   "roundsBefore": [
+    6.647040999999945,
+    6.571457999999893,
+    6.619083000000046,
+    6.783416999999872,
+    6.714167000000089,
+    6.757416000000148,
+    6.716457999999875,
+    6.619374999999991,
+    6.566041999999925
+   ],
+   "roundsAfter": [
+    5.885375000000067,
+    5.9441249999999854,
+    5.978833000000122,
+    5.811249999999973,
+    5.820917000000009,
+    5.7834170000000995,
+    5.999042000000145,
+    6.042042000000038,
+    6.024791999999934
+   ],
+   "churnBefore": [
+    6.561000000000149,
+    6.572709000000032,
+    6.479959000000008
+   ],
+   "churnAfter": [
+    6.152791999999863,
+    6.02087500000016,
+    5.9970830000002024
+   ],
+   "liveObjectsBefore": 0,
+   "liveObjectsAfter": 0,
+   "calibrationMs": 1.5157090000000153,
+   "weatherRatio": 0.3789272500000038
+  },
+  {
+   "name": "nn-optim-512",
+   "repsPerRound": 4,
+   "checksumBefore": "1",
+   "checksumAfter": "1",
+   "bitIdentical": true,
+   "minBeforeMs": 3.7632079999998496,
+   "minAfterMs": 2.282000000000153,
+   "speedup": 1.6490832602978078,
+   "roundsBefore": [
+    3.7632079999998496,
+    3.83524999999986,
+    3.838457999999946,
+    3.8503749999999854,
+    3.8594170000001213,
+    3.844291999999996,
+    3.7802500000000236,
+    3.8882500000001983,
+    3.859666999999945
+   ],
+   "roundsAfter": [
+    2.383583999999928,
+    2.358457999999928,
+    2.3919170000001486,
+    2.38412500000004,
+    2.380583000000115,
+    2.3853750000000673,
+    2.282000000000153,
+    2.3473750000000564,
+    2.40949999999998
+   ],
+   "churnBefore": [
+    3.8132089999999152,
+    3.8050000000000637,
+    3.8422910000001593
+   ],
+   "churnAfter": [
+    2.318749999999909,
+    2.3516250000000127,
+    2.3241250000000946
+   ],
+   "liveObjectsBefore": 0,
+   "liveObjectsAfter": 0,
+   "calibrationMs": 1.74612500000012,
+   "weatherRatio": 0.43653125000003
+  },
+  {
+   "name": "fft-c128-4096",
+   "repsPerRound": 50,
+   "checksumBefore": "4646844002237153280",
+   "checksumAfter": "4646844002237153280",
+   "bitIdentical": true,
+   "minBeforeMs": 40.47108299999991,
+   "minAfterMs": 27.96154200000001,
+   "speedup": 1.447383803082101,
+   "roundsBefore": [
+    40.49816699999974,
+    40.611667000000125,
+    40.47108299999991,
+    40.783500000000004,
+    40.74487500000032,
+    41.02299999999968,
+    40.79666700000007,
+    40.73179200000004,
+    40.91808400000036
+   ],
+   "roundsAfter": [
+    28.26949999999988,
+    27.96154200000001,
+    28.239125000000058,
+    28.341083999999682,
+    28.128583000000162,
+    28.40712500000018,
+    28.03862500000014,
+    28.19487500000014,
+    28.352542000000085
+   ],
+   "churnBefore": [
+    40.43733399999974,
+    40.46587499999987,
+    40.83479200000011
+   ],
+   "churnAfter": [
+    28.16991599999983,
+    28.27841699999999,
+    28.221500000000106
+   ],
+   "liveObjectsBefore": 0,
+   "liveObjectsAfter": 0,
+   "calibrationMs": 1.2330000000001746,
+   "weatherRatio": 0.30825000000004366
+  }
+ ],
+ "hazard": "an earlier take's 64x64 nn drivers read only five cells of each answer and the optimizer dead-store-eliminated the walks (physically impossible rows); those drivers were replaced \u2014 the landed drivers walk every cell of every answer into the checksum. See lab/results/boundswalk-ladders.json's hazard field for the full note"
+}
