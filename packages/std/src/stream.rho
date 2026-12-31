@@ -144,8 +144,8 @@ impl io.Reader for Stdin {
     }
     let left = self.fill - self.pos;
     let take = if buf.len() < left { buf.len() } else { left };
-    for i in 0..take {
-      buf.set(i, self.stage[self.pos + i]);
+    for i, v in self.stage[self.pos..self.pos + take] {
+      buf.set(i, v);
     }
     self.pos += take;
     Ok(take)
