@@ -529,6 +529,81 @@ describe("inline enums: the two-layout law", () => {
     assert.equal(heapAllocations(result.ir, "outer"), 0);
     await runMain(src, 2);
   });
+
+  // The self-reference refusal: an enum whose payload closure reaches the
+  // enum's own def (`Json.Cell(Json)`, a cycle through value structs) has no
+  // finite flat member list, so the INLINE lever refuses it and the whole
+  // family keeps the boxed layout, whose slots measure payload pointers.
+  // The stamp sites are order-independent — the collection re-layout and the
+  // final sweep both refuse, whichever member laid out first.
+  it("keeps a self-referential family boxed and correct", async () => {
+    await runMain(
+      `
+      enum Json { Null, Int(i32), Cell(Json) }
+      fn depth(j: Json) -> i32 {
+        return match j {
+          Json.Null => 1,
+          Json.Int(_) => 1,
+          Json.Cell(inner) => 1 + depth(inner),
+        };
+      }
+      fn main() -> i32 {
+        let j = Json.Cell(Json.Cell(Json.Int(5)));
+        return depth(j);
+      }
+    `,
+      3,
+    );
+    // A cycle THROUGH a value struct refuses the same way: A's payload is a
+    // value struct whose field is A again — the flat list would never end.
+    await runMain(
+      `
+      enum A { X(B), Stop }
+      struct B { a: A }
+      fn sum(a: A) -> i32 {
+        return match a {
+          A.X(b) => 1 + sum(b.a),
+          A.Stop => 0,
+        };
+      }
+      fn main() -> i32 {
+        let v = A.X(B { a: A.X(B { a: A.Stop }) });
+        return sum(v);
+      }
+    `,
+      2,
+    );
+  });
+
+  // An ACYLCIC payload enum with a heap-payload variant beside scalar
+  // variants keeps the guarded inline layout: the boxed payload rides the
+  // guarded handle word, the refusal answers only for true cycles.
+  it("keeps an acyclic guarded family inline", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      fn get(h: Hold) -> i64 {
+        return match h {
+          Hold.Some(n) => n.v as i64,
+          Hold.None => 0 - 1,
+          Hold.Pair(w) => w,
+        };
+      }
+      fn main() -> i32 {
+        let h = Hold.Some(Node { v: 21 });
+        let p = Hold.Pair(9 as i64);
+        let n = Hold.None;
+        let mut acc = 0;
+        acc += get(h) as i32;
+        acc += get(p) as i32;
+        acc += get(n) as i32;
+        return acc;
+      }
+    `,
+      21 + 9 - 1,
+    );
+  });
 });
 
 describe("inline enums: the cyclic-flat-form refusal", () => {

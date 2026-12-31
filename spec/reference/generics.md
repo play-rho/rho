@@ -836,7 +836,10 @@ modules section).
   value inside it.
 - A concrete value becomes a trait object with an explicit upcast, `expr as dyn Trait`,
   whenever `expr`'s type implements the trait and is heap-allocated (a struct, an enum or
-  a `string`). The same upcast happens implicitly wherever a value flows into a
+  a `string`) — an ENUM on either layout: the box-at-the-cast lever spells an inline
+  (value-layout) enum's group into the carrier's capture span member-wise, so the box
+  itself is the identity the vtable carrier needs (the inline-enum section in the types
+  chapter carries the law). The same upcast happens implicitly wherever a value flows into a
   `dyn Trait` position — an annotated binding, an assignment, an argument, a `return`,
   a struct field, an enum payload, a collection element — so a `Circle` can be pushed
   into an `Array[dyn Shape]` without a cast. Boxing follows the ordinary heap rules:
@@ -873,8 +876,17 @@ modules section).
   nested result shape like `Array[Self]`) keeps the trait out of `dyn` — the operator
   traits all declare `other: Self`, which is what keeps them static-only.
 - Not supported in 0.1:
-  - **Non-heap payloads** — the source type must be heap-allocated; a scalar cannot be
-    boxed even when a trait declares a method for it.
+  - **Non-heap payloads beyond the enum lever** — the source type must be heap-allocated,
+    with the one lever named above (an ENUM boxes on either layout). A scalar (a number,
+    a bool) cannot be boxed even when a trait declares a method for it — its impl methods
+    expect a pointer receiver the box does not have — and a value struct refuses with the
+    same voice (E0220): the box stores one reference, and the group's members would have
+    nowhere to live.
+  - **Mut requirements over an inline enum's box** — a requirement taking `mut self`
+    refuses at the vtable's materialization when the concrete type is an inline enum
+    (E0231): the borrowed dispatch would have no place to write the mutation back to, so
+    the requirement's writes would be silently lost. Take the requirement by `self`, or
+    hold the enum in a heap struct and box that.
   - **Dyn method values** — `d.area` without a call is rejected; a method value needs a
     concrete receiver.
   - **Upcasts over generic template impls** — when a trait's impls are a generic template

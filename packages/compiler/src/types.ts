@@ -715,6 +715,62 @@ export function isInlineEnum(type: RhoType): type is EnumType {
 }
 
 /**
+ * Whether one enum's variant payloads reach the enum's own def through the
+ * enum-payload closure (a self-referential variant, or a cycle through other
+ * enums and group payloads — `Json.Cell(Json)`, `E1 { A(E2) }` beside
+ * `E2 { B(E1) }`, a value struct naming the enum as a field). A cyclic
+ * family has no finite flat member list — the group layout `Json = tag +
+ * Json` never bottoms out — so the INLINE lever refuses it: the whole
+ * family keeps the boxed layout, whose slot sizes measure payload pointers
+ * and terminate. The walk reads only the defs' final payload types, so the
+ * answer is order-independent (the layout sweep's stamp cannot depend on
+ * which family member laid out first). Acyclic payload enums stay eligible:
+ * a boxed payload enum rides the guarded handle word exactly like any other
+ * heap payload.
+ */
+export function enumPayloadClosureReachesSelf(def: EnumDef): boolean {
+  const seen = new Set<EnumDef>();
+  const reaches = (type: RhoType, path: Set<EnumDef>): boolean => {
+    switch (type.kind) {
+      case "enum":
+        if (type.def === def || path.has(type.def)) return true;
+        if (seen.has(type.def)) return false;
+        seen.add(type.def);
+        path.add(type.def);
+        try {
+          for (const variant of type.def.variants) {
+            for (const payload of variant.payloads ?? []) {
+              if (reaches(payload, path)) return true;
+            }
+          }
+        } finally {
+          path.delete(type.def);
+        }
+        return false;
+      case "struct":
+        // A group payload (a value struct or fixed array) embeds its
+        // members member-wise, so the walk continues through them; a heap
+        // struct's fields ride pointers and cannot close a group-layout
+        // cycle.
+        if (type.def.value !== true) return false;
+        for (const field of type.def.fields) {
+          if (reaches(field.type, path)) return true;
+        }
+        return false;
+      default:
+        return false;
+    }
+  };
+  const path = new Set<EnumDef>([def]);
+  for (const variant of def.variants) {
+    for (const payload of variant.payloads ?? []) {
+      if (reaches(payload, path)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Whether this is an enum on the nullable-pointer NICHE layout
  * (`EnumDef.niche`): its boxed i32 word IS the payload pointer, 0 spelling
  * None — the value is still a heap pointer-or-null under RC (`isHeap` stays

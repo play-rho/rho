@@ -1,7 +1,7 @@
 // The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker.
 
 import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, EnumType, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, UnboxedArrayShape, groupReachesGuardedEnum, inlineEnumGuardSlots, type GuardedGroupArrayShape } from "../../types.js";
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_LOAD, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
 import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS, HT_OBJ_SIZE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_DROP_PUSH, FN_RHO_WEAK_DROP } from "./ordinals.js";
@@ -658,9 +658,19 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
 
   // Closure objects with heap captures: their type tag is the capture
   // layout's id (see ClosureDef), and the capture slots are packed like
-  // struct fields, so the same load-and-drop scheme applies.
+  // struct fields, so the same load-and-drop scheme applies. A GUARDED
+  // group capture (a method value's inline-enum receiver) releases its
+  // handle words under the captured group's own tag word — the env span's
+  // memory slot at the capture offset, the dropFieldGuarded law's twin:
+  // `(mask >> tag) & 1` gates the release (a non-handle variant's word is
+  // raw scalar bits), the wide slot's pointer rides its low word, and the
+  // released word zeroes so a stale handle cannot survive in the dying
+  // object.
   for (const c of module.closures ?? []) {
     const heapCaptures = c.captures.filter((f) => f.heap);
+    const guardedCaptures = c.captures
+      .map((f) => ({ f, guards: f.type.kind === "enum" && f.type.def.inline === true ? inlineEnumGuardSlots((f.type as EnumType).def) : [] }))
+      .filter((g) => g.guards.length > 0);
     arms.push({
       tag: c.typeId,
       emit: () => {
@@ -669,6 +679,37 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
           w.byte(OP_LOCAL_GET).u32(10);
           w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
           w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+        }
+        for (const { f, guards } of guardedCaptures) {
+          for (const g of guards) {
+            // (if ((mask >> capture tag) & 1) ... end) — the tag word sits
+            // at the capture span's start, the handle word at the guard's
+            // member offset within the span.
+            w.byte(OP_I32_CONST).s32(g.mask);
+            w.byte(OP_LOCAL_GET).u32(10);
+            w.byte(OP_I32_LOAD).u32(2).u32(f.offset >>> 0);
+            w.byte(OP_I32_SHR_U);
+            w.byte(OP_I32_CONST).s32(1);
+            w.byte(OP_I32_AND);
+            w.byte(OP_IF).byte(BLOCK_VOID);
+            w.byte(OP_LOCAL_GET).u32(10);
+            if (g.wide) {
+              w.byte(OP_I64_LOAD).u32(3).u32((f.offset + g.offset) >>> 0);
+              w.byte(OP_I32_WRAP_I64);
+            } else {
+              w.byte(OP_I32_LOAD).u32(2).u32((f.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+            w.byte(OP_LOCAL_GET).u32(10);
+            if (g.wide) {
+              w.byte(OP_I64_CONST).s64(0n);
+              w.byte(OP_I64_STORE).u32(3).u32((f.offset + g.offset) >>> 0);
+            } else {
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_STORE).u32(2).u32((f.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_END);
+          }
         }
       },
     });

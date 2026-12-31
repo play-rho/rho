@@ -232,6 +232,218 @@ describe("dyn trait objects: construction and dispatch", () => {
   });
 });
 
+describe("dyn trait objects over inline enums: the box-at-the-cast lever", () => {
+  // A payload-less inline enum: the group is the tag word alone, so the box's
+  // capture span holds one word and every dispatch reads it back.
+  it("boxes a payload-less inline enum and dispatches per variant", async () => {
+    const { value, live } = await runMain(`
+      trait Shape {
+        fn area(self) -> i32;
+      }
+      enum Unit { Point, Zero }
+      impl Shape for Unit {
+        fn area(self) -> i32 { return match self { Unit.Point => 7, Unit.Zero => 0 }; }
+      }
+      fn main() -> i32 {
+        let u = Unit.Point;
+        let d: dyn Shape = u;      // implicit box of a value-layout enum
+        let e = d;                 // the box copies by reference
+        return d.area() + e.area();
+      }
+    `);
+    assert.equal(value, 7 + 7);
+    assert.equal(live, 0);
+  });
+
+  // A scalar payload rides the capture span beside the tag word: the box
+  // stores the whole group member-wise, the thunk reads it back member-wise.
+  it("keeps a payload word bit-exact through the box", async () => {
+    const { value, live } = await runMain(`
+      trait Shape {
+        fn area(self) -> i32;
+      }
+      enum IntBox { Val(i32), Nothing }
+      impl Shape for IntBox {
+        fn area(self) -> i32 { return match self { IntBox.Val(v) => v, IntBox.Nothing => -1 }; }
+      }
+      fn main() -> i32 {
+        let u = IntBox.Val(42);
+        let d: dyn Shape = u;
+        return d.area();
+      }
+    `);
+    assert.equal(value, 42);
+    assert.equal(live, 0);
+  });
+
+  // A guarded payload (a heap-handle variant) rides the box's capture span
+  // under its own tag: the dispatch reads the handle member-wise, the box's
+  // disposal releases it under the tag guard, and the binding's own handle
+  // survives every copy of the box.
+  it("boxes a guarded inline enum, keeping the binding's own handle alive", async () => {
+    const { value, live } = await runMain(`
+      trait Shape {
+        fn area(self) -> i32;
+      }
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None }
+      impl Shape for Hold {
+        fn area(self) -> i32 { return match self { Hold.Some(n) => n.v, Hold.None => -1 }; }
+      }
+      fn peek(h: Hold) -> i32 { return match h { Hold.Some(_) => 1, Hold.None => 0 }; }
+      fn main() -> i32 {
+        let h = Hold.Some(Node { v: 9 });
+        let d: dyn Shape = h;      // the box holds a copy of the group
+        let e = d;                 // the box's reference count climbs
+        let r = d.area() + e.area() + peek(h);
+        return r;                  // 9 + 9 + 1: the original still answers
+      }
+    `);
+    assert.equal(value, 19);
+    assert.equal(live, 0);
+  });
+
+  // The guarded word's slot width follows the slot's first member: an
+  // f64-first slot's local is an f64 local, and the guard read bit-routes
+  // through the width cast (a wrap would not type-check).
+  it("guards an f64-first slot's handle word through the width cast", async () => {
+    const { value, live } = await runMain(`
+      trait Shape {
+        fn area(self) -> i32;
+      }
+      struct Node { v: i32 }
+      enum Mix { Real(f64), Wrap(Node) }
+      impl Shape for Mix {
+        fn area(self) -> i32 { return match self { Mix.Real(x) => x as i32, Mix.Wrap(n) => n.v }; }
+      }
+      fn main() -> i32 {
+        let a = Mix.Real(2.7);
+        let b = Mix.Wrap(Node { v: 8 });
+        let da: dyn Shape = a;
+        let db: dyn Shape = b;
+        return da.area() + db.area();
+      }
+    `);
+    assert.equal(value, 2 + 8);
+    assert.equal(live, 0);
+  });
+
+  // The boxed-result lever: a `fn bumped(self) -> Self` requirement's vtable
+  // entry boxes the group answer into a fresh trait object.
+  it("boxes a group answer through a Self-result requirement", async () => {
+    const { value, live } = await runMain(`
+      trait Shape {
+        fn area(self) -> i32;
+        fn bumped(self) -> Self;
+      }
+      enum Unit { Big, Small }
+      impl Shape for Unit {
+        fn area(self) -> i32 { return match self { Unit.Big => 30, Unit.Small => 3 }; }
+        fn bumped(self) -> Unit {
+          return match self { Unit.Big => Unit.Small, Unit.Small => Unit.Big };
+        }
+      }
+      fn main() -> i32 {
+        let u = Unit.Small;
+        let d: dyn Shape = u;
+        let again = d.bumped();    // the thunk re-boxes its group answer
+        let third = again.bumped();
+        return d.area() + again.area() + third.area();
+      }
+    `);
+    assert.equal(value, 3 + 30 + 3);
+    assert.equal(live, 0);
+  });
+
+  // The object upcast re-boxes the member-wise payload under the supertrait's
+  // vtable: the fresh box carries the whole group, not its first word.
+  it("re-boxes an inline enum's payload through a supertrait upcast", async () => {
+    const { value, live } = await runMain(`
+      trait Base {
+        fn base(self) -> i32;
+      }
+      trait Shape: Base {
+        fn area(self) -> i32;
+      }
+      enum IntBox { Val(i32), Nothing }
+      impl Base for IntBox { fn base(self) -> i32 { return 100; } }
+      impl Shape for IntBox {
+        fn area(self) -> i32 { return match self { IntBox.Val(v) => v, IntBox.Nothing => -1 }; }
+      }
+      fn main() -> i32 {
+        let u = IntBox.Val(23);
+        let d: dyn Shape = u;
+        let up = d as dyn Base;    // the compare-and-re-box chain
+        return up.base() + d.area();
+      }
+    `);
+    assert.equal(value, 123);
+    assert.equal(live, 0);
+  });
+
+  // A mut requirement over an inline enum's box refuses: the borrowed
+  // dispatch would have no place to write the mutation back to (a group
+  // crosses the call ABI by value). The same trait over a heap type keeps
+  // its object form — the write lands in the box's shared payload.
+  it("refuses a mut requirement over an inline enum's box, keeps the heap form", () => {
+    expectError(
+      `trait Counter {
+        fn bump(mut self, k: i32);
+        fn value(self) -> i32;
+      }
+      enum Step { At(i32) }
+      impl Counter for Step {
+        fn bump(mut self, k: i32) { }
+        fn value(self) -> i32 { return match self { Step.At(n) => n }; }
+      }
+      fn main() -> i32 {
+        let s = Step.At(10);
+        let d: dyn Counter = s;
+        return d.value();
+      }`,
+      "the borrowed dispatch has no place to write the mutation back to",
+    );
+  });
+
+  it("keeps a mut requirement's object form over a heap payload", async () => {
+    const { value, live } = await runMain(`
+      trait Counter {
+        fn bump(mut self, k: i32);
+        fn value(self) -> i32;
+      }
+      struct Cell { n: i32 }
+      impl Counter for Cell {
+        fn bump(mut self, k: i32) { self.n = self.n + k; }
+        fn value(self) -> i32 { return self.n; }
+      }
+      fn main() -> i32 {
+        let c = Cell { n: 10 };
+        let mut d: dyn Counter = c;
+        d.bump(5);
+        return d.value();
+      }
+    `);
+    assert.equal(value, 15);
+    assert.equal(live, 0);
+  });
+
+  // The Show printer materializes for an inline enum and dispatches through
+  // the box like any other entry.
+  it("prints an inline enum through a dyn Show box", async () => {
+    const { stdout, live } = await runMain(`
+      enum Color { Red, Green }
+      fn main() -> i32 {
+        let c = Color.Green;
+        let d: dyn Show = c;
+        print(d.show());
+        return 0;
+      }
+    `);
+    assert.ok(stdout.includes("Green"));
+    assert.equal(live, 0);
+  });
+});
+
 describe("dyn trait objects: RC, drop and weak references", () => {
   it("releases the payload when the box dies at scope end (no leaks)", async () => {
     const { value, live } = await runMain(`

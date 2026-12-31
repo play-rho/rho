@@ -317,14 +317,20 @@ export class FuncEmitter {
    *
    * The WHOLE-GROUP form (drop, or a dup with `src` absent) walks every
    * guard slot of the group local's own layout: the tag word is member 0
-   * (the local's base slot), each guarded word rides its member slot (the
-   * wide slot's pointer is its LOW word — the i64 local wraps for the call).
-   * The drop zeroes the word after the release, so a later variant's scalar
-   * write never looks like a stale pointer.
+   * (the local's base slot), each guarded word rides its member slot. The
+   * word's valtype is the MEMBER's declared width — the slot's first fill's
+   * own type (`groupTypeMembers`, the one member-width source) — so an
+   * f64-filled slot's local is an f64 local even when the guarded variant
+   * stores a handle, and the read bit-routes through `emitWidthCast`.
+   * (`g.wide` names the MEMORY slot's 8-byte class, never the local's
+   * valtype — the memory walkers spell their own i64 loads.) The drop
+   * zeroes the word after the release, so a later variant's scalar write
+   * never looks like a stale pointer.
    *
    * The MEMBER form (a dup with `src` and `member` present — the groupGet
    * twin) reads the tag from the SOURCE group's base slot and bumps the
-   * freshly loaded word sitting in `reg` (wrapped from i64 when wide).
+   * freshly loaded word sitting in `reg` at that local's own declared
+   * valtype (the member read reinterprets to the destination slot's width).
    */
   emitGuardedWordOp(
     w: ByteWriter,
@@ -337,13 +343,13 @@ export class FuncEmitter {
     const l = this.fn.locals[groupLocal];
     if (l === undefined || !isGuardedInlineEnum(l.type)) return;
     const guards = inlineEnumGuardSlots((l.type as EnumType).def);
+    const members = groupTypeMembers(l.type);
     const base = this.wIdx(groupLocal);
     if (base === undefined) return;
     const tagSlot = base; // member 0: the variant tag word
     const bump = dup ? 1 : 2;
     for (const g of guards) {
       if (member !== undefined && g.member !== member) continue;
-      const wordSlot = base + g.member;
       // (if ((mask >> tag) & 1) ... end) — mask is the def's variant set.
       // The mask pushes FIRST: i32.shr_u's shift count is the stack top, so
       // the operand order is mask, then the tag word (the drop walk's own
@@ -356,21 +362,50 @@ export class FuncEmitter {
       w.byte(OP_I32_AND);
       w.byte(OP_IF).byte(BLOCK_VOID);
       if (dup) {
-        w.byte(OP_LOCAL_GET).u32(wordSlot);
-        if (g.wide) w.byte(OP_I32_WRAP_I64);
-        w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
-      } else {
-        w.byte(OP_LOCAL_GET).u32(wordSlot);
-        if (g.wide) w.byte(OP_I32_WRAP_I64);
-        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
-        // Zero the word (the slot's own width) so the released pointer
-        // cannot survive as a stale handle the next variant misreads.
-        if (g.wide) {
-          w.byte(OP_I64_CONST).s32(0);
-          w.byte(OP_LOCAL_SET).u32(wordSlot);
+        if (srcIndex === undefined) {
+          // Whole-group form: bump the copy's own member word.
+          const wordSlot = base + g.member;
+          const wordW = members?.[g.member]?.wasm ?? "i32";
+          w.byte(OP_LOCAL_GET).u32(wordSlot);
+          this.emitWidthCast(wordW, "i32");
+          w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
         } else {
-          w.byte(OP_I32_CONST).s32(0);
-          w.byte(OP_LOCAL_SET).u32(wordSlot);
+          // Member form: bump the freshly loaded word in `reg`.
+          const dupInstr = instr.k === "dupGuarded" ? instr : undefined;
+          const regIdx = dupInstr !== undefined ? this.wIdx(dupInstr.reg) : undefined;
+          const regW0 = dupInstr !== undefined ? this.fn.locals[dupInstr.reg]?.wasm : undefined;
+          const regW = regW0 === "none" || regW0 === undefined ? "i32" : regW0;
+          if (regIdx !== undefined) {
+            w.byte(OP_LOCAL_GET).u32(regIdx);
+            this.emitWidthCast(regW, "i32");
+            w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+          }
+        }
+      } else {
+        const wordSlot = base + g.member;
+        const wordW = members?.[g.member]?.wasm ?? "i32";
+        w.byte(OP_LOCAL_GET).u32(wordSlot);
+        this.emitWidthCast(wordW, "i32");
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        // Zero the word in its own valtype so the released pointer cannot
+        // survive as a stale handle the next variant misreads.
+        switch (wordW) {
+          case "i64":
+            w.byte(OP_I64_CONST).s64(0n);
+            w.byte(OP_LOCAL_SET).u32(wordSlot);
+            break;
+          case "f64":
+            w.byte(OP_F64_CONST).f64(0);
+            w.byte(OP_LOCAL_SET).u32(wordSlot);
+            break;
+          case "f32":
+            w.byte(OP_F32_CONST).f32(0);
+            w.byte(OP_LOCAL_SET).u32(wordSlot);
+            break;
+          default:
+            w.byte(OP_I32_CONST).s32(0);
+            w.byte(OP_LOCAL_SET).u32(wordSlot);
+            break;
         }
       }
       w.byte(OP_END);

@@ -1321,8 +1321,18 @@ Refused, each naming the carrier and the boxing alternative in a pointed
 E0223 diagnostic (the inline family's code): a `Map` value side (the slots
 are reference-sized words — the message spells the `Map[i32, BoxedOpt]`
 -over-`struct BoxedOpt { v: ... }` alternative; a `Set` element rides the
-key law's member-wise boxing instead) and a `dyn Trait` box (the box
-stores one reference). The `pub fn` export and `extern`
+key law's member-wise boxing instead). A `dyn Trait` box rides the lawful
+side of both layouts: the box-at-the-cast lever spells the enum's group
+into the carrier's capture span member-wise (the closure-capture law
+above), the vtable thunk reads it back member-wise, and the box's disposal
+releases a guarded handle word under the captured group's own tag — the
+box itself is the identity the vtable carrier needs. The one refusal the
+box keeps is at the vtable's materialization: a trait requirement taking
+`mut self` (the borrowed dispatch would have no place to write the
+mutation back to — a group crosses the call ABI by value — so the
+requirement's writes would be silently lost; take the requirement by
+`self`, or hold the enum in a heap struct and box that). The `pub fn`
+export and `extern`
 boundaries refuse an inline enum unless the build states
 `[abi] canonical = "flat"` — the flat wire carries the group as its own
 member expansion (the variant tag plus the payload words, the wasm
