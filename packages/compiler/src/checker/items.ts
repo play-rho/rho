@@ -12,12 +12,10 @@ import {
   IfExpr,
   ImplDecl,
   Module,
-  Param,
   PathExpr,
   SliceExpr,
   StructDecl,
   TraitDecl,
-  Item,
   TraitMethodSig,
   TypeExpr,
   TypeParamBound, ExternTypeDecl } from "../ast.js";
@@ -2681,22 +2679,11 @@ return class extends Base {
       if (!this.exportMarkedType(item, module)) continue;
       const registered = this.ctx.lookup(item.name);
       if (registered === undefined) continue;
-      if (item.kind === "StructDecl" && registered.kind === "struct") {
-        // The exported type's own shape crosses: its fields' enums ride the
-        // boundary carve-out (boxed layout) beside the closure walk.
+      if ((item.kind === "StructDecl" && registered.kind === "struct") ||
+          (item.kind === "EnumDecl" && registered.kind === "enum")) {
+        // The exported type's own shape crosses: its enums ride the carve-out.
         markBoundaryEnums(this, registered);
-        exportClosureWalk(
-          this,
-          exportedTypeClosureVoice(this, item.name, item.nameSpan),
-          registered,
-        );
-      } else if (item.kind === "EnumDecl" && registered.kind === "enum") {
-        markBoundaryEnums(this, registered);
-        exportClosureWalk(
-          this,
-          exportedTypeClosureVoice(this, item.name, item.nameSpan),
-          registered,
-        );
+        exportClosureWalk(this, exportedTypeClosureVoice(this, item.name, item.nameSpan), registered);
       }
     }
   }
@@ -2796,10 +2783,8 @@ return class extends Base {
           registered.def.typeId,
           // A generic declaration's instances stay boxed (the knob's law);
           // the declaration's own template def re-lays here too. A
-          // boundary-named enum keeps the boxed layout (the carve-out: the
-          // boundary wire spells heap composites).
-          forceBoxedIfGuardedName(item.name) ||
-            (item.typeParams?.length ?? 0) > 0 ||
+          // boundary-named enum keeps the boxed layout (the carve-out).
+          forceBoxedIfGuardedName(item.name) || (item.typeParams?.length ?? 0) > 0 ||
             boundaryBoxedName(this, item.name),
         );
         registered.def.variants = updated.variants;
