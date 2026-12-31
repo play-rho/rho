@@ -13,14 +13,17 @@
 /// conv2dValid, conv2dSame and maxpool2d (conv.rho), add, sub, hadamard,
 /// scale, relu, sigmoid, tanh and softmax (elementwise.rho),
 /// denseBackward, conv2dBackward and maxpool2x2Backward (backward.rho),
-/// mseGrad, softmaxCrossEntropy and softmaxCrossEntropyGrad (losses.rho)
-/// and sgdStep, sgdMomentumStep and adamStep (optim.rho) — the receiver
-/// the free spellings took first is the dot's left side now. The
-/// builders stay free: ofShape, zeros, xavierInit and heInit construct a
-/// matrix (no matrix to ask yet); trainLoop drives a caller closure; the
-/// vector primitives (argmax, sum, mean, mse) run on plain f32 arrays;
-/// errMsg reads the error — all the receiver-less surface the module
-/// keeps free.
+/// mseGrad, softmaxCrossEntropy, softmaxCrossEntropyGrad, bceLoss,
+/// bceGrad, l1Loss, l1Grad, huberLoss and huberGrad (losses.rho) and
+/// sgdStep, sgdMomentumStep, sgdNesterovStep, adamStep, adamWStep and
+/// rmspropStep (optim.rho) — the receiver the free spellings took first
+/// is the dot's left side now. The builders stay free: ofShape, zeros,
+/// xavierInit and heInit construct a matrix (no matrix to ask yet);
+/// trainLoop and trainLoopScheduled drive a caller closure (the
+/// scheduled loop's rates come from lrStepDecay, lrCosine and
+/// lrWarmupCosine); the vector primitives (argmax, sum, mean, mse) run
+/// on plain f32 arrays; errMsg reads the error — all the receiver-less
+/// surface the module keeps free.
 ///
 /// THE TENSOR. One `Matrix` is `{ rows, cols, data }`: row-major f32 storage,
 /// element (r, c) at data[r * cols + c]. The fields are public and are the
@@ -89,7 +92,9 @@
 ///                  padding needs a center, or is larger than its input;
 ///   BadParams      an optimizer hyperparameter outside its documented
 ///                  domain (adam's step count below 1, a beta outside
-///                  [0, 1), a negative epsilon).
+///                  [0, 1), a negative epsilon, rmsprop's decay outside
+///                  [0, 1)), a BCE probability or target weight outside
+///                  [0, 1], or a Huber delta at or below zero.
 /// Claims that need no answer are total: `sum` of an empty vector is 0.0,
 /// relu/sigmoid/tanh/scale/transpose/softmax cannot fail, sgdStep's and the
 /// momentum step's hyperparameters have no invalid value, and trainLoop
@@ -111,17 +116,26 @@
 /// reference written in the same order reproduces the result bit for bit.
 /// The optimizers carry their state as VALUES, never globals (rho has
 /// none): sgdStep needs none and answers the new parameter, sgdMomentumStep
-/// takes the velocity in and answers (parameter, velocity) out, adamStep
-/// takes (m, v, t) in and answers (parameter, m, v) out — the same shape
-/// std/random's streams use, so a saved copy replays the identical
-/// trajectory. Like every op in the unit the optimizers allocate fresh
-/// outputs and never touch their arguments (the dense-style fresh-output
-/// law); the per-step cost is one new Matrix per returned state.
+/// and sgdNesterovStep take the velocity in and answer (parameter,
+/// velocity) out (the Nesterov step's delta reads the updated velocity,
+/// PyTorch's lookahead spelling), adamStep and adamWStep take (m, v, t)
+/// in and answer (parameter, m, v) out — adamWStep the same state with
+/// the decoupled weight decay landing before the moments — and
+/// rmspropStep takes the averaged square in and answers (parameter, v)
+/// out, the same shape std/random's streams use, so a saved copy replays
+/// the identical trajectory. Like every op in the unit the optimizers
+/// allocate fresh outputs and never touch their arguments (the
+/// dense-style fresh-output law); the per-step cost is one new Matrix
+/// per returned state.
 ///
 /// THE LOOP LAW. trainLoop runs a full-batch epoch closure `epochs` times
 /// and answers (first loss, last loss) — the smallest loop that pins a
 /// trajectory's endpoints; every architecture's specifics stay in the
-/// closure the caller writes.
+/// closure the caller writes. trainLoopScheduled is the same walk with a
+/// learning-rate schedule: the schedule answers each epoch's rate (the
+/// lrStepDecay / lrCosine / lrWarmupCosine family in optim.rho, closed
+/// over its hyperparameters) and the step closure receives it, the same
+/// (first, last) pair coming back.
 ///
 /// Deterministic behavior: every function is a pure function of its inputs
 /// (the init pair of dimensions and state); no input traps, and every run
@@ -262,6 +276,18 @@ fn paramsP(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
   Err(NnErr.BadParams(msg))
 }
 
+fn paramsDD(msg: string) -> Result[(Matrix, Matrix), NnErr] {
+  Err(NnErr.BadParams(msg))
+}
+
+fn paramsM(msg: string) -> Result[Matrix, NnErr] {
+  Err(NnErr.BadParams(msg))
+}
+
+fn paramsF(msg: string) -> Result[f32, NnErr] {
+  Err(NnErr.BadParams(msg))
+}
+
 // The Shape twins of the backward/optimizer calls, one per tuple shape
 // they travel in (same law as the scalar twins above).
 fn shapeDW(msg: string) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
@@ -333,6 +359,28 @@ pub fn trainLoop(epochs: i32, step: () -> f32) -> (f32, f32) {
   let mut e = 1;
   while e < epochs {
     last = step();
+    e += 1;
+  }
+  (first, last)
+}
+
+/// The scheduled training loop: the same full-batch walk trainLoop runs,
+/// with a learning-rate schedule over the 0-based epoch index —
+/// `schedule` (the lrStepDecay / lrCosine / lrWarmupCosine family, closed
+/// over its hyperparameters) answers epoch `e`'s rate and `step` receives
+/// it and returns the epoch's loss. The pair (first loss, last loss)
+/// comes back, the trajectory's two endpoints, exactly what a
+/// converged-training pin needs. An epoch count below 1 runs no step and
+/// answers (0.0, 0.0); the schedule is never asked past the last epoch.
+pub fn trainLoopScheduled(epochs: i32, schedule: (i32) -> f32, step: (f32) -> f32) -> (f32, f32) {
+  if epochs < 1 {
+    return (0.0, 0.0);
+  }
+  let first = step(schedule(0));
+  let mut last = first;
+  let mut e = 1;
+  while e < epochs {
+    last = step(schedule(e));
     e += 1;
   }
   (first, last)
