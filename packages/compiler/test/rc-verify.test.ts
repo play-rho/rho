@@ -316,6 +316,61 @@ describe("rc: verifier error branches over crafted IR", () => {
     );
   });
 
+  it("heap loadPacked survived rc-insert: a packed handle read with no dupReg", () => {
+    // The direct element read's handle word (the struct-array lever's
+    // `ps[j].name` over a heap field): rc-insert rewrites the loadPacked's
+    // `heap: true` flag to the dupReg (the loadField law's twin), so the
+    // crafted fixture flips the flag back on — a survivor is an insert-pass
+    // bug the verifier refuses here the same way it refuses a heap
+    // loadField or loadPayload.
+    const res = check(`
+      struct Named { name: string }
+      fn main() -> i32 {
+        let mut ps: Array[Named] = [];
+        let mut i = 0;
+        while i < 4 { ps.push(Named { name: "n\${i}" }); i += 1; }
+        let mut t = 0;
+        let mut j = 0;
+        while j < 4 { t += ps[j].name.len(); j += 1; }
+        t
+      }
+    `);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    const ir = lowerModule(res);
+    runPassPipeline(ir, pipelineConfigOf({ opt: "speed" }), undefined, undefined, {
+      only: ["rc-insert"],
+    });
+    let flipped = 0;
+    for (const fn of ir.funcs) {
+      const walk = (instrs: IrInstr[]): void => {
+        for (const instr of instrs) {
+          if (instr.k === "loadPacked") {
+            // Mark the packed load as the raw heap load the pass exists to
+            // prevent — the flag rc-insert stripped when it inserted the dup.
+            (instr as { heap?: boolean }).heap = true;
+            flipped += 1;
+          } else if (instr.k === "if") {
+            walk(instr.then);
+            walk(instr.else);
+          } else if (instr.k === "while") {
+            walk(instr.condInstrs);
+            walk(instr.body);
+          } else if (instr.k === "blockScope") {
+            walk(instr.body);
+          }
+        }
+      };
+      walk(fn.body);
+    }
+    assert.ok(flipped >= 1, "fixture expected the lever's packed handle read");
+    const verify = verifyRcBalance(ir);
+    assert.equal(verify.ok, false);
+    assert.ok(
+      verify.diagnostics.some((d) => d.message.includes("heap loadPacked survived rc-insert (missing dupReg)")),
+      JSON.stringify(verify.diagnostics),
+    );
+  });
+
   it("dupReg on non-owned slot: a dupReg over a consumed slot", () => {
     const verify = verifyAfterMutation('fn main() -> i32 { let s = "x" + "y"; return s.len(); }', (body) => {
       // After the consuming concat call, `dupReg` the operand it consumed.
