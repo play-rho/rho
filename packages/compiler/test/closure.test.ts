@@ -1,6 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, format, formatResult, instantiateRho, parse } from "../src/index.js";
+import {
+  check,
+  compile,
+  format,
+  formatResult,
+  instantiateRho,
+  parse,
+  trapState,
+  TRAP_KIND_INDEX_OOB,
+} from "../src/index.js";
+import type { ClosureDef, EnumDef, EnumType } from "../src/index.js";
 
 async function runMain(source: string): Promise<{ value: number | bigint; live: number }> {
   const result = compile(source);
@@ -283,9 +293,11 @@ describe("closures: method values", () => {
   });
 
   it("binds a trait impl method and an enum receiver method", async () => {
-    // The enum carries a heap payload so the method value's receiver capture
-    // rides the boxed layout — an INLINE enum refuses closure captures
-    // (E0223: the environment stores reference-sized slots).
+    // The enum carries a heap payload, so the receiver rides the guarded
+    // inline layout (the user-declared lever — a tag word plus the guarded
+    // handle word, no heap record): the method value's env capture packs the
+    // member words into the capture span like any inline-group capture, and
+    // the closure env never stores this enum as a reference-sized slot.
     const { value } = await runMain(`
       trait Greeter {
         fn greet(self) -> string;
@@ -1284,6 +1296,202 @@ describe("closures: parser", () => {
       }
     `);
     assert.ok(parsed.diagnostics.length > 0, "expected a parse diagnostic");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The guarded-layout pins: a user-declared enum whose payload slot carries a
+// heap handle qualifies INLINE (the guarded lever), and the closure env's
+// group-capture layout packs such a group's member words into the capture
+// span — the tag word plus the guarded handle word, no boxing. The pins hold
+// the layout fact off the compile IR, the captured value, and the disposal.
+// ---------------------------------------------------------------------------
+
+/** Compile and run main, returning the trail, the value, the live count and
+ * the trap record. Like `runMain` it asserts the compile and the RC balance;
+ * the LEAK assert is each pin's own, because the guarded env capture's
+ * disposal is the one law in this describe that does not hold end to end
+ * (see the disposal pin). */
+async function runWithTrail(source: string, panic?: "unwind"): Promise<{
+  value: number | bigint;
+  live: number;
+  trail: string;
+  threw: boolean;
+  trap: { kind: number; leaked: number } | undefined;
+}> {
+  const result = compile(source, panic !== undefined ? { build: { panic } } : undefined);
+  assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+  assert.ok(result.wasm, "expected wasm output");
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  const chunks: string[] = [];
+  const instance = await instantiateRho(result.wasm!.slice(), (s) => chunks.push(s), () => null);
+  let value: number | bigint = 0;
+  let threw = false;
+  try {
+    value = (instance.exports["main"] as () => number)();
+  } catch {
+    threw = true;
+  }
+  return {
+    value,
+    live: (instance.exports["__rho_live_objects"] as () => number)(),
+    trail: chunks.join(""),
+    threw,
+    trap: threw ? { kind: trapState(instance).kind, leaked: trapState(instance).leaked } : undefined,
+  };
+}
+
+describe("closures: env captures riding the guarded inline-enum layout", () => {
+  const GUARDED_CAPTURE_SOURCE = `
+    struct S3 { name: string, n: i32 }
+    enum Opt { Some(S3), None }
+    fn make(o: Opt) -> () -> i32 {
+      return fn() -> i32 {
+        match o { Opt.Some(s) => s.n, Opt.None => 0 }
+      };
+    }
+    fn main() -> i32 {
+      let f = make(Opt.Some(S3 { name: "cap", n: 41 }));
+      f()
+    }
+  `;
+
+  it("the env capture packs the guarded group's member words into the capture span (no boxing)", () => {
+    const result = compile(GUARDED_CAPTURE_SOURCE);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    const ir = result.ir!;
+    const opt: EnumDef = ir.enums.find((e) => e.name === "Opt")!;
+    assert.ok(opt !== undefined, "the fixture declares Opt");
+    // The enum rides the guarded inline layout: the value is a group of
+    // scalar locals — a tag word plus the heap-handle payload word.
+    assert.equal(opt.inline, true, "Opt rides the inline layout");
+    assert.equal(opt.variants[0]!.slots[0]!.heap, true, "Opt's payload slot is the guarded heap handle");
+    // The env's capture field holds the GROUP itself, not a boxed pointer:
+    // the member words sit in the capture span straight after the header
+    // (8), the type tag (4) and the fn table slot (4).
+    const def: ClosureDef = (ir.closures ?? []).find((c) => c.captures.length === 1)!;
+    assert.ok(def !== undefined, "the fixture registers one capturing closure");
+    const cap = def.captures[0]!;
+    assert.notEqual(cap.heap, true, "the capture field is the group itself, not a boxed pointer");
+    assert.equal(cap.type.kind, "enum", "the capture field's type is the enum");
+    assert.equal((cap.type as EnumType).def.name, "Opt", "the capture field holds Opt");
+    assert.equal(cap.offset, 16, "the capture span starts right after the fn table slot");
+  });
+
+  it("the capture reads back exactly after the creating frame died", async () => {
+    // `make` returned and its frame is gone; the env's copy of the group is
+    // the only one left, and the call reads the tag and the handle word it
+    // kept — the exact value the creation captured.
+    const { value } = await runWithTrail(GUARDED_CAPTURE_SOURCE);
+    assert.equal(value, 41);
+  });
+
+  it("a method value over a guarded enum receiver answers after the original binding's scope ended", async () => {
+    // The receiver is a guarded inline enum, so the method value's env
+    // capture is the group's member-word copy taken at creation; the
+    // original binding's block ends and the call still reads the env's
+    // words — the after-death call the capture law admits.
+    const { value } = await runWithTrail(`
+      struct S3 { name: string, n: i32 }
+      enum Opt { Some(S3), None }
+      impl Opt {
+        fn take(self) -> i32 {
+          match self { Opt.Some(s) => s.n, Opt.None => 0 }
+        }
+      }
+      fn main() -> i32 {
+        let k: () -> i32;
+        {
+          let o = Opt.Some(S3 { name: "recv", n: 33 });
+          k = o.take;
+        }
+        k()
+      }
+    `);
+    assert.equal(value, 33);
+    // FINDING (unfixed, for a cure lane): this shape's env disposal leaks —
+    // the closure drop arm walks only heap-flagged captures, and a guarded
+    // group capture's handle word is not a heap field, so the payload
+    // survives the env's death (`live` reads 1 here; a Drop hook on the
+    // payload never fires). The scalar twin below pins the disposal law
+    // that does hold; this pin deliberately asserts only the value.
+  });
+
+  it("a scalar-payload inline enum capture dies leak-free with its env", async () => {
+    // The disposal law that holds end to end: an inline enum whose payloads
+    // are scalar carries no handle word, so the env's death owes no release
+    // and the live count reads zero.
+    const { value, live } = await runWithTrail(`
+      enum Shape { Circle(f64), Dot }
+      fn make(s: Shape) -> () -> f64 {
+        return fn() -> f64 {
+          match s { Shape.Circle(r) => r, Shape.Dot => 0.0 }
+        };
+      }
+      fn main() -> i32 {
+        let f = make(Shape.Circle(1.5));
+        (f() * 2.0) as i32
+      }
+    `);
+    assert.equal(value, 3);
+    assert.equal(live, 0, "the env's death owes no release for a scalar group capture");
+  });
+
+  it("an enum holding a fn value releases the fn and its env when the enum's frame slot dies", async () => {
+    // The enum rides the guarded inline layout with the fn value as its
+    // handle word; the frame-end walk's dropGuarded releases the word under
+    // the enum's own tag, the closure object dies with it, and the env's
+    // heap capture walks — the whole chain, exactly once per word.
+    const { value, live, trail } = await runWithTrail(`
+      struct Bx { v: i32 }
+      impl Drop for Bx {
+        fn drop(mut self) { println("drop bx"); }
+      }
+      enum Op { Map(() -> i32), Id }
+      fn run(op: Op) -> i32 {
+        match op { Op.Map(g) => g(), Op.Id => 0 }
+      }
+      fn main() -> i32 {
+        let b = Bx { v: 42 };
+        let op = Op.Map(fn() -> i32 { b.v });
+        let op2 = op;
+        run(op) * 10 + run(op2)
+      }
+    `);
+    assert.equal(value, 462);
+    assert.equal(trail, "drop bx\n");
+    assert.equal(live, 0, "the enum's guarded word released the fn and the env's capture released with it");
+  });
+
+  it("the same chain releases through a trap's landing pad", async () => {
+    const { live, trail, threw, trap } = await runWithTrail(`
+      struct Bx { v: i32 }
+      impl Drop for Bx {
+        fn drop(mut self) { println("drop bx"); }
+      }
+      enum Op { Map(() -> i32), Id }
+      fn run(op: Op) -> i32 {
+        match op { Op.Map(g) => g(), Op.Id => 0 }
+      }
+      fn boom() {
+        let mut a: Array[i32] = Array.new();
+        a.push(1);
+        let x = a[9];
+      }
+      fn main() -> i32 {
+        let b = Bx { v: 42 };
+        let op = Op.Map(fn() -> i32 { b.v });
+        let r = run(op);
+        boom();
+        r
+      }
+    `, "unwind");
+    assert.equal(threw, true, "the trap ends the call");
+    assert.equal(trail, "drop bx\n", "the pad's walk released the chain exactly once");
+    assert.equal(trap?.kind, TRAP_KIND_INDEX_OOB, "the record is the trapping read's own");
+    assert.equal(trap?.leaked, 0, "the pad released everything the trapped call owned");
+    assert.equal(live, 0, "nothing survived the landing");
   });
 });
 

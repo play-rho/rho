@@ -29,12 +29,15 @@ import {
 } from "../src/index.js";
 import { pipelineConfigOf, runPassPipeline } from "../src/pipeline.js";
 import { buildUnwindPads } from "../src/unwind.js";
-import type { IrFunc, IrModule } from "../src/index.js";
+import type { EnumDef, IrFunc, IrModule } from "../src/index.js";
 
-/** Compile a program under a panic mode; fail loudly on diagnostics. */
+/** Compile a program under a panic mode; fail loudly on diagnostics and on
+ * an unbalanced RC walk — every runtime pin here rides a build whose books
+ * the balance verifier names clean. */
 function compileOk(source: string, panic: "abort" | "unwind") {
   const result = compile(source, { build: { panic } });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.equal(result.rcVerify?.ok, true, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
   return result.wasm!;
 }
 
@@ -1006,5 +1009,206 @@ describe("unwind: the landing-pad refusal ladder (E9001)", () => {
     assert.deepEqual(result.diagnostics.map((d) => d.message), [
       `pad defer: dupReg on non-owned slot '${heap.name}'`,
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The guarded-layout pins: a user-declared enum whose payload slot carries a
+// heap handle qualifies INLINE (the guarded lever — a tag word plus the
+// guarded handle word, no heap record), and the audit's two rides over a
+// trap had no fixture: a defer whose capture is such a group, and the boxed
+// enum whose variant slot embeds the group member-wise (the disposal walk's
+// embedded twin). Every pin asserts the RC balance verifier named the build
+// clean (compileOk's law), the landing's live count, and the exact trail.
+// ---------------------------------------------------------------------------
+
+/** The layout premise behind both fixtures: the payload enum rides the
+ * guarded inline layout and the embedding enum boxes (the nested-guard
+ * refusal), so the fixtures below exercise exactly the rides they name. */
+function assertGuardedFixtureLayouts(ir: { enums: EnumDef[] }): void {
+  const opt = ir.enums.find((e) => e.name === "Opt");
+  assert.ok(opt !== undefined, "the fixture declares Opt");
+  assert.equal(opt.inline, true, "Opt rides the inline layout");
+  assert.equal(opt.variants[0]!.slots[0]!.heap, true, "Opt's payload slot is the guarded heap handle");
+  const outer = ir.enums.find((e) => e.name === "Outer");
+  if (outer === undefined) return;
+  assert.notEqual(outer.inline, true, "Outer boxes (the nested-guard refusal)");
+  assert.equal(outer.variants[0]!.slots[0]!.heap, false, "Outer's slot embeds the group, not a pointer");
+  assert.equal(outer.variants[0]!.slots[0]!.type.kind, "enum", "Outer's slot embeds the guarded enum member-wise");
+}
+
+describe("unwind: a defer whose capture rides the guarded inline-enum layout", () => {
+  const GUARDED_DEFER_SOURCE = [
+    "struct S3 { name: string, n: i32 }",
+    "enum Opt { Some(S3), None }",
+    "fn show(o: Opt) {",
+    "  match o {",
+    "    Opt.Some(s) => println(\"defer saw\", s.n, s.name),",
+    "    Opt.None => println(\"defer saw none\"),",
+    "  }",
+    "}",
+    "fn boom() {",
+    "  println(\"boom enter\");",
+    "  let mut a: Array[i32] = Array.new();",
+    "  a.push(1);",
+    "  let x = a[9];",
+    "}",
+    "pub fn probe() -> i32 { 41 }",
+    "fn main() -> i32 {",
+    "  let o = Opt.Some(S3 { name: \"payload\", n: 7 });",
+    "  defer show(o);",
+    "  boom();",
+    "  0",
+    "}",
+  ].join("\n");
+
+  it("the fixtures' enums ride the layouts the pins name", () => {
+    const result = compile(GUARDED_DEFER_SOURCE, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assertGuardedFixtureLayouts(result.ir!);
+  });
+
+  it("a trap mid-frame replays the defer exactly once with the exact payload value; the landing releases everything", async () => {
+    const wasm = compileOk(GUARDED_DEFER_SOURCE, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    // The defer's capture copied the guarded group member-wise at
+    // registration; the pad's guarded replay read it back exactly once —
+    // tag and handle both — and the frame's own binding dropped with it.
+    assert.equal(audit(chunks), "boom enter\ndefer saw 7 payload\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0, "the pad released the frame's group binding and its payload");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+    // The instance stays usable: the next entry answers and starts clean.
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+  });
+
+  it("under abort the same program is today's shape: no replay, no cleanup, the leak counted", async () => {
+    const wasm = compileOk(GUARDED_DEFER_SOURCE, "abort");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    assert.deepEqual(audit(chunks), "boom enter\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.ok(state.leaked >= 1, `the frame's group binding and its payload survive (${state.leaked})`);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), state.leaked);
+  });
+
+  it("the natural replay at the scope's end runs the defer once and leaks nothing", async () => {
+    const source = [
+      "struct S3 { name: string, n: i32 }",
+      "enum Opt { Some(S3), None }",
+      "fn show(o: Opt) {",
+      "  match o {",
+      "    Opt.Some(s) => println(\"defer saw\", s.n, s.name),",
+      "    Opt.None => println(\"defer saw none\"),",
+      "  }",
+      "}",
+      "fn main() -> i32 {",
+      "  let o = Opt.Some(S3 { name: \"payload\", n: 7 });",
+      "  defer show(o);",
+      "  0",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.equal((instance.exports["main"] as () => number)(), 0);
+    // The natural replay ran the defer exactly once — the pad's guard skips
+    // the disarmed registration at the function's own end.
+    assert.equal(audit(chunks), "defer saw 7 payload\n");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+});
+
+describe("unwind: a boxed enum whose variant slot embeds a guarded group", () => {
+  // The nested-guard refusal boxes any enum whose payload embeds a guarded
+  // inline enum, and the disposal walk's enum arm releases each embedded
+  // group's handle words under the embedded enum's OWN tag ((mask >> tag) & 1
+  // — the struct-field law's twin). The fixture holds the boxed enum over a
+  // live payload and pins the walk's release on every death path.
+  const BOXED_OVER_GUARDED_SOURCE = [
+    "struct S3 { name: string, n: i32 }",
+    "impl Drop for S3 {",
+    "  fn drop(mut self) { println(\"drop inner\", self.name); }",
+    "}",
+    "enum Opt { Some(S3), None }",
+    "enum Outer { Hold(Opt), Empty }",
+    "pub fn probe() -> i32 { 41 }",
+    "fn boom() {",
+    "  println(\"boom enter\");",
+    "  let mut a: Array[i32] = Array.new();",
+    "  a.push(1);",
+    "  let x = a[9];",
+    "}",
+    "fn main() -> i32 {",
+    "  let outer = Outer.Hold(Opt.Some(S3 { name: \"payload\", n: 5 }));",
+    "  println(\"built\");",
+    "  boom();",
+    "  0",
+    "}",
+  ].join("\n");
+
+  it("the fixtures' enums ride the layouts the pins name", () => {
+    const result = compile(BOXED_OVER_GUARDED_SOURCE, { build: { panic: "unwind" } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assertGuardedFixtureLayouts(result.ir!);
+  });
+
+  it("the natural frame-end release fires the embedded payload's hook exactly once", async () => {
+    const source = BOXED_OVER_GUARDED_SOURCE.replace("  boom();\n", "");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.equal((instance.exports["main"] as () => number)(), 0);
+    assert.equal(audit(chunks), "built\ndrop inner payload\n");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  it("a trap below the embedding frame releases through the pad's walk; nothing left alive", async () => {
+    const wasm = compileOk(BOXED_OVER_GUARDED_SOURCE, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.throws(() => (instance.exports["main"] as () => number)(), WebAssembly.RuntimeError);
+    assert.equal(audit(chunks), "built\nboom enter\ndrop inner payload\n");
+    const state = trapState(instance);
+    assert.equal(state.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(state.leaked, 0, "the pad's drop walked the boxed enum's embedded group");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+    assert.equal((instance.exports["probe"] as () => number)(), 41);
+    assert.deepEqual(trapState(instance), { kind: 0, leaked: 0 });
+  });
+
+  it("an overwrite releases the old embedded words before the new value lands, twice over", async () => {
+    const source = [
+      "struct S3 { name: string, n: i32 }",
+      "impl Drop for S3 {",
+      "  fn drop(mut self) { println(\"drop inner\", self.name); }",
+      "}",
+      "enum Opt { Some(S3), None }",
+      "enum Outer { Hold(Opt), Empty }",
+      "fn main() -> i32 {",
+      "  let mut outer = Outer.Hold(Opt.Some(S3 { name: \"first\", n: 5 }));",
+      "  println(\"built first\");",
+      "  outer = Outer.Hold(Opt.Some(S3 { name: \"second\", n: 6 }));",
+      "  println(\"built second\");",
+      "  outer = Outer.Empty;",
+      "  println(\"emptied\");",
+      "  0",
+      "}",
+    ].join("\n");
+    const wasm = compileOk(source, "unwind");
+    const chunks: string[] = [];
+    const instance = await instantiateRho(wasm.slice(), (s) => chunks.push(s), () => null);
+    assert.equal((instance.exports["main"] as () => number)(), 0);
+    // Each whole-variant replace released the old embedded group exactly
+    // once, under the embedded enum's own tag — the Empty tail released the
+    // second payload, and nothing doubled or survived.
+    assert.equal(audit(chunks), "built first\ndrop inner first\nbuilt second\ndrop inner second\nemptied\n");
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 });
