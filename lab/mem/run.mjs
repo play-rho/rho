@@ -55,9 +55,16 @@ const PAGE = 65536;
 const POPULATIONS = {
   "01-str21-100k": { count: 100000, lawBytes: 48 },
   "02-str109-100k": { count: 100000, lawBytes: 160 },
-  "03-struct1-50k": { count: 50000, lawBytes: 16 },
-  "04-struct3-50k": { count: 50000, lawBytes: 24 },
-  "05-struct8-50k": { count: 50000, lawBytes: 48 },
+  // The struct probes carry their INLINE element laws since the
+  // unboxed-element landing: a plain struct rides Array[T] at its stride
+  // (S1 = 4, S3 = 12, S8 = 32 — no object, no slot word), so the law
+  // column states the stride, and the push-built rows' measured B/obj
+  // reads the doubling ladder + grow staircase on top of it (the boxed
+  // era's law read object + slot; the ladder shape is the same geometric
+  // sum both eras speak).
+  "03-struct1-50k": { count: 50000, lawBytes: 4 },
+  "04-struct3-50k": { count: 50000, lawBytes: 12 },
+  "05-struct8-50k": { count: 50000, lawBytes: 32 },
   "06-bigarray-65536": { count: 65536, lawBytes: 8 },
   "07-bigarray-65537": { count: 65537, lawBytes: 8 },
   "08-bytes-prealloc-64k": { count: 65536, lawBytes: 1.0 },
@@ -70,10 +77,13 @@ const POPULATIONS = {
   "15-result1-100k": { count: 100000, lawBytes: 16 },
   "16-str-append-64k": { count: 0, lawBytes: 0 },
   "17-churn-mixed-200k": { count: 0, lawBytes: 0 },
-  // Round two: 18/19 carry the 48 B P object (the 4 B slot is prose, like
-  // 03-05); 20 carries wrapper 16 + pointee 24 (two objects per element).
-  "18-particles-struct-100k": { count: 100000, lawBytes: 48 },
-  "19-particles-prealloc-100k": { count: 100000, lawBytes: 48 },
+  // Round two: 18/19 carry the inline 32 B stride (the P particle rides
+  // Array[P] unboxed since the landing — the law was the 48 B boxed
+  // object); 20 carries wrapper 16 + pointee 24 (two objects per element —
+  // Option[S3] still boxes; the nullable-pointer design note is the open
+  // face it measures).
+  "18-particles-struct-100k": { count: 100000, lawBytes: 32 },
+  "19-particles-prealloc-100k": { count: 100000, lawBytes: 32 },
   "20-option-struct-100k": { count: 100000, lawBytes: 40 },
   // Round three: the new-surface probes. 21 walks 100k field slots — the
   // per-iteration views are three words and law ZERO extra bytes (4 =

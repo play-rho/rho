@@ -3309,6 +3309,14 @@
    "note": "runtime layout verdict: tight \u2014 93% of hello-world page 1 is the fixed 4 KiB low region plus the wasm floor; prior lanes harvested the allocator wins; the compile-side exponential (the wide string-match chain) is the landing cure in memfoot-matchchain-ab-2026-12-31.json's row"
   },
   {
+   "record": "memfoot-face-retake-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/memfoot-audit.mjs (the seven-program face, unchanged), lab/memfoot-poolscan.mjs (the corpus pruned-tail scan, kept) and lab/mem/run.mjs (the probe suite) under tools/memwatch.py run",
+   "engines": "rho on V8 (in-process instantiate+run); page/live/byte columns load-independent, wall context only",
+   "reason": "the runtime linear-memory audit's remaining faces re-derived on the 12-31 tree: the seven-program face reproduces exactly (auto-fit initial pages, packed segments, the grow policy's documented slack), the pruned-pool tail measures 12172 B corpus-wide with zero page crossings and closes as a refusal (address space below the page floor is free; the only cure is the full compaction machine), and the unboxed-elements lever's gate re-measures on its repaired probes - champion 19 reads 66p against the boxed era's 99p (-33%, the prediction paid), the push-built twin 18 reads 174p against 113p (the scoped-out class's cost, now measured), 20 reads 105p unchanged (the nullable-pointer Option design note is the ranked lever still open)",
+   "note": "the lab/mem/README.md ranking's Next/champion rows predate the unboxed-element landing and now read stale - this record is the current face; the README's owners re-voice it on their next pass"
+  },
+  {
    "record": "ctime-cure-2026-12-31.json",
    "kind": "ab-eras",
    "harness": "node lab/ctime-profile.mjs (the phase profile, kept) on both sides, composed by node lab/ctime-cure-ab.mjs into the cure record; the sides are the post-merge pair lab/results/ctime-profile-postmerge-before-2026-12-31.json (before, the gate reverted to the merge-base vec.ts) and lab/results/ctime-profile-postmerge-after-2026-12-31.json (after, the gate landed) \u2014 master moved under the lane (lane-dogfood2's rho-libs source rewrites) and both sides were re-taken on the merged substrate at 1e65b878a; the day's first pre-merge pair (ctime-profile-2026-12-31.json / ctime-profile-after-2026-12-31.json) stands as history with the same verdict shape",

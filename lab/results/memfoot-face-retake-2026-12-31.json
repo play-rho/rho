@@ -1,0 +1,281 @@
+{
+ "date": "2026-12-31",
+ "tree": "lane-memfoot (master 479dd457a — the lane absorbed master's docs-only merges mid-flight — plus the lane's lab-side retake; no compiler source moved)",
+ "machine": {
+  "node": "v26.15.0",
+  "cpu": "Apple M4 Pro",
+  "os": "Darwin arm64",
+  "cores": 12,
+  "load_1m": "1.9-3.6 across the merged-tree retake legs (the first take rode 4.66-6.0); the probe page/live columns are load-independent, the wall ms are context only"
+ },
+ "what": "the runtime linear-memory audit's remaining faces re-derived on today's tree: the seven-program face re-taken (the recorded pages, segments, pools and pruned tails reproduce exactly; module bytes moved +-40-70 B with the tree's compiler), the pruned-pool tail measured corpus-wide and closed as a refusal, and the unboxed-elements lever's own gate probes repaired and re-measured - the champion's -33% prediction reads paid, the audit's push-built warning reads measured, and the nullable-pointer Option row is what still stands open",
+ "sevenProgramFace": {
+  "method": "node lab/memfoot-audit.mjs (the kept harness, unchanged) under python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300; the record is re-derivable by that one command",
+  "verdict": "every recorded layout fact reproduces: initial pages 1 everywhere (auto-fit exact, heapStart 4160-6928), segments packed (the pruned runs cut from the data section), fir/luma peak 10 pages (the grow policy's documented +1/staircase), leak law live 0 and reentry delta 0 on all eight rows - the recorded audit's face is the current face",
+  "rows": [
+   {
+    "name": "hello-world",
+    "moduleBytes": 4696,
+    "initialPages": 1,
+    "heapStart": 4160,
+    "segments": 2,
+    "segmentBytes": 123,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": {
+     "entries": 1,
+     "bytes": 24
+    }
+   },
+   {
+    "name": "example:collections",
+    "moduleBytes": 11221,
+    "initialPages": 1,
+    "heapStart": 4368,
+    "segments": 2,
+    "segmentBytes": 323,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": {
+     "entries": 1,
+     "bytes": 24
+    }
+   },
+   {
+    "name": "example:word-frequency",
+    "moduleBytes": 15918,
+    "initialPages": 1,
+    "heapStart": 4368,
+    "segments": 2,
+    "segmentBytes": 347,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": null
+   },
+   {
+    "name": "example:json-walk",
+    "moduleBytes": 93624,
+    "initialPages": 1,
+    "heapStart": 6928,
+    "segments": 4,
+    "segmentBytes": 2379,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": {
+     "entries": 13,
+     "bytes": 536
+    }
+   },
+   {
+    "name": "example:atomic-ledger",
+    "moduleBytes": 6646,
+    "initialPages": 1,
+    "heapStart": 4240,
+    "segments": 2,
+    "segmentBytes": 199,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": {
+     "entries": 1,
+     "bytes": 24
+    }
+   },
+   {
+    "name": "example:bigint-counting",
+    "moduleBytes": 23812,
+    "initialPages": 1,
+    "heapStart": 4640,
+    "segments": 2,
+    "segmentBytes": 627,
+    "pagesBefore": 1,
+    "pagesAfter": 1,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": null
+   },
+   {
+    "name": "kernel:fir-small",
+    "moduleBytes": 10607,
+    "initialPages": 1,
+    "heapStart": 4160,
+    "segments": 2,
+    "segmentBytes": 123,
+    "pagesBefore": 1,
+    "pagesAfter": 10,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": {
+     "entries": 1,
+     "bytes": 24
+    }
+   },
+   {
+    "name": "kernel:luma-small",
+    "moduleBytes": 7666,
+    "initialPages": 1,
+    "heapStart": 4160,
+    "segments": 2,
+    "segmentBytes": 123,
+    "pagesBefore": 1,
+    "pagesAfter": 10,
+    "liveAfter": 0,
+    "reentryDeltaPages": 0,
+    "stringPoolPruned": {
+     "entries": 1,
+     "bytes": 24
+    }
+   }
+  ]
+ },
+ "prunedPoolTail": {
+  "face": "heapStart reserves the string pool's WHOLE interning weight; the tree-shaken entries' spans stay zero memory below the heap (strpool.ts's law). The audit named the tail the last unaccounted term; this scan sizes it corpus-wide",
+  "harness": "node lab/memfoot-poolscan.mjs (kept) under python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300",
+  "summary": {
+   "programs": 142,
+   "compiled": 99,
+   "withPrunedTail": 91,
+   "totalWholePoolBytes": 60508,
+   "totalPrunedTailBytes": 12172,
+   "pageCrossingPrograms": 0
+  },
+  "topRows": [
+   {
+    "name": "examples/clock-bench.rho",
+    "whole": 1628,
+    "live": 292,
+    "pruned": 1336,
+    "heapStart": 5728,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   },
+   {
+    "name": "examples/regex-log.rho",
+    "whole": 4252,
+    "live": 3492,
+    "pruned": 760,
+    "heapStart": 8640,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   },
+   {
+    "name": "examples/index-and-conversions.rho",
+    "whole": 1716,
+    "live": 988,
+    "pruned": 728,
+    "heapStart": 5824,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   },
+   {
+    "name": "examples/leaderboard.rho",
+    "whole": 1200,
+    "live": 628,
+    "pruned": 572,
+    "heapStart": 5296,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   },
+   {
+    "name": "examples/route-ledger.rho",
+    "whole": 1336,
+    "live": 764,
+    "pruned": 572,
+    "heapStart": 5440,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   },
+   {
+    "name": "kernels/trap-oob.rho",
+    "whole": 1788,
+    "live": 1228,
+    "pruned": 560,
+    "heapStart": 5888,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   },
+   {
+    "name": "examples/grep.rho",
+    "whole": 1104,
+    "live": 556,
+    "pruned": 548,
+    "heapStart": 5200,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   },
+   {
+    "name": "examples/json-walk.rho",
+    "whole": 2812,
+    "live": 2276,
+    "pruned": 536,
+    "heapStart": 6912,
+    "pagesWhole": 1,
+    "pagesCompacted": 1
+   }
+  ],
+  "constPoolSide": "case-map (the biggest const-pool program measured): heapStart 13056 = align16(constBase 9800 + live const 3244) - the aggregate-constant pool carries no pruned tail of its own on the corpus's heaviest user; the string pool is the whole face",
+  "decision": "REFUSED: the tail is address space, never memory. The pruned spans are absent from the data segments (module bytes already harvested), and heapStart sits far below the 64 KiB page floor on every corpus program (page crossings: 0 of 99 compiled; the corpus max pool whole is 5704 B) - the reservation costs zero real bytes on 100% of the measured corpus. The only cure that reclaims it is full pool compaction (move every live run, rewrite the five exact baked-address carriers: loadStaticString offsets, the trap/trace const immediates, traceNames, the optional externs' three literals, the side-index slots - plus the aggregate-constant bytes' string-leaf pointers, which need per-object pointer-slot records in the IR), a machine across the emit path's load-bearing seams for an average 123 B of unbacked address space per program. The measurement, not the machine, is the record."
+ },
+ "champions": {
+  "context": "lab/mem/README.md's ranking named unboxed struct-array elements the next lever with champion 19 at 99p and a ~65-66p prediction; the lever LANDED on master since (the unboxed-element family: value structs, fixed arrays, inline enums and qualifying heap structs ride Array[T] at their stride), and its own gate probes (18/19) had gone STALE - they spell the get/mutate/set dance the landing turned into the E0217 lost write, so they no longer compiled and the gate loop was open",
+  "repair": "probes 18/19 respelled to the refusal's own cure (the element written in place, 'ps[k].x = v') - representation-neutral again: the integration compiles and pins the same arithmetic under the boxed law and the inline law; run.mjs's law columns updated to the inline representation laws (03/04/05: the S1/S3/S8 strides 4/12/32; 18/19: the P stride 32; 20 unchanged: Option[S3] still boxes, wrapper 16 + pointee 24)",
+  "rows": [
+   {
+    "probe": "19-particles-prealloc-100k",
+    "boxedEra": "99p (the audit's champion number)",
+    "now": "66p",
+    "delta": "-33% pages, the audit's ~65-66p prediction paid exactly (3.2 MiB live in the 4 MiB pow2 class; the 1 MiB in-block waste is the landed class law's own arithmetic)",
+    "gate": "the landing's gate ('do not land if the re-measured 19 shows less than -25%') reads PASSED on the cured tree"
+   },
+   {
+    "probe": "18-particles-struct-100k",
+    "boxedEra": "113p",
+    "now": "174p",
+    "delta": "+54% pages on the push-built shape",
+    "gate": "the audit's push-built warning, now MEASURED: the inline doubling chain walks full 32 B elements (the geometric ladder of class blocks, ~8.4 MB ever-allocated for 3.2 MiB live) where the boxed chain walked 4 B pointers over stable 48 B objects. The lever's claim stays scoped to arena/exact-size populations exactly as the audit wrote it; the ladder shape is the documented doubling law this probe now carries at the inline stride"
+   },
+   {
+    "probe": "20-option-struct-100k",
+    "boxedEra": "105p",
+    "now": "105p",
+    "delta": "+0 (Option[S3] still boxes)",
+    "gate": "the nullable-pointer Option[heapT] design note is the one ranked lever still open; this row is its standing basis (the wrapper is 16 of the element's 44 B, 36%)"
+   }
+  ]
+ },
+ "probeSuiteRetake": {
+  "method": "node lab/mem/run.mjs under python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 600; all 33 probes + 4 workloads judged: exit 0 and live 0 on every row",
+  "verdict": "no row regressed against the recorded R2/R3 faces (01 113p, 02 362p, 13/15 46p, 14 74p, 16 7p, 21-31 byte-identical peaks, 32 46p); the churn probe holds +0 pages (reuse airtight); the accounting table's law column now states the inline strides",
+  "notableRows": {
+   "01-str21-100k": "113p (1.54x the 73p ideal - the documented grow staircase)",
+   "04-struct3-50k": "46p (the inline ladder + staircase at stride 12)",
+   "07-bigarray-65537": "24p (the documented past-the-boundary doubling)",
+   "17-churn-mixed-200k": "1p (+0, the churn law)"
+  }
+ },
+ "mergedTreeRetake": {
+  "at": "master 479dd457a (the lane merged master mid-flight; docs, READMEs, one checker comment and the claims census only - no compiler source rode it)",
+  "legs": "every measurement leg re-run under the same bounded commands on the merged tree's rebuilt compiler: the 37-row probe suite (exit 0, every named row byte-identical - 19 66p, 18 174p, 20 105p, 01 113p, 02 362p, 13/15 46p, 14 74p, 16 7p, 17 1p, 32 46p), the eight-row audit face (field-exact on every row, module bytes included), the pool scan (identical summary: 99 of 142 compiled, 91 pruned tails, 12172 B, 0 page crossings) and the two verification legs above",
+  "verdict": "the record's numbers are the merged tree's numbers - every column reproduced"
+ },
+ "verification": {
+  "claimcheck": "node tools/claimcheck.mjs mem: GREEN=60 RED=0 SKIP=1029 (the filter's unfiltered-gate law: the matching 60 all OK, mem/reentry-reuse and mem/string-cap-word-law among them; SKIP read 1030 on the pre-merge take and moved down one when master's doc-cleaning merge dropped one duplicate probe entry)",
+  "byteidentity": "node tools/byteidentity.mjs --check: exit 0 - no compiler bytes moved (the lane touched lab files only; re-run green on the merged tree)",
+  "fastSuite": "python3 tools/memwatch.py run --process-mib 12288 --tree-mib 24576 --timeout 3600 -- pnpm --filter @play-rho/compiler test:fast - the first leg rode a ~6 loadavg window and red one assertion; two immediate re-runs on the same tree read 7778 tests / 7758 pass / 0 fail / 20 skipped, exit 0, peak 8392 MiB process under the named budget"
+ },
+ "commands": {
+  "sevenProgramFace": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300 -- node lab/memfoot-audit.mjs --json <out>",
+  "poolScan": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300 -- node lab/memfoot-poolscan.mjs --json <out>",
+  "probes": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 600 -- node lab/mem/run.mjs",
+  "fastSuite": "python3 tools/memwatch.py run --process-mib 12288 --tree-mib 24576 --timeout 3600 -- pnpm --filter @play-rho/compiler test:fast"
+ }
+}
