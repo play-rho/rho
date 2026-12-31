@@ -11,22 +11,31 @@
  * self-nondeterministic and excluded from the cross-face comparison (its
  * line says so, never a silent drop).
  *
- *   node lab/capsmooth-diff.mjs <out.json>
+ *   node lab/capsmooth-diff.mjs <out.json> [--compare <baseline.json>]
  *
  * Run once on the before face and once on the after face; the two JSONs
- * diff per label (status, stdout hash, stderr hash, live, ended). Every
- * heavy launch goes under tools/memwatch.py run.
+ * diff per label (status, stdout hash, stderr hash, live, ended). With
+ * --compare, the record embeds the cross-face tally against the baseline
+ * take (per-field drift counts over the programs both faces ran
+ * deterministically) so the after record states the differential
+ * verdict itself. The record names the machine and the window's load —
+ * the identity claim is load-independent, the compile walls are not.
+ * Every heavy launch goes under tools/memwatch.py run.
  */
 
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import os from "node:os";
 import { collectCorpus, nodeLeg } from "../tools/wasmparity.mjs";
 import { compile } from "../packages/compiler/dist/src/index.js";
 import { performance } from "node:perf_hooks";
 
-const outPath = process.argv[2];
+const args = process.argv.slice(2);
+const outPath = args[0];
+const compareIdx = args.indexOf("--compare");
+const comparePath = compareIdx !== -1 ? args[compareIdx + 1] : undefined;
 if (outPath === undefined) {
-  console.error("usage: node lab/capsmooth-diff.mjs <out.json>");
+  console.error("usage: node lab/capsmooth-diff.mjs <out.json> [--compare <baseline.json>]");
   process.exit(1);
 }
 
@@ -123,5 +132,77 @@ for (const entry of programs) {
   records.push(rec);
 }
 
-writeFileSync(outPath, JSON.stringify({ date: new Date().toISOString(), clockImporting, total: records.length, records }, null, 1));
+// The record header: the machine and the window's load, named so the
+// identity verdict rides its own weather. The comparison (when asked)
+// tallies the fields every differential exists to hold: per program, the
+// two faces must agree on the compile result, the run's end class, exit
+// status, stdout and stderr hashes, and the live-object count — over the
+// programs BOTH faces ran deterministically (a program either face found
+// self-nondeterministic is named, never silently dropped).
+const out = {
+  record: "capsmooth differential: the observable face of the whole corpus, two in-process runs per program",
+  date: new Date().toISOString(),
+  machine: {
+    node: process.version,
+    cpu: os.cpus()[0]?.model ?? "unknown",
+    os: `${os.type()} ${os.arch()} ${os.release()}`,
+    loadavg1m: Math.round(os.loadavg()[0] * 100) / 100,
+    loadLabel:
+      "the identity claim is load-independent (byte hashes and exit statuses); the compileWallMs columns carry this window's weather",
+  },
+  method:
+    "the wasmparity corpus plus the perfscan match rungs (10000/20000 arms), compiled once per program through the public compile(), each module run twice in-process on wasmparity's nodeLeg; per program: exit status, stdout/stderr sha256 + bytes, end class, live-object count, bail census",
+  clockImporting,
+  total: records.length,
+  records,
+};
+
+if (comparePath !== undefined) {
+  const base = JSON.parse(readFileSync(comparePath, "utf8"));
+  const byLabel = new Map(base.records.map((r) => [r.label, r]));
+  const fields = ["ended", "status", "stdoutSha", "stderrSha", "live"];
+  const drift = {};
+  const driftedLabels = [];
+  const nondeterministic = [];
+  let compared = 0;
+  let matched = 0;
+  for (const r of records) {
+    const b = byLabel.get(r.label);
+    if (b === undefined || !b.deterministic || !r.deterministic) {
+      if (b !== undefined && (!b.deterministic || !r.deterministic)) {
+        nondeterministic.push({ label: r.label, baseline: b.deterministic === true, face: r.deterministic === true });
+      }
+      continue;
+    }
+    compared++;
+    const diffs = [];
+    if ((b.ok === true) !== (r.ok === true)) diffs.push("ok");
+    for (const f of fields) {
+      if (b.runs[0][f] !== r.runs[0][f]) diffs.push(f);
+    }
+    if (diffs.length === 0) matched++;
+    else {
+      driftedLabels.push(r.label);
+      for (const d of diffs) drift[d] = (drift[d] ?? 0) + 1;
+    }
+  }
+  out.compare = {
+    baseline: comparePath,
+    baselineDate: base.date,
+    baselineTotal: base.total,
+    compared,
+    matched,
+    driftFields: drift,
+    driftedLabels,
+    onlyHere: records.filter((r) => !byLabel.has(r.label)).map((r) => r.label),
+    nondeterministic,
+    verdict:
+      drift === undefined || Object.keys(drift).length === 0
+        ? `${matched}/${compared} compared programs identical (ended, status, stdout sha, stderr sha, live) — zero drift`
+        : `${Object.keys(drift).length} drift faces over ${compared} compared programs: ${JSON.stringify(drift)}`,
+  };
+}
+
+writeFileSync(outPath, JSON.stringify(out, null, 1));
 console.log(`capsmooth differential: ${records.length} programs (${clockImporting} clock-importing) -> ${outPath}`);
+if (out.compare !== undefined) console.log(`capsmooth differential compare: ${out.compare.verdict}`);

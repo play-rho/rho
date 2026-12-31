@@ -101,7 +101,7 @@ const KIND_PHRASE = {
 const MODULE_OWNERS = {
   "form.ts": { decision: 1, label: "decisions 1 and 2 — the structured-SSA form" },
   "looptree.ts": { decision: 1, label: "decision 1 — the loop tree" },
-  "cap.ts": { decision: 1, label: "decision 1 — the substrate's per-function size budget (the layer's shared law)" },
+  "cap.ts": { decision: 8, label: "decision 8 — the substrate's per-function budget at the measured-linear range's edge" },
   "legalize.ts": { decision: 2, label: "decision 2 — the materialization to MIR" },
   "facts.ts": { decision: 3, label: "decision 3 — the declared analyses" },
   "constprop.ts": { step: 2, kind: "driver" },

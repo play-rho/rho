@@ -3435,7 +3435,7 @@
    "kind": "absolute",
    "harness": "lab/perfscan-ladders.mjs (the body-size ladders' compile walls and peak RSS with the phase-attribution legs, every rung under the named bounded budgets)",
    "engines": "compile-time only (in-process V8 compiles of the ladder rungs), one tree, RSS peaks load-independent",
-   "reason": "the optimization-space scan's ladder evidence: the many-functions, match-arm, statement, depth and nesting ladders with per-pass phase attribution — the measurement that names oir-hoist superlinear (exponent ~2.0 in module size), the substrate cap a cliff at the 131072-instruction gate, and memory growth sublinear everywhere",
+   "reason": "the optimization-space scan's ladder evidence: the many-functions, match-arm, statement, depth and nesting ladders with per-pass phase attribution \u2014 the measurement that names oir-hoist superlinear (exponent ~2.0 in module size), the substrate cap a cliff at the 131072-instruction gate, and memory growth sublinear everywhere",
    "note": "measurement-only scan record; the cures it motivates carry their own A/B records, and the depth ladders' refusal at the parser's 600-nesting cap is the recorded language limit"
   },
   {
@@ -3445,7 +3445,7 @@
    "engines": "rho on V8 and wasmtime 52.0.1, the walk and its same-bytes 3n copy reference in one take, the row's own rep counts (400 V8 / 16000 wasmtime), calibrations 0.995-1.001 healthy, load 6.36 5.80 5.56 at start",
    "reason": "the deinterleave3Into twin's own re-take, promised by the resid3into landing: the stored row predating the copyAt declaration kept the same-size join its take rode (the n-byte copy, a third of the row's bytes, the V8 memoryBound cell at the razor 1.5569 miss), and this take measures the family copy op at 3n bytes through the declared baseline and re-judges the row against the corrected join; the evidence take the lane's record cites, not a supersession of the census (the splice is surgical: one row's sizes block, the widened reference, the row's contract entry, the mappings)",
    "note": "the row HOLDS the copy floor on both engines with the corrected baseline: memoryBound 0.5202 V8 / 0.5222 wasmtime against the 1.5 bar (the committed readings were 1.5569 miss V8 and 1.4438 holds wasmtime against the n-byte key), verdict promise-miss -> promise-holds, the committed tally 133 -> 134 pass and 42 -> 41 miss with the judge's failure set byte-identical apart from the row's own line; the widened reference scales per-byte linearly from the n-byte copy (15.6 vs 15.7 GB/s V8, 22.6 vs 21.4 GB/s wasmtime), ck=1566720 byte-identical across every arm, build, engine and every prior take of the row"
-   },
+  },
   {
    "record": "hoistfacts-ab-2026-12-31.json",
    "kind": "ab-eras",
@@ -3483,8 +3483,8 @@
    "kind": "absolute",
    "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-before.json",
    "engines": "compile-time + in-process V8 runs (the wasmparity corpus and the match-ladder rungs on the node engine leg, wasmparity's nodeLeg verbatim), one tree, the runner's footprint peaks load-independent",
-   "reason": "the capmove lane's before-face differential: every corpus program compiled at the 131072 substrate cap, run twice per program for the determinism control, recording exit status, stdout/stderr sha256 and live-object counts — the face the raised-cap face must reproduce",
-   "note": "the A/B's before side; the after side (capsmooth-diff-after2.json, on the cured tree) compares byte-identical per program"
+   "reason": "the capmove lane's before-face differential: every corpus program compiled at the 131072 substrate cap, run twice per program for the determinism control, recording exit status, stdout/stderr sha256 and live-object counts \u2014 the face the raised-cap face must reproduce; taken before master's mid-lane merges (the pre-mathtwins std, a 354-program corpus)",
+   "note": "the A/B's before side; the after side (capsmooth-diff-after2.json, on the cured tree) compares byte-identical per program; the canonical same-std before face is before2"
   },
   {
    "record": "capsmooth-diff-after.json",
@@ -3492,15 +3492,31 @@
    "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-after.json",
    "engines": "compile-time + in-process V8 runs, one tree, the runner's footprint peaks load-independent",
    "reason": "the capmove lane's after-face differential on the raised cap before the rescan cures landed (the intermediate state); the record's twin after2 is the landed face",
-   "note": "superseded by capsmooth-diff-after2.json for the landed face; kept as the intermediate's own reading"
+   "note": "superseded by capsmooth-diff-after2.json for the landed face; kept as the intermediate's own reading; this take also predates the harness's machine block \u2014 the raw shape is its own honesty (the intermediate state's reading, superseded for the landed face by after2)"
   },
   {
    "record": "capsmooth-diff-after2.json",
    "kind": "absolute",
-   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-after2.json",
+   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-after2.json --compare lab/results/capsmooth-diff-before.json",
    "engines": "compile-time + in-process V8 runs, one tree, the runner's footprint peaks load-independent",
-   "reason": "the capmove lane's landed-face differential: the corpus compiled at the 262144 substrate budget with the rescan cures, run twice per program — 354 programs, zero behavior drift against the before face (exit status, stdout sha, stderr sha, trap class, live-object counts), zero self-nondeterminism",
-   "note": "the differential statement the lane's A/B record cites; behavior-preserving includes the match-20000 rung whose optimization face the raise changed"
+   "reason": "the capmove lane's landed-face differential, taken on the merged tree with the machine and load named and the comparison embedded: the corpus compiled at the 262144 substrate budget with the rescan cures, run twice per program",
+   "note": "the canonical pair is before2/after2 (one std tree, two compiler faces \u2014 before2's compare holds that tally); this record's own embedded compare was computed against the FIRST before take, which rode the pre-mathtwins std, so its one stdout line on std/tests/iter_api.rho is the std tree's change, isolated by the old-compiler dist reproducing the raised face's output byte-identical on the merged std (the ab record's stdDriftIsolation)"
+  },
+  {
+   "record": "capsmooth-ab-2026-12-31.json",
+   "kind": "ab-eras",
+   "harness": "the perf-opportunities note's own ladder command per leg (RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 8192 --tree-mib 16384 --timeout 600 -- node <tree>/lab/perfscan-ladders.mjs --phase match <rung>), before dist = master built detached in a throwaway worktree with the current tree's harness overlaid, after = the lane tree; 6 interleaved reps per rung per side across two windows, min per side",
+   "engines": "compile-time only (in-process V8 compiles of the match ladder's phase legs), two dist builds side by side, the ratios the load-controlled claim (the record names the window's weather: loadavg 9.48-21.23, bursts kept in the raw legs)",
+   "reason": "the capmove raise's A/B: the substrate's per-function budget moves to the construction's measured-linear edge (oir/cap.ts, 131072 -> 262144, one constant and one capped counter across the facts gate and the hoist/strength/unroll pre-gates) and the per-loop rescans the live strength pin named cure with it \u2014 the gated layer (bounds+lcgunroll+unroll+hoist+strength) reads 2.23x per 2x body on the raised face where the before face read 0.025x (the cliff: the 220k body paid 36.5 ms where the 110k body beside it paid 1444.1 ms), the ungated faces' own per-2x (constprop 1.8-1.9x, vectorize 1.8-2.0x, emit 1.6x) the control, and the under-cap rungs' wasm byte-identical across the faces (672017 / 528704 bytes)",
+   "note": "the per-pass raised face reads 2.02-2.51x per 2x \u2014 the measured-linear class; behavior held end to end per the capsmooth-diff pair; the strength pin's ceiling and the two 20000-arm stack-safety pins re-pin per the record's pins entry"
+  },
+  {
+   "record": "capsmooth-diff-before2.json",
+   "kind": "absolute",
+   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/capsmooth-diff.mjs lab/results/capsmooth-diff-before2.json --compare lab/results/capsmooth-diff-after2.json (run from the master worktree built detached at 2f99ddd60: its own 131072 compiler dist, its own std tree \u2014 the SAME std the after2 take rode)",
+   "engines": "compile-time + in-process V8 runs (the wasmparity corpus and the match-ladder rungs on the node engine leg, wasmparity's nodeLeg verbatim), one tree, the runner's footprint peaks load-independent; the record names the machine and the window's load",
+   "reason": "the capmove lane's canonical before face, re-taken on the merged std after master's mid-lane merges grew the corpus and changed std (the first before take rode the pre-mathtwins std): every corpus program compiled at the 131072 substrate cap, run twice per program, compared per program against the raised face over the fields the differential holds",
+   "note": "the compare block reads 472 programs compared, 472 identical, drift fields {} \u2014 472/472 compared programs identical (ended, status, stdout sha, stderr sha, live) \u2014 zero drift"
   }
  ]
 }

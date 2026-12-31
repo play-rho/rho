@@ -569,6 +569,80 @@ optimizer — no hybrid, no fallback.
   zero-decline law. A future bail appearing in any census record is a
   finding to widen the substrate for — the treatment side no longer
   exists to absorb it.
+
+## Decision 8 — amendment: the per-function budget rides the measured-linear range (2026-12-31)
+
+The substrate's size gate declined as a cliff. Five gates carried ONE
+duplicated 131072 constant — the facts layer's substrate gate
+(`facts.ts`'s buildSubstrate, the census's `substrate-cap` answer), the
+three per-pass pre-gates (hoist, strength, unroll) that decline before
+building their own form, and `legalize.ts`'s move-repair walk — so a
+220425-instruction body read oir-bounds 5.9 ms where the 110232-
+instruction body beside it read 307.0 ms, while the ungated faces
+(constprop, vectorize, emit) scaled linearly through both faces
+(`lab/notes/perf-opportunities-2026-12-31.md`'s opportunity 2, the
+scan's phase legs in `lab/results/perfscan-ladders-2026-12-31.json`).
+The census first: the declines were already per-function, the
+construction itself measured near-linear through 262144 with no knee
+(`lab/results/facts-cap-curve.json` — the scalar family 2.2x per 2x,
+the match family 2.4-2.6x per 2x, both measured cap-off), and the
+ungated passes construct over-cap bodies without harm. The cliff was
+the budget's VALUE, not a caller gating wrong.
+
+- **One constant, one counter, at the measured span's edge.** The
+  smallest sound version: `src/oir/cap.ts` — `SUBSTRATE_INSTR_CAP` =
+  262144 (the construction's measured-linear edge) and
+  `countBodyInstrs`, the capped early-exit count — shared by the facts
+  substrate gate and the three per-pass pre-gates. The decline keeps
+  its all-or-nothing law: above the budget the conversion refuses by
+  name and the function keeps its original body. What changes is WHERE
+  the valve sits — at the measured span's edge instead of its middle —
+  so the over-budget body's cost is PROPORTIONAL to the under-budget
+  body's where the work is measured-linear, not a discontinuity. The
+  move-repair path keeps its own gate (`legalize.ts`'s REPAIR_INSTR_CAP
+  = 131072 on the MATERIALIZED body): the repair's per-join state
+  unions are the one genuinely quadratic shape in the layer (decision
+  7's soak cure carries the measurement), so its decline stays the hard
+  law at its own value — one bounded-walk principle, two constants,
+  each citing its own record.
+- **The rescans the raise forced live.** Raising the budget turned the
+  strength scaling pin LIVE (the old budget declined its 8000-loop
+  shape and the pin measured the decline, dormant to the slips it
+  exists to catch) and it red: the substrate re-spelling had
+  re-introduced per-loop rescans the dormancy masked. The cures land
+  with the raise: the loop tree owns the per-loop frames
+  (`looptree.ts`'s `frameIdsOf`/`frameBlocksOf` — one distribution pass
+  per form; membership and block order proven identical to the scans
+  they replace on the strength pin's own 205-loop shape,
+  `lab/capsmooth-framecheck.mjs`), strength's pointer-row memo builds
+  once per form, and bounds' straight-stretch predecessor table builds
+  once per pass run. The strength pin's ceiling re-derives to the
+  substrate pass's own curve (the timed wall now carries the pass's own
+  construction; the bound 5 s at 8000 loops — a rescan slip still
+  breaches), and the two 20000-arm stack-safety pins re-pin to the
+  constraint that actually binds their shapes
+  (`substrate-locals-ceiling` — the elision's adoption gate; the raise
+  moved the valve from the size gate to the ceiling the adoption
+  refuses at).
+- **The evidence.** The A/B record
+  (`lab/results/capsmooth-ab-2026-12-31.json`) holds both faces'
+  ladders: the gated layer reads 2.23x per 2x body on the raised face
+  (10k -> 20k arms, min-of-6 interleaved) where the before face read
+  0.025x — the cliff, a 220k body compiling FASTER than the 110k body
+  beside it — with the ungated faces' own per-2x the control
+  (constprop 1.8-1.9x, vectorize 1.8-2.0x, emit 1.6x), and the
+  under-cap rungs' wasm byte-identical across the faces. The
+  differential (`lab/results/capsmooth-diff-before2.json` and
+  `capsmooth-diff-after2.json` — one std tree, two compiler faces; the
+  earlier `before` take rode the pre-mathtwins std and stays as the
+  historical reading, its one cross-take stdout line isolated to the
+  std tree by the old-compiler dist reproducing the raised face's
+  output byte-identical on the merged std) holds the observable face:
+  the corpus plus the match rungs, every program deterministic on its
+  own face, zero drift across the raise (exit status, stdout sha,
+  stderr sha, trap class, live-object counts) — including the
+  match-20000 rung whose optimization face the raise changed.
+
 ## The per-pass table
 
 Generated from the source: `tools/per-pass-table.mjs` reads the oir
@@ -602,11 +676,11 @@ pass for any row to claim.
 
 | pass | home | role (the file's header) | owner (the record) | status |
 | --- | --- | --- | --- | --- |
-| `countBodyInstrs` | packages/compiler/src/oir/cap.ts | The substrate's per-function size budget: ONE constant and ONE capped counter for every gate that declines the structured-SSA conversion for an oversized body — the facts layer's substrate gate (facts.ts's buildSubstrate, which oir-bounds reads through formDeclineOf) and the three per-pass pre-gates (hoist, strength, unroll) that decline before building their own form. | decision 1 — the substrate's per-function size budget (the layer's shared law) | substrate |
 | `lowerToOir` | packages/compiler/src/oir/form.ts | The optimization IR: structured SSA with explicit block arguments, built one MIR function body at a time (spec/internals/optimization-ir.md, decisions 1 and 2). | decisions 1 and 2 — the structured-SSA form | substrate |
 | `loopTreeOf` | packages/compiler/src/oir/looptree.ts | The loop tree over the structured-SSA form: one query object per converted function answering the loop-shape questions the dataflow passes read — which loop a header names, where its exits, latches and breaks are, which values the loop carries (the header's block arguments — the inductions and accumulators), and how the loops nest. | decision 1 — the loop tree | substrate |
 | `legalizeOir` | packages/compiler/src/oir/legalize.ts | The optimization IR's materialization: SSA blocks back to the structured MIR the existing emitter spells (spec/internals/optimization-ir.md, decision 2). | decision 2 — the materialization to MIR | substrate |
 | `oirFacts` | packages/compiler/src/oir/facts.ts | The facts layer: the cross-pass facts computed ONCE over the structured-SSA substrate, behind one query interface every pass reads (numeric-surface.md §4, "The compiler's facts"). | decision 3 — the declared analyses | substrate |
+| `countBodyInstrs` | packages/compiler/src/oir/cap.ts | The substrate's per-function size budget: ONE constant and ONE capped counter for every gate that declines the structured-SSA conversion for an oversized body — the facts layer's substrate gate (facts.ts's buildSubstrate, which oir-bounds reads through formDeclineOf) and the three per-pass pre-gates (hoist, strength, unroll) that decline before building their own form. | decision 8 — the substrate's per-function budget at the measured-linear range's edge | substrate |
 | `oir-constprop` (`oirConstprop`) | packages/compiler/src/oir/constprop.ts | The optimization IR's step-2 pass driver: constant propagation + GVN over the SSA form, per function, with the all-or-nothing bail (spec/internals/optimization-ir.md, decision 4, step 2). | decision 4, step 2 — constant propagation and GVN (the step's driver) | substrate |
 | `foldAndGvn` | packages/compiler/src/oir/fold.ts | The optimization IR's declared-law value rewrites: constant folding and global value numbering over the SSA form (form.ts). | decision 4, step 2 — constant propagation and GVN (the step's rewrite) | substrate |
 | `oir-bounds` (`oirBoundsElision`) | packages/compiler/src/oir/bounds.ts | Bounds and range elision over the structured-SSA form — the pipeline's only bounds step (spec/internals/optimization-ir.md, decision 4, step 3). | decision 4, step 3 — bounds and range elision (the step's driver) | substrate |
