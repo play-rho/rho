@@ -1294,6 +1294,48 @@ describe("end-to-end closures and function values", () => {
     assert.equal(liveObjects, 0);
   });
 
+  it("the Op fixture's enum rides the guarded inline layout and its death releases the fn and the env", async () => {
+    // The audit's layout fact for this fixture: the enum's payload slot
+    // carries the fn value (a heap handle), so the user-declared enum
+    // qualifies INLINE — the guarded lever's tag word plus the guarded
+    // handle word, no heap record — and the frame-end walk's dropGuarded
+    // releases the word under the enum's own tag. The disposal chain then
+    // runs the whole way down: the fn value's closure object dies with the
+    // word, and the env's heap capture releases with the closure. The pins:
+    // the layout off the compile IR, the value through a copy of the enum,
+    // and the live count after the frame slot's death.
+    const layoutSource = `
+      struct Bx { v: i32 }
+      enum Op { Map(() -> i32), Id }
+      fn main() -> i32 { 0 }
+    `;
+    const layout = compile(layoutSource);
+    assert.equal(layout.ok, true, JSON.stringify(layout.diagnostics));
+    const ir = layout.ir!;
+    const op = ir.enums.find((e) => e.name === "Op")!;
+    assert.ok(op !== undefined, "the fixture declares Op");
+    assert.equal(op.inline, true, "Op rides the guarded inline layout");
+    assert.equal(op.variants[0]!.slots[0]!.heap, true, "Op.Map's slot is the guarded heap handle");
+    const { value, liveObjects } = await runMain(`
+      struct Bx { v: i32 }
+      enum Op { Map(() -> i32), Id }
+      fn run(op: Op) -> i32 {
+        match op {
+          Map(g) => g(),
+          Id => 0,
+        }
+      }
+      fn main() -> i32 {
+        let b = Bx { v: 42 };
+        let op = Op.Map(fn() -> i32 { b.v });
+        let op2 = op;
+        run(op) * 10 + run(op2)
+      }
+    `);
+    assert.equal(value, 462);
+    assert.equal(liveObjects, 0, "the enum's death released the fn value and the env's capture");
+  });
+
   it("rejects comparing function values with ==", () => {
     const res = check(`
       fn twice(x: i32) -> i32 { return x * 2; }
