@@ -184,9 +184,9 @@ fn exCheckedDiv() -> string {
 
 fn exCheckedSaturating() -> string {
   let mut out = "";
-  out += "${checked.saturatingAdd(2147483647, 1)}\n";
+  out += "${2147483647.saturatingAdd(1)}\n";
   let min = -2147483647 - 1;
-  out += "${checked.saturatingAdd(min, min)}\n";
+  out += "${min.saturatingAdd(min)}\n";
   out
 }
 
@@ -1261,7 +1261,7 @@ fn main() -> i32 {
   check(s, "bits.u32Decimal", "4294967295\n18446744073709551615\n", exBitsUnsigned());
   check(s, "checked.add", "2147483647\nnone\n", exCheckedAdd());
   check(s, "checked.div", "7\nnone\nnone\n", exCheckedDiv());
-  check(s, "checked.saturatingAdd", "2147483647\n-2147483648\n", exCheckedSaturating());
+  check(s, "checked.SaturatingAdd", "2147483647\n-2147483648\n", exCheckedSaturating());
   check(s, "complex.header", "5.0\n0.9272952180016122\n25.0 0.0\n", exComplexHeader());
   check(s, "complex.conjugate", "3.0 -4.0\n", exComplexConjugate());
   check(s, "math.sqrt", "1.4142135623730951\n", exMathSqrt());
