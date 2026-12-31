@@ -1112,6 +1112,11 @@ class RcInserter {
       const frame = homed[fi]!;
       for (let i = frame.slots.length - 1; i >= 0; i--) {
         const slot = frame.slots[i]!;
+        // The extraResult row's words ride the return's raw push (the
+        // transfer the frame-end mark spells): a return's dropAllFrames
+        // must not release them ahead of the push — the caller's dst2 copy
+        // would read them freed.
+        if (slot === this.fn.extraResult) continue;
         const s = state.get(slot) ?? "uninit";
         if (s === "owned" || s === "maybe") {
           out.push(this.slotDrop(slot));
@@ -1645,6 +1650,21 @@ class RcInserter {
 
     const result = this.walk(this.fn.body, state);
     const out = [...result.instrs];
+    // The extraResult row's words MOVE OUT through every return's raw push
+    // (the emitter pushes the self parameter's final member values after the
+    // declared result; each call site's dst2 collects them): the function
+    // frame end must not release what the returns already handed to the
+    // caller. The row's own lifecycle (each replace releasing the old
+    // variant's payloads, the guard counts pairing) stays intact — only the
+    // final frame-end drop steps aside. A value struct's group row is
+    // untracked, so the mark answers nothing there; an ENUM receiver's row
+    // is a tracked guarded group, and without the mark its frame-end
+    // dropGuarded released the payloads the dst2 copy still held — the
+    // caller then read them freed (the Run arm's array len answered stale
+    // words, the whole-variant replace's loop sum lost every Run term).
+    if (this.fn.extraResult !== undefined) {
+      state.set(this.fn.extraResult, "consumed");
+    }
     // Function frame end: drop params and surviving top-level slots.
     out.push(...this.collectFrameEndDrops(state));
     // The root frame's home list joins the recording (it never pops inside
@@ -2287,6 +2307,16 @@ class RcInserter {
           }
           if (callInstr.dst !== undefined && callInstr.borrowResult !== true) {
             this.initSlot(callInstr.dst, out, state, "owned");
+          }
+          if (callInstr.dst2 !== undefined) {
+            // The mut call's extra-result group (the replaced self's words,
+            // the writeback storeLocal collects member-wise). A value
+            // struct's group locals are untracked scalars — initSlot is a
+            // no-op there — but an ENUM receiver's group is a tracked
+            // guarded group slot: without the init the writeback's guarded
+            // storeLocal read a slot both walks still read uninit, and the
+            // verifier refused the program ("copied before initialization").
+            this.initSlot(callInstr.dst2, out, state, "owned");
           }
           // A borrowed-RESULT element get (the indexed place's element read):
           // the destination holds a non-owning copy of the slot's word — the
@@ -3193,6 +3223,13 @@ export class RcVerifier {
               this.writeSlot(instr.dst);
             }
           }
+          if (instr.dst2 !== undefined) {
+            // The extra-result group's own slot: a tracked guarded group
+            // (the enum receiver's replaced self) holds its words from this
+            // write — the writeback's guarded storeLocal reads it, and the
+            // untracked value-struct group locals writeSlot nothing new.
+            this.writeSlot(instr.dst2);
+          }
           break;
         }
 
@@ -3654,6 +3691,10 @@ export class RcVerifier {
       // nothing releases. The body verification keeps today's law.
       const maybeCounts = this.seedState === undefined;
       for (const [index, s] of this.state) {
+        // The extraResult row's exit state is the transfer, not a leak: its
+        // words ride every return's raw push to the call site's dst2 (see
+        // the inserter's frame-end mark — the same law, this exit's face).
+        if (this.fn.extraResult === index) continue;
         if (s === "owned") {
           this.error(
             `unbalanced RC: slot '${this.slotName(index)}' is never dropped or consumed at function exit`,

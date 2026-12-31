@@ -490,8 +490,14 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
         let over = 0;
         let mut box: Array[State] = Array.new();
         box.push(State.Idle);
-        box[0].advance();
-        let b = box[0].counting();
+        // The element rides the inline layout, so an element read hands the
+        // method a fresh copy of the member words (the E0217 element-read
+        // refusal the mut receiver law spells): the in-place shape binds the
+        // step, mutates the binding, and writes the replace back.
+        let mut it = box[0];
+        it.advance();
+        box[0] = it;
+        let b = it.counting();
         return a * 10 + b + over;
       }
     `);
@@ -874,7 +880,12 @@ describe("the borrowed-receiver surface: dyn dispatch and the whole-variant repl
         return t as i32;
       }
     `);
-    assert.equal(ret, 2664669);
+    // The sum rides the weights: 667 Run terms of 3, the Done terms 2*i for
+    // i = 2, 5, ..., 1997 (666 of them) = 1331334, plus 2001 = 1333335. The
+    // leak counter reads zero at exit: every replace released the old
+    // variant's payloads (the guarded extra-result transfer moves the
+    // replaced self's words to the caller without releasing them).
+    assert.equal(ret, 1333335);
     assert.equal(liveObjects, 0);
   });
 
@@ -895,11 +906,16 @@ describe("the borrowed-receiver surface: dyn dispatch and the whole-variant repl
   });
 
   it("the whole-variant replace refuses a computed value: the variant must be constructed (E0217)", () => {
-    // A boxed enum (a heap payload makes the layout): the replace writes
-    // through the borrowed pointer, so only a constructor spelling is
-    // expressible — a computed value has no slot-by-slot route.
+    // A BOXED enum: the replace writes through the borrowed pointer, so
+    // only a constructor spelling is expressible — a computed value has no
+    // slot-by-slot route. The fixture spells the mask-spill face (33
+    // string-payload variants spill the i32 guard mask, so the enum keeps
+    // the boxed layout an inline-guarded enum no longer rides: the lever's
+    // member-wise replace expresses a computed value there, the refusal is
+    // the borrowed receiver's own law).
+    const variants = Array.from({ length: 33 }, (_, i) => `V${i}(string)`).join(", ");
     expectE0219(
-      `enum E { A(i32), Done(string) }
+      `enum E { ${variants} }
        impl E { fn swap(mut self, other: E) { self = other; } }
        fn main() -> i32 { return 0; }`,
       "cannot assign a computed value to 'self' inside a mut method: the whole-variant replace writes through the borrowed pointer in place, so the new variant must be constructed here — write 'self = E.V(...)' with the variant spelled (bind a computed payload to a local first, then construct)",
