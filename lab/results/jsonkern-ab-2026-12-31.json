@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-31",
+  "what": "the std/json parse cure (the flat tree build — each open container's own growable array becomes the tree payload at close, no arena, no close copy; the fused member close — one walk proves key-sorted with no duplicate run and skips the sort + dedup; the byte-direct scans — skipWs and the digit walks classify the raw byte without the per-byte char conversion and std/text call)",
+  "beforeCommit": "871c04cc0436808371950faa2b8d81c3d9bc3337",
+  "afterCommit": "550fa5c6868e8cf876cd06afaae6241c21058641",
+  "kernel": "lab/kernels/json.rho (the full 1 MiB document)",
+  "method": "calibrated interleaved min-of-rounds, one process: 3 warm-up runs per side, then 12 rounds alternating which side runs first, min per side, the checksum re-verified every run; both sides must print the same checksum; the calibration kernel must read machine-fit and the 1-minute load average must stay under 1.5 at the start and between rounds — a busy window refuses (exit 2, nothing written) unless --loaded-window names the take (the ratio rides advisory; a quiet re-take re-states it)",
+  "window": "loaded-window",
+  "gates": {
+    "calibration": {
+      "verdict": "healthy",
+      "observedMs": 7.9,
+      "referenceMs": 8,
+      "ratio": 0.99
+    },
+    "loadAverageAtStart": 2.58,
+    "loadAverageBetweenRounds": [
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58,
+      2.58
+    ],
+    "loadAverageAtEnd": 2.58,
+    "quietBar": 1.5
+  },
+  "identity": {
+    "checksum": "-3649055892341508324",
+    "identical": true
+  },
+  "v8": {
+    "engine": "node v26.15.0",
+    "rounds": 12,
+    "beforeMs": 27.81,
+    "afterMs": 22.13,
+    "afterPerBefore": 0.8
+  },
+  "wasmtime": {
+    "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+    "protocol": "one warm-up spawn per side, then 5 interleaved spawn rounds (the CLI process start inside every wall, identically on both sides); min per side",
+    "beforeMs": 49.21,
+    "afterMs": 40.19,
+    "ratio": 0.82
+  },
+  "js": {
+    "minMs": 18.9,
+    "note": "the JS twin (lab/kernels/json.mjs) measured in the same window for the ratio context"
+  },
+  "ratios_js_today": {
+    "before": 1.47,
+    "after": 1.17
+  }
+}

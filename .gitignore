@@ -55,6 +55,14 @@ lab/.memdiet-ab-control.rho
 # (lab/csvsize-writer-ab.mjs's header carries the rebuild recipe)
 lab/.csvsize-old/
 
+# The json kernel lane's per-run snapshots: the before-side std tree
+# (lab/jsonkern-ab.mjs re-extracts it from the named commit per run) and
+# the profile harness's instrument std copies (lab/jsonphase-profile.mjs
+# rebuilds them per run) — working state, rewritten per run, never
+# provenance; the committed record JSONs beside them stay tracked
+lab/.jsonkern-old-std/
+lab/.jsonkern-scratch/
+
 # The mem audit's per-run save target (lab/mem/run.mjs --save): a working
 # measurement, rewritten per run, not a provenance record — the committed
 # record JSONs beside it stay tracked.

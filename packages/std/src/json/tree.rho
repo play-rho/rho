@@ -1,52 +1,48 @@
-// The tree builder: the arena walk that turns the scanner's tokens into
-// Json values, members sorted by key bytes.
-
-import "text";
+// The tree builder: turns the scanner's tokens into Json values, members
+// sorted by key bytes.
 
 // ------------------------------------------------------------ the tree --
 //
 // The container recursion of the grammar is driven by an explicit stack of
 // open containers, so document depth is bounded by memory, not by the wasm
 // call stack (a recursive-descent shape overflowed near 400 levels; this
-// one parses 10,000-deep documents). A frame's fields are all scalars, so
-// the frames ride parallel i32 stacks — one word each per open container —
-// and the pending key (a Bytes) rides its own stack; none of it allocates.
-// Completed values park in two arena arrays: array elements as Json,
-// object members as Member (the key materialized when the member completes).
-// Closing a container copies its arena slice into the fresh tree array and
-// truncates the arena back to the frame's mark.
+// one parses 10,000-deep documents). Each open container owns ONE growable
+// array — the array the tree itself will carry: as a value completes it
+// pushes straight into the innermost open container's array (a local
+// binding, so the push moves), and at close the array sorts/dedups in
+// place and becomes the Json.Arr / Json.Obj payload while the parent's
+// array comes back off the stack. No arena, no marks, no close-time copy:
+// the historical shape parked completed values in two shared arena arrays
+// and copied each container's slice into a fresh presized array at close —
+// the same tree for one extra pass and a reference-count round trip per
+// element (measured on the json compute kernel's 1 MiB document: the copy
+// pass was ~9 percent of the whole kernel). The pending key (a Bytes)
+// rides its own stack; a frame's remaining fields are scalars riding
+// parallel i32 stacks.
 
-// Close one array: the elements parked since `top` move into their own
-// tree array (presized, so the pushes never grow it) and the arena
-// truncates back — each element's arena ref drops as the tree array's own
-// takes over.
-fn closeValues(mut arena: Array[Json], top: i32) -> Array[Json] {
-  let n = arena.len() - top;
-  let mut out: Array[Json] = Array.new(n);
-  // A range walk, not a slice: the arena truncates back right after the
-  // copy, and a slice view would move it out from under the truncate.
-  for j in top..arena.len() {
-    out.push(arena[j]);
+// The member close: collapse equal-key runs of the sorted list, the run's
+// first slot keeping its position and the run's last value winning — where
+// the incremental insert replaced in place as each duplicate arrived, this
+// reads the same final array off the sorted run.
+fn dedupMembersInPlace(mut mems: Array[Member]) {
+  let n = mems.len();
+  if n <= 1 {
+    return;
   }
-  arena.truncate(top);
-  out
-}
-
-// Close one object: the members parked since `top` move into their own
-// tree array, which sorts in place by key bytes (a stable insertion sort —
-// the incremental binary-search insert's answer, reached in one pass over
-// the finished member list) and collapses duplicate keys (first position,
-// last value — the parsed tree's law).
-fn closeMembers(mut arena: Array[Member], top: i32) -> Array[Member] {
-  let n = arena.len() - top;
-  let mut out: Array[Member] = Array.new(n);
-  for j in top..arena.len() {
-    out.push(arena[j]);
+  let mut w = 0;
+  let mut r = 1;
+  while r < n {
+    if mems[w].key == mems[r].key {
+      mems[w] = Member { key: mems[w].key, val: mems[r].val };
+    } else {
+      w += 1;
+      if w != r {
+        mems[w] = mems[r];
+      }
+    }
+    r += 1;
   }
-  arena.truncate(top);
-  sortMembersInPlace(out);
-  dedupMembersInPlace(out);
-  out
+  mems.truncate(w + 1);
 }
 
 // Stable sort by key bytes, in place: equal keys keep their document
@@ -159,46 +155,51 @@ fn sortMembersInPlace(mut mems: Array[Member]) {
   }
 }
 
-// Collapse equal-key runs of the sorted list: the run's first slot keeps
-// its position, the run's last value wins. Where the incremental insert
-// replaced in place as each duplicate arrived, this reads the same final
-// array off the sorted run.
-fn dedupMembersInPlace(mut mems: Array[Member]) {
+// The member close, fused: one walk proves the list already key-sorted
+// with no duplicate run (documents that spell their members in key order —
+// the shape a canonical serializer emits and the generator-shaped
+// documents carry) and skips both passes; anything else takes the
+// committed sort + dedup unchanged. The same final array either way: an
+// already-sorted, duplicate-free list is exactly the fixed point both
+// passes answer.
+fn sortDedupMembersInPlace(mems: Array[Member]) {
   let n = mems.len();
-  if n <= 1 {
+  if n < 2 {
     return;
   }
-  let mut w = 0;
-  let mut r = 1;
-  while r < n {
-    if mems[w].key == mems[r].key {
-      mems[w] = Member { key: mems[w].key, val: mems[r].val };
-    } else {
-      w += 1;
-      if w != r {
-        mems[w] = mems[r];
-      }
+  let mut inOrder = true;
+  let mut i = 1;
+  while i < n {
+    let k1 = mems[i - 1].key;
+    let k2 = mems[i].key;
+    if k1 >= k2 {
+      inOrder = false;
+      break;
     }
-    r += 1;
+    i += 1;
   }
-  mems.truncate(w + 1);
+  if !inOrder {
+    sortMembersInPlace(mems);
+    dedupMembersInPlace(mems);
+  }
 }
 
 // Parse one complete document body: one value plus optional whitespace,
 // which `parse` checks.
 fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
-  // The arenas and the frame stacks (all parallel: isObj, the array
-  // arena's mark, the member arena's mark, the pending key).
-  let mut vArena: Array[Json] = Array.new();
-  let mut mArena: Array[Member] = Array.new();
+  // The open containers: one growable array per container (the tree's own
+  // final array, parked on the parent stack while a child is open), the
+  // isObj word per frame, and the pending key.
+  let mut parentsV: Array[Array[Json]] = Array.new();
+  let mut parentsM: Array[Array[Member]] = Array.new();
   let mut fObj: Array[i32] = Array.new();
-  let mut fVTop: Array[i32] = Array.new();
-  let mut fMTop: Array[i32] = Array.new();
   let mut fKey: Array[Bytes] = Array.new();
+  let mut curV: Array[Json] = Array.new();
+  let mut curM: Array[Member] = Array.new();
   let mut i = skipWs(b, pos, n);
   let mut v: Json = Json.Null;
   // wantValue: the next token must start a value; otherwise v holds a
-  // completed value that attaches to the container on top of the stacks.
+  // completed value that attaches to the innermost open container.
   let mut wantValue = true;
   let mut running = true;
   while running {
@@ -207,29 +208,27 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
       let c = peekAt(b, i, n);
       if c == 0x5B {
         fObj.push(0);
-        fVTop.push(vArena.len());
-        fMTop.push(mArena.len());
+        parentsV.push(curV);
+        curV = Array.new();
         i = skipWs(b, i + 1, n);
         if peekAt(b, i, n) == 0x5D {
-          let vTop = fVTop.pop();
-          fMTop.pop();
           fObj.pop();
-          v = Json.Arr(closeValues(vArena, vTop));
+          v = Json.Arr(curV);
+          curV = parentsV.pop();
           i += 1;
           wantValue = false;
         }
       } else {
         if c == 0x7B {
           fObj.push(1);
-          fVTop.push(vArena.len());
-          fMTop.push(mArena.len());
+          parentsM.push(curM);
+          curM = Array.new();
           i = skipWs(b, i + 1, n);
           let c2 = peekAt(b, i, n);
           if c2 == 0x7D {
-            let mTop = fMTop.pop();
-            fVTop.pop();
             fObj.pop();
-            v = Json.Obj(closeMembers(mArena, mTop));
+            v = Json.Obj(curM);
+            curM = parentsM.pop();
             i += 1;
             wantValue = false;
           } else {
@@ -269,7 +268,9 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
           v = Json.Null;
           i += 4;
           wantValue = false;
-        } else if c == 0x2D || c as byte as char.isAsciiDigit() {
+        } else if c == 0x2D || c >= 0x30 && c <= 0x39 {
+          // The digit test on the raw byte (0x30..0x39 — the same set
+          // text.isAsciiDigit accepts; -1, peekAt's EOF, fails it).
           let t = scanNum(b, i, n);
           if t.err != 0 {
             return Err(errJErr(t.err, t.errPos));
@@ -296,26 +297,24 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
         i = skipWs(b, i, n);
         let c = peekAt(b, i, n);
         let isObj = fObj.pop();
-        let vTop = fVTop.pop();
-        let mTop = fMTop.pop();
         if isObj == 1 {
           let key = fKey.pop();
-          mArena.push(Member { key, val: v });
+          curM.push(Member { key, val: v });
           if c == 0x2C {
             let kh = scanKeyColon(b, i + 1, n);
             if kh.err != 0 {
               return Err(errJErr(kh.err, kh.errPos));
             }
             fObj.push(1);
-            fVTop.push(vTop);
-            fMTop.push(mTop);
             fKey.push(materializeStr(b, kh.a, kh.bEnd, kh.decLen, n));
             i = kh.pos;
             attaching = false;
             wantValue = true;
           } else {
             if c == 0x7D {
-              v = Json.Obj(closeMembers(mArena, mTop));
+              sortDedupMembersInPlace(curM);
+              v = Json.Obj(curM);
+              curM = parentsM.pop();
               i += 1;
             } else {
               if c == -1 {
@@ -325,17 +324,16 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
             }
           }
         } else {
-          vArena.push(v);
+          curV.push(v);
           if c == 0x2C {
             fObj.push(0);
-            fVTop.push(vTop);
-            fMTop.push(mTop);
             i = skipWs(b, i + 1, n);
             attaching = false;
             wantValue = true;
           } else {
             if c == 0x5D {
-              v = Json.Arr(closeValues(vArena, vTop));
+              v = Json.Arr(curV);
+              curV = parentsV.pop();
               i += 1;
             } else {
               if c == -1 {
