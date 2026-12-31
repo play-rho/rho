@@ -1,7 +1,10 @@
 // title: ndarray — the ML inference families against hand-spelled references
 //
 // The training/inference surface's additions, held to exact references:
-// `sin`/`cos` against the row's own std/math scalars bit for bit (the
+// `sin`/`cos` and the trig breadth (`tan`/`asin`/`acos`/`atan`), the
+// accurate log family (`expm1`/`log1p`/`cbrt`), the sign row's
+// signed-zero law, the fused `gelu`/`silu` activations and the `atan2`
+// binary row against the row's own std/math scalars bit for bit (the
 // float rows and one integer row's cast-through-f64 law), the stable
 // `softmax`/`logSoftmax` axis walk against the same max-shift sequence
 // spelled in the test (bit for bit at the row's compute order), the
@@ -282,6 +285,179 @@ fn main() -> i32 {
         s.approx("cos over the transpose view (1,1)", math.cos(4.0), vs[3], 0, 0.0);
       },
       Err(e) => s.isTrue("cos over the view refused (${storage.errText(e)})", false),
+    }
+
+    // ------------------------- the trig breadth, the accurate log family --
+    // The trig fixture keeps every cell inside asin/acos's domain; the wide
+    // fixture carries cells only the everywhere-defined rows read. Every
+    // row answers its std/math scalar bit for bit (the same compute route
+    // on the float rows), the f32 row through its cast law, the integer
+    // row through the same cast at the row's truncation.
+    let trig = build([0.5, 1.0, -1.0, 0.25, -0.75, 0.0], [6]);
+    let trigCells = array.toArray(trig).unwrapOr(Array.new(1, 0.0));
+    let wide = build([0.25, -0.5, 2.0, 0.0, 3.5, -0.5], [6]);
+    let wideCells = array.toArray(wide).unwrapOr(Array.new(1, 0.0));
+    for i in 0..6 {
+      want[i] = math.tan(trigCells[i]);
+    }
+    match numeric.tan(trig) {
+      Ok(v) => cellsMatch(s, "tan f64", v, want),
+      Err(e) => s.isTrue("tan f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.asin(trigCells[i]);
+    }
+    match numeric.asin(trig) {
+      Ok(v) => cellsMatch(s, "asin f64", v, want),
+      Err(e) => s.isTrue("asin f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.acos(trigCells[i]);
+    }
+    match numeric.acos(trig) {
+      Ok(v) => cellsMatch(s, "acos f64", v, want),
+      Err(e) => s.isTrue("acos f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.atan(wideCells[i]);
+    }
+    match numeric.atan(wide) {
+      Ok(v) => cellsMatch(s, "atan f64", v, want),
+      Err(e) => s.isTrue("atan f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.expm1(wideCells[i]);
+    }
+    match numeric.expm1(wide) {
+      Ok(v) => cellsMatch(s, "expm1 f64", v, want),
+      Err(e) => s.isTrue("expm1 f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.log1p(wideCells[i]);
+    }
+    match numeric.log1p(wide) {
+      Ok(v) => cellsMatch(s, "log1p f64", v, want),
+      Err(e) => s.isTrue("log1p f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = math.cbrt(wideCells[i]);
+    }
+    match numeric.cbrt(wide) {
+      Ok(v) => cellsMatch(s, "cbrt f64", v, want),
+      Err(e) => s.isTrue("cbrt f64 refused (${storage.errText(e)})", false),
+    }
+    // The sign row: the hand law over the row zero, the signed zeros
+    // answering themselves bit for bit.
+    let negz = -0.0;
+    let signed = build([2.5, 0.0, -3.5, -0.0, 0.5], [5]);
+    match numeric.sign(signed) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.eq("sign positive", 1.0, vs[0]);
+        s.eq("sign negative", -1.0, vs[2]);
+        s.isTrue("sign zero keeps +0", vs[1].toBits() == 0.0.toBits());
+        s.isTrue("sign zero keeps -0", vs[3].toBits() == negz.toBits());
+      },
+      Err(e) => s.isTrue("sign refused (${storage.errText(e)})", false),
+    }
+    let signi = build([-5, 0, 7], [3]);
+    match numeric.sign(signi) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0));
+        s.eq("sign i32 negative", -1, vs[0]);
+        s.eq("sign i32 zero", 0, vs[1]);
+        s.eq("sign i32 positive", 1, vs[2]);
+      },
+      Err(e) => s.isTrue("sign i32 refused (${storage.errText(e)})", false),
+    }
+
+    // ------------------------------------------- the fused activations --
+    // gelu through the exact erf form, silu through the sigmoid row —
+    // the same sequences the references spell, bit for bit on the f64
+    // row and through the f32 row's cast law.
+    for i in 0..6 {
+      want[i] = 0.5 * wideCells[i] * (1.0 + math.erf(wideCells[i] * 0.70710678118654752440));
+    }
+    match numeric.gelu(wide) {
+      Ok(v) => cellsMatch(s, "gelu f64", v, want),
+      Err(e) => s.isTrue("gelu f64 refused (${storage.errText(e)})", false),
+    }
+    for i in 0..6 {
+      want[i] = wideCells[i] * math.sigmoid(wideCells[i]);
+    }
+    match numeric.silu(wide) {
+      Ok(v) => cellsMatch(s, "silu f64", v, want),
+      Err(e) => s.isTrue("silu f64 refused (${storage.errText(e)})", false),
+    }
+    let act32 = build([0.5f32, 1.0f32, -1.0f32, 2.0f32], [4]);
+    let act32Cells = array.toArray(act32).unwrapOr(Array.new(1, 0.0));
+    let mut wantT: Array[f32] = Array.new(4, 0.0);
+    for i in 0..4 {
+      wantT[i] = math.tan(act32Cells[i] as f64) as f32;
+    }
+    match numeric.tan(act32) {
+      Ok(v) => cellsMatch(s, "tan f32", v, wantT),
+      Err(e) => s.isTrue("tan f32 refused (${storage.errText(e)})", false),
+    }
+    // The f32 gelu reference spells the row's own intermediate steps —
+    // the f32 product, the promoted erf, the f32 add and the f32
+    // multiplies — not one f64 round trip.
+    for i in 0..4 {
+      let v = act32Cells[i];
+      let normc = 0.70710678118654752440 as f32;
+      let halfc = 0.5 as f32;
+      let inner = math.erf((v * normc) as f64) as f32;
+      wantT[i] = halfc * v * (1.0 as f32 + inner);
+    }
+    match numeric.gelu(act32) {
+      Ok(v) => cellsMatch(s, "gelu f32", v, wantT),
+      Err(e) => s.isTrue("gelu f32 refused (${storage.errText(e)})", false),
+    }
+    // A strided view rides the new rows the same way.
+    match numeric.atan(mt) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.approx("atan over the transpose view", math.atan(1.0), vs[0], 0, 0.0);
+        s.approx("atan over the transpose view (1,1)", math.atan(4.0), vs[3], 0, 0.0);
+      },
+      Err(e) => s.isTrue("atan over the view refused (${storage.errText(e)})", false),
+    }
+
+    // -------------------------------------------------------- the atan2 --
+    // The binary trig row, `pow`'s own routes: the joined shape bit for
+    // bit against math.atan2, the signed-zero quadrant pinned, the
+    // incompatible shapes refusing.
+    let ya = build([1.0, -1.0, 0.0, 2.0, -2.0, 0.0], [2, 3]);
+    let xa = build([1.0, 1.0, -0.0, 0.5, 0.5, -2.0], [2, 3]);
+    let yaCells = array.toArray(ya).unwrapOr(Array.new(1, 0.0));
+    let xaCells = array.toArray(xa).unwrapOr(Array.new(1, 0.0));
+    let mut want2: Array[f64] = Array.new(6, 0.0);
+    for i in 0..6 {
+      want2[i] = math.atan2(yaCells[i], xaCells[i]);
+    }
+    match numeric.atan2(ya, xa) {
+      Ok(v) => {
+        cellsMatch(s, "atan2 f64", v, want2);
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.approx("atan2 (0, -0) answers pi", math.pi(), vs[2], 0, 0.0);
+      },
+      Err(e) => s.isTrue("atan2 f64 refused (${storage.errText(e)})", false),
+    }
+    // The broadcast ride: a [2,1] column against a [3] row, `pow`'s law.
+    let yc = build([1.0, -1.0], [2, 1]);
+    let xr = build([2.0, -2.0, 0.0], [3]);
+    match numeric.atan2(yc, xr) {
+      Ok(v) => {
+        let vs = array.toArray(v).unwrapOr(Array.new(1, 0.0));
+        s.eq("atan2 broadcast len", 6, vs.len());
+        s.approx("atan2 broadcast (0,0)", math.atan2(1.0, 2.0), vs[0], 0, 0.0);
+        s.approx("atan2 broadcast (1,2)", math.atan2(-1.0, 0.0), vs[5], 0, 0.0);
+      },
+      Err(e) => s.isTrue("atan2 broadcast refused (${storage.errText(e)})", false),
+    }
+    match numeric.atan2(ya, array.transpose(xa)) {
+      Ok(_) => s.isTrue("atan2 incompatible answered Ok", false),
+      Err(e) => s.eq("atan2 incompatible", 6, storage.errCode(e)),
     }
 
     // ------------------------------------------------------ the softmax --

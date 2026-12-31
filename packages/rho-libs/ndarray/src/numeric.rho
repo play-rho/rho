@@ -1798,6 +1798,16 @@ fn runUnary[T: protocol.Dtype](
     11 => opsK.sigmoidInto[T](out, a),
     13 => opsK.sinInto[T](out, a),
     14 => opsK.cosInto[T](out, a),
+    15 => opsK.tanInto[T](out, a),
+    16 => opsK.asinInto[T](out, a),
+    17 => opsK.acosInto[T](out, a),
+    18 => opsK.atanInto[T](out, a),
+    19 => opsK.expm1Into[T](out, a),
+    20 => opsK.log1pInto[T](out, a),
+    21 => opsK.cbrtInto[T](out, a),
+    22 => opsK.signInto[T](out, a),
+    23 => opsK.geluInto[T](out, a),
+    24 => opsK.siluInto[T](out, a),
     _ => opsK.tanhInto[T](out, a),
   };
   match r {
@@ -1835,6 +1845,56 @@ fn applyUnary[T: protocol.Dtype](v: T.Compute, which: i32) -> T.Compute {
     },
     14 => {
       return math.cos(v as f64) as T.Compute;
+    },
+    15 => {
+      return math.tan(v as f64) as T.Compute;
+    },
+    16 => {
+      return math.asin(v as f64) as T.Compute;
+    },
+    17 => {
+      return math.acos(v as f64) as T.Compute;
+    },
+    18 => {
+      return math.atan(v as f64) as T.Compute;
+    },
+    19 => {
+      return math.expm1(v as f64) as T.Compute;
+    },
+    20 => {
+      return math.log1p(v as f64) as T.Compute;
+    },
+    21 => {
+      return math.cbrt(v as f64) as T.Compute;
+    },
+    22 => {
+      // The sign row's own rule spelled at the scalar cast (the kernels
+      // value helper's law: over the row zero +1, under it -1, a zero or
+      // a NaN answering itself).
+      let z = T.Compute.zero();
+      if opsK.greaterT[T](v, z) {
+        return T.Compute.one();
+      }
+      if opsK.lessT[T](v, z) {
+        return -T.Compute.one();
+      }
+      return v;
+    },
+    23 => {
+      // The gelu row's exact erf form, the same sequence the kernels
+      // value helper spells.
+      let half = 0.5 as T.Compute;
+      let norm = 0.70710678118654752440 as T.Compute;
+      let mut inner = math.erf((v * norm) as f64) as T.Compute;
+      inner = T.Compute.one() + inner;
+      return half * v * inner;
+    },
+    24 => {
+      // The silu row: the cell times its sigmoid, `std/math`'s sigmoid
+      // the kernels row routes through (the negative branch's
+      // `t / (1 + t)` spelling is the bit law — not the `1 / (1 + e^-x)`
+      // face the positive branch spells).
+      return v * math.sigmoid(v as f64) as T.Compute;
     },
     _ => {
       return math.tanh(v as f64) as T.Compute;
@@ -1949,6 +2009,73 @@ pub fn cos[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], s
   return unaryNew[T](a, 14);
 }
 
+/// The elementwise tangent: a fresh array, the float rows' core and the
+/// integer rows' cast through f64 (the unary family's own law).
+pub fn tan[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 15);
+}
+
+/// The elementwise arc sine: a fresh array; the scalar twin's domain law
+/// rides along (a cell outside `[-1, 1]` answers NaN, not a refusal —
+/// `std/math`'s own law).
+pub fn asin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 16);
+}
+
+/// The elementwise arc cosine: a fresh array, `asin`'s domain law.
+pub fn acos[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 17);
+}
+
+/// The elementwise arc tangent: a fresh array (`atan(±inf) = ±pi/2`).
+pub fn atan[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 18);
+}
+
+/// The elementwise `exp(x) - 1`: a fresh array, `std/math`'s accurate
+/// form (the small-argument bits the plain `exp` composition loses).
+pub fn expm1[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 19);
+}
+
+/// The elementwise `ln(1 + x)`: a fresh array, `std/math`'s two-part sum
+/// (the small-argument bits the plain `ln` composition loses; a cell
+/// below `-1` answers NaN per the scalar twin).
+pub fn log1p[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 20);
+}
+
+/// The elementwise cube root: a fresh array, odd in the signed-zero and
+/// infinity laws.
+pub fn cbrt[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 21);
+}
+
+/// The elementwise sign: a fresh array; over the row's zero the row's
+/// one, under it the negated one, a zero answering itself (`sign(±0) =
+/// ±0`) and a NaN passing through.
+pub fn sign[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 22);
+}
+
+/// The gelu activation `0.5x(1 + erf(x / sqrt(2)))`: a fresh array, the
+/// exact erf form as one fused walk row. The family's law prefers the
+/// fused row over the composed elementwise spelling (the mul/add/erf
+/// chain) — the composition re-reads the window per composed op and
+/// carries two intermediate arrays, while the row reads each cell once
+/// and allocates nothing beyond the answer (the A/B record
+/// `lab/results/arrayops-gelu-ab.json` names the measured gap).
+pub fn gelu[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 23);
+}
+
+/// The silu (swish) activation `x * sigmoid(x)`: a fresh array, one
+/// fused walk row — the composed mul/sigmoid spelling's intermediate
+/// array and second pass are the cost the row removes.
+pub fn silu[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 24);
+}
+
 /// The power family: array–array and array–scalar, the kernels' own
 /// cores over the contiguous arm.
 pub fn pow[T: protocol.Dtype](
@@ -1976,6 +2103,41 @@ pub fn pow[T: protocol.Dtype](
   let aw = awFull[0..n * slotW];
   let bw = bwFull[0..n * slotW];
   match opsK.powInto[T](ow, aw, bw) {
+    Ok(_) => return Ok(out),
+    Err(e) => return Err(mapKer[T](e)),
+  }
+}
+
+/// The elementwise arc tangent of the pair: a fresh array whose cells
+/// answer `atan2(a, b)` — the angle of `(b, a)` — through the kernels'
+/// own binary row (the first binary trig row, `pow`'s exact shape: the
+/// joined shape, the broadcast expand's one copy, the row's compute
+/// order; the IEEE zero and infinity table riding `std/math`'s scalar).
+pub fn atan2[T: protocol.Dtype](
+  a: array.NdArray[T],
+  b: array.NdArray[T],
+) -> Result[array.NdArray[T], storage.NdError] {
+  let slotW = match T.TAG {
+    8 | 12 => 2,
+    _ => 1,
+  };
+  let joined = joinShapes(array.shape(a), array.shape(b))?;
+  let out = array.zeros[T](joined)?;
+  let aCells = flatWindow(a)?;
+  let bCells = flatWindow(b)?;
+  let n = cellTotalOf(joined);
+  if n == 0 {
+    return Ok(out);
+  }
+  let aReady = cellsReadyFor[T](a, aCells, joined);
+  let bReady = cellsReadyFor[T](b, bCells, joined);
+  let awFull = if aReady { aCells } else { expandCells[T](a, aCells, joined)? };
+  let bwFull = if bReady { bCells } else { expandCells[T](b, bCells, joined)? };
+  let ocRaw = outCells(out);
+  let mut ow = ocRaw[out.offset * slotW..(out.offset + n) * slotW];
+  let aw = awFull[0..n * slotW];
+  let bw = bwFull[0..n * slotW];
+  match opsK.atan2Into[T](ow, aw, bw) {
     Ok(_) => return Ok(out),
     Err(e) => return Err(mapKer[T](e)),
   }
