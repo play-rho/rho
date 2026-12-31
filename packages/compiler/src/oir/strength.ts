@@ -57,7 +57,8 @@
 import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
 import { writerOf, walkInstrs } from "../irwalk.js";
 import { lowerToOir, OirBail } from "./form.js";
-import type { OirFunc, OirInstr, OirValue } from "./form.js";
+import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
+import { SUBSTRATE_INSTR_CAP, countBodyInstrs } from "./cap.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
 
@@ -157,9 +158,9 @@ export function oirReduceInductionAddresses(module: IrModule): OirStrengthResult
     if (fn.extern !== undefined) continue; // no body to walk
     if (!bearsAnnotatedLoop(fn)) continue; // no hoisted sites: no target
     if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
-      // The facts layer's own size law (the hoist step's gate carries the
-      // full argument): above the cap the conversion declines, and the
-      // function keeps its original body.
+      // The substrate's shared per-function budget (oir/cap.ts; the hoist
+      // step's gate carries the full argument): above it the conversion
+      // declines, and the function keeps its original body.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
       result.bailedFuncs++;
       continue;
@@ -182,40 +183,6 @@ export function oirReduceInductionAddresses(module: IrModule): OirStrengthResult
     }
   }
   return result;
-}
-
-/** The substrate's size cap: the facts layer's own law (raised with the measured curve, lab/results/facts-cap-curve.json). */
-const SUBSTRATE_INSTR_CAP = 131072;
-
-/** The body's instruction count, capped early. */
-function countBodyInstrs(body: IrInstr[]): number {
-  let n = 0;
-  const stack: IrInstr[][] = [body];
-  while (stack.length > 0 && n <= SUBSTRATE_INSTR_CAP) {
-    const list = stack.pop()!;
-    for (const instr of list) {
-      n++;
-      if (n > SUBSTRATE_INSTR_CAP) return n;
-      switch (instr.k) {
-        case "if":
-          stack.push(instr.then, instr.else);
-          break;
-        case "while":
-          stack.push(instr.condInstrs, instr.body);
-          break;
-        case "switch":
-          for (const c of instr.cases) stack.push(c.body);
-          stack.push(instr.fallback);
-          break;
-        case "blockScope":
-          stack.push(instr.body);
-          break;
-        default:
-          break;
-      }
-    }
-  }
-  return n;
 }
 
 /** Whether the body carries a hoisted element-access site (the strength
@@ -334,40 +301,39 @@ function strengthOnForm(oir: OirFunc): { folds: { raw: Extract<IrInstr, { k: "ca
   }
 
   // -- the loop walk, innermost-first. --------------------------------------
-  const frames = new Map<OirLoop, Set<number>>();
-  const frameOf = (loop: OirLoop): Set<number> => {
-    let ids = frames.get(loop);
-    if (ids === undefined) {
-      ids = new Set<number>();
-      for (const b of oir.blocks) {
-        if (b.id === loop.exit.id) continue;
-        if (tree.inConditionRegion(loop, b) || tree.inBodyFrame(loop, b)) ids.add(b.id);
-      }
-      frames.set(loop, ids);
-    }
-    return ids;
-  };
+  // The frames are the tree's own precomputed sets (looptree.ts's
+  // frameIdsOf — one distribution pass per FORM; the local rebuild scanned
+  // every block per LOOP and read O(loops x blocks) on many-loop forms).
   const depthOf = (loop: OirLoop): number => {
     let d = 0;
     for (let cur = loop.parent; cur !== undefined; cur = cur.parent) d++;
     return d;
   };
   // The pointer row's defining value: the hoist's fresh i32 row is
-  // written once; exactly one value names it.
+  // written once; exactly one value names it. Memoized per form — one pass
+  // over the values indexing the loadField defs by slot (the same
+  // written-once law the per-query rescan spelled, without the rescan).
+  const ptrValueBySlot = new Map<number, { hit: OirValue | undefined; dup: boolean }>();
+  for (const v of oir.values) {
+    if (v.kind !== "instr" || v.instr === undefined || v.instr.raw.k !== "loadField") continue;
+    const entry = ptrValueBySlot.get(v.slot);
+    if (entry === undefined) ptrValueBySlot.set(v.slot, { hit: v, dup: false });
+    else entry.dup = true;
+  }
   const ptrValueOf = (slot: number): OirValue | undefined => {
-    let hit: OirValue | undefined;
-    for (const v of oir.values) {
-      if (v.slot !== slot || v.kind !== "instr") continue;
-      if (v.instr === undefined || v.instr.raw.k !== "loadField") continue;
-      if (hit !== undefined) return undefined;
-      hit = v;
-    }
-    return hit;
+    const entry = ptrValueBySlot.get(slot);
+    return entry !== undefined && !entry.dup ? entry.hit : undefined;
   };
 
   const order = [...tree.loops].sort((a, b) => depthOf(b) - depthOf(a));
   for (const loop of order) {
-    const plan = planLoopStrength(oir, loop, frameOf(loop), constOf, ptrValueOf);
+    const plan = planLoopStrength(
+      oir,
+      loop,
+      { ids: tree.frameIdsOf(loop), blocks: tree.frameBlocksOf(loop) },
+      constOf,
+      ptrValueOf,
+    );
     if (plan !== undefined) loops.push(plan);
   }
   return { folds, loops };
@@ -431,7 +397,7 @@ function atomRow(v: OirValue): number {
 function planLoopStrength(
   oir: OirFunc,
   loop: OirLoop,
-  frameIds: Set<number>,
+  frame: { ids: Set<number>; blocks: OirBlock[] },
   constOf: (v: OirValue, depth: number) => number | undefined,
   ptrValueOf: (slot: number) => OirValue | undefined,
 ): LoopPlan | undefined {
@@ -439,8 +405,7 @@ function planLoopStrength(
   const siteRaws: Extract<IrInstr, { k: "call" }>[] = [];
   const siteByRaw = new Map<IrInstr, OirInstr>();
   const writtenSlots = new Set<number>();
-  for (const block of oir.blocks) {
-    if (!frameIds.has(block.id)) continue;
+  for (const block of frame.blocks) {
     for (const s of block.instrs) {
       if (s.dead) continue;
       if (s.dst !== null) writtenSlots.add(s.dst.slot);
@@ -565,9 +530,9 @@ function planLoopStrength(
    * outside the frame, and its row never rewritten inside the frame. */
   const invariant = (v: OirValue): boolean => {
     if (v.kind === "instr") {
-      if (v.instr !== undefined && frameIds.has(v.instr.block.id)) return false;
+      if (v.instr !== undefined && frame.ids.has(v.instr.block.id)) return false;
     } else if (v.kind === "param") {
-      if (frameIds.has(v.block.id)) return false;
+      if (frame.ids.has(v.block.id)) return false;
     }
     return !writtenSlots.has(v.slot);
   };
@@ -579,7 +544,7 @@ function planLoopStrength(
     const stride = strideOf(raw.func)!;
     const ptrV = ptrValueOf(raw.hoistedPtr!);
     if (ptrV === undefined) continue;
-    if (ptrV.instr !== undefined && frameIds.has(ptrV.instr.block.id)) continue; // an inner loop's hoist claim
+    if (ptrV.instr !== undefined && frame.ids.has(ptrV.instr.block.id)) continue; // an inner loop's hoist claim
     const form = resolve(site.operands[1]!, 0);
     if (form === undefined) continue;
     const m = form.atoms.get(ind!) ?? 0;

@@ -574,6 +574,16 @@ function analyzeAndRewrite(
 
   const stabilityCache = new Map<string, boolean>();
 
+  // The body-frame sets by loop: the tree carries them as a size-sorted
+  // array (the homing walks' nesting proxy); the stability reads them per
+  // enclosing loop, where a linear find over the array would read
+  // O(loops) per query and O(loops^2) across a many-loop form.
+  const bodyFrameByLoop = new Map<OirLoop, Set<number>>(tree.bodyFrameSets);
+  // The predecessor table, built lazily once per pass run (the straight
+  // stretch's backward walk reads it per query; rebuilding it per query
+  // scanned every block and read O(blocks) into every site's verdict).
+  let predsBySucc: Map<number, OirBlock[]> | undefined = undefined;
+
   const trackedMayAlias = (a: OirValue, trackedValues: OirValue[]): boolean => {
     for (const t of trackedValues) {
       if (a === t) return true;
@@ -617,9 +627,9 @@ function analyzeAndRewrite(
     const blockIds = new Set<number>();
     for (const loop of enclosing) {
       for (const b of loop.condChain) blockIds.add(b.id);
-      const frame = tree.bodyFrameSets.find(([l]) => l === loop);
+      const frame = bodyFrameByLoop.get(loop);
       if (frame !== undefined) {
-        for (const id of frame[1]) {
+        for (const id of frame) {
           // The loop's own exit runs after its accesses (a nested loop's
           // exit stays in: it runs inside the enclosing iteration).
           if (id === loop.exit.id) continue;
@@ -640,14 +650,17 @@ function analyzeAndRewrite(
           }
         }
       }
-      const predsOf = new Map<number, OirBlock[]>();
-      for (const b of oir.blocks) {
-        for (const s of succBlocks(b)) {
-          const list = predsOf.get(s.id);
-          if (list === undefined) predsOf.set(s.id, [b]);
-          else list.push(b);
+      if (predsBySucc === undefined) {
+        predsBySucc = new Map<number, OirBlock[]>();
+        for (const b of oir.blocks) {
+          for (const s of succBlocks(b)) {
+            const list = predsBySucc.get(s.id);
+            if (list === undefined) predsBySucc.set(s.id, [b]);
+            else list.push(b);
+          }
         }
       }
+      const predsOf = predsBySucc;
       const backward = new Set<number>([sink.id]);
       const bStack = [sink];
       while (bStack.length > 0) {

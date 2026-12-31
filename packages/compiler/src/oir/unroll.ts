@@ -90,6 +90,7 @@ import type { IrFunc, IrInstr, IrLocal, IrModule } from "../ir.js";
 import { writerOf, readCount, scalarKind } from "../irwalk.js";
 import { lowerToOir, OirBail } from "./form.js";
 import type { OirFunc, OirInstr, OirValue } from "./form.js";
+import { SUBSTRATE_INSTR_CAP, countBodyInstrs } from "./cap.js";
 import { loopTreeOf } from "./looptree.js";
 import type { OirLoop } from "./looptree.js";
 
@@ -150,9 +151,6 @@ const MAX_FULL_TRIP = 64;
 /** Largest straight-line body the full unroll may emit, in IR instructions. */
 const MAX_FULL_INSTRS = 512;
 
-/** The substrate's size cap: the facts layer's own law (raised with the measured curve, lab/results/facts-cap-curve.json). */
-const SUBSTRATE_INSTR_CAP = 131072;
-
 /** The LCG group's fixed element count (the recognized rewrite's constant). */
 const LCG_GROUP = 4;
 
@@ -208,9 +206,10 @@ function unrollWalk(module: IrModule, mode: "lcg" | "counting", fullOnly = false
     if (fn.extern !== undefined) continue; // no body to walk
     if (!bearsFlatCountingLoop(fn)) continue; // no candidate shape: no target
     if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
-      // The facts layer's own size law (the hoist step's gate carries the
-      // full argument): above the cap the conversion declines — the
-      // function keeps its original body and the census names the reason.
+      // The substrate's shared per-function budget (oir/cap.ts; the hoist
+      // step's gate carries the full argument): above it the conversion
+      // declines — the function keeps its original body and the census
+      // names the reason.
       result.bailReasons["substrate-cap"] = (result.bailReasons["substrate-cap"] ?? 0) + 1;
       result.bailedFuncs++;
       continue;
@@ -231,37 +230,6 @@ function unrollWalk(module: IrModule, mode: "lcg" | "counting", fullOnly = false
     }
   }
   return result;
-}
-
-/** The body's instruction count, capped early. */
-function countBodyInstrs(body: IrInstr[]): number {
-  let n = 0;
-  const stack: IrInstr[][] = [body];
-  while (stack.length > 0 && n <= SUBSTRATE_INSTR_CAP) {
-    const list = stack.pop()!;
-    for (const instr of list) {
-      n++;
-      if (n > SUBSTRATE_INSTR_CAP) return n;
-      switch (instr.k) {
-        case "if":
-          stack.push(instr.then, instr.else);
-          break;
-        case "while":
-          stack.push(instr.condInstrs, instr.body);
-          break;
-        case "switch":
-          for (const c of instr.cases) stack.push(c.body);
-          stack.push(instr.fallback);
-          break;
-        case "blockScope":
-          stack.push(instr.body);
-          break;
-        default:
-          break;
-      }
-    }
-  }
-  return n;
 }
 
 /** Whether the body carries a `while` whose condition ends in a plain i32
@@ -424,23 +392,12 @@ function unrollOnForm(fn: IrFunc, oir: OirFunc, mode: "lcg" | "counting", fullOn
     if (t.k === "return" && t.val !== null) note(t.val, b);
   }
 
-  // The per-loop frame block sets.
-  const frames = new Map<OirLoop, Set<number>>();
-  const frameOf = (loop: OirLoop): Set<number> => {
-    let ids = frames.get(loop);
-    if (ids === undefined) {
-      ids = new Set<number>();
-      for (const b of oir.blocks) {
-        if (b.id === loop.exit.id) continue;
-        if (tree.inConditionRegion(loop, b) || tree.inBodyFrame(loop, b)) ids.add(b.id);
-      }
-      frames.set(loop, ids);
-    }
-    return ids;
-  };
-
+  // The per-loop frame block sets: the tree's own precomputed frames
+  // (looptree.ts's frameIdsOf — one distribution pass per FORM; the local
+  // rebuild scanned every block per LOOP and read O(loops x blocks) on
+  // many-loop forms).
   for (const loop of tree.loops) {
-    const plan = planLoop(fn, oir, loop, frameOf(loop), usesByValue, constOf, rowIsTemp, mode, fullOnly);
+    const plan = planLoop(fn, oir, loop, tree.frameIdsOf(loop), usesByValue, constOf, rowIsTemp, mode, fullOnly);
     if (plan !== undefined) plans.push(plan);
   }
   return plans;
