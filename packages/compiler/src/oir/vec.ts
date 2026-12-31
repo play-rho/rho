@@ -2313,8 +2313,6 @@ function phaseKey(b: SiteBase): string {
   return `v${b.value.id}`;
 }
 
-/** One plain receiver's site base (its sites all share one base — the
- * same-base law already refused the mismatch). */
 /**
  * The region walk is the facts layer's (`regionWalkBetween` — the same
  * machinery the call-free fact's query runs). The predicate is THIS pass's
@@ -2361,6 +2359,7 @@ function lengthStableOnForm(oir: OirFunc, a: OirInstr, b: OirInstr): boolean {
   };
   return regionWalkBetween(oir, a, b, lengthMoving);
 }
+
 /* ------------------------------------------------------------------ */
 /* The rewrite (the emission half)                                     */
 /* ------------------------------------------------------------------ */
