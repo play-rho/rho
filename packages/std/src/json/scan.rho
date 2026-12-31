@@ -476,8 +476,9 @@ fn scanKeyColon(b: Bytes, pos: i32, n: i32) -> KeyTok {
 }
 
 // Match a four-character literal word ("true", "null"): the position past
-// it, or -1 on a mismatch.
-fn lit4(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char) -> i32 {
+// it, or -1 on a mismatch. The five-character literal "false" is the same
+// name, one argument longer — arity picks the member.
+fn lit(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char) -> i32 {
   let ok = pos + 4 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
     b.getUnchecked(pos + 2) == d as i32 &&
     b.getUnchecked(pos + 3) == e as i32;
@@ -488,9 +489,7 @@ fn lit4(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char) -> i32 {
   }
 }
 
-// The five-character literal "false" — the same name, one argument longer:
-// arity picks the member.
-fn lit5(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char, f: char) -> i32 {
+fn lit(b: Bytes, pos: i32, n: i32, a: char, c: char, d: char, e: char, f: char) -> i32 {
   let ok = pos + 5 <= n && b.getUnchecked(pos) == a as i32 && b.getUnchecked(pos + 1) == c as i32 &&
     b.getUnchecked(pos + 2) == d as i32 &&
     b.getUnchecked(pos + 3) == e as i32 &&
