@@ -323,14 +323,27 @@ ${buildList(8)}
  * (looptree.ts's frameIdsOf/frameBlocksOf, one distribution pass per form)
  * and the pointer row's value memoizes per form. The re-derived readings
  * (lab/results/capsmooth-ab-2026-12-31.json, the family decomposition
- * probes): the pass's timed wall at 8000 loops now reads 1.5-2.1s — the
+ * probes): the pass's timed wall at 8000 loops read 1.5-2.1s — the
  * substrate construction dominates it (the pass builds its own form, the
  * same per-function construction every substrate pass runs; the judgment
- * and the application read ~0.3-0.6s) — and the bound moves from the
- * MIR-era 500ms to 5000ms, ~2.4x headroom over the worst observed reading,
- * still breaching on a rescan slip (a per-site whole-form scan at this
- * shape adds seconds on top of the cured wall, the pre-fix family's own
- * ratio). This pin drives the pass directly — the IR is built untimed,
+ * and the application read ~0.3-0.6s) — and the bound moved from the
+ * MIR-era 500ms to 5000ms, ~2.4x headroom over the worst observed reading.
+ *
+ * The merge with master's frame-budget law re-derives the shape once more:
+ * the lowering now refuses one function past the declared-local budget
+ * (E0400, INLINE_LOCALS_CEILING 45000 slots — lower/shared.ts), and this
+ * shape's frame carries ~22 declared slots per loop, so the 8000-loop
+ * spelling lowers to 176003 slots and refuses before the pass ever runs
+ * (2046 loops already read 45015). The pin's shape moves to the largest
+ * round size under the budget with margin — 2000 loops, ~44000 slots —
+ * and the readings re-derive on the merged tree (five interleaved takes,
+ * the calibration kernel healthy 1.00-1.04): the pass's timed wall reads
+ * 183-212ms at 2000 loops, the construction dominating it as before, and
+ * the bound moves to 500ms — the same ~2.4x headroom over the worst
+ * observed reading, still breaching on a rescan slip (the pre-fix family
+ * read ~5x the cured wall at its own measured point, and a per-site
+ * whole-form scan at this shape adds its share on top of the cured wall).
+ * This pin drives the pass directly — the IR is built untimed,
  * only the strength step is timed — because a whole-compile cadence pin on
  * this shape reads the RC pass's merge dataflow (an acquitted shape) and
  * blames the wrong pass.
@@ -389,9 +402,9 @@ describe("strength: the pass scales", () => {
     return ir;
   }
 
-  const PIN_LOOPS = 8000;
+  const PIN_LOOPS = 2000;
   const PROBE_LOOPS = 500;
-  const CEILING_MS = 5000;
+  const CEILING_MS = 500;
 
   /** One pass run over a fresh IR; returns the pass's wall time alone. */
   function timedPassMs(nLoops: number): number {
@@ -429,7 +442,7 @@ describe("strength: the pass scales", () => {
     const finalMs = Math.min(ms, again);
     assert.ok(
       finalMs < CEILING_MS,
-      `strength over ${PIN_LOOPS} array loops took ${finalMs.toFixed(0)}ms against the ${CEILING_MS}ms ceiling — the per-loop rescan family measured 725.6ms here (lab/results/strength-rescan-ab.json); a per-site rescan has slipped back in`,
+      `strength over ${PIN_LOOPS} array loops took ${finalMs.toFixed(0)}ms against the ${CEILING_MS}ms ceiling — the per-loop rescan family read ~5x the cured wall at its own measured point (lab/results/strength-rescan-ab.json); a per-site rescan has slipped back in`,
     );
   });
 });
