@@ -92,16 +92,24 @@ describe("option niche: the repr's stamp law", () => {
       fn main() -> i32 {
         let mut m: Map[S3, i32] = Map.new();
         m.set(S3 { a: 1 }, 2);
-        0
+        // The weak mention instantiates the def this probe pins: without a
+        // mention the instantiation never registers and a conditional
+        // assertion would silently skip (the audit's silent-off shape).
+        let w: Option[Weak[S3]] = None;
+        match w { Some(_) => 1, None => 0 }
       }
     `);
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
     const scalar = enumByName(res.ir as { enums: EnumDef[] } | undefined, "Option[i32]");
     assert.equal(scalar, undefined, "Option[i32] is an inline group — no def is ever registered");
-    const weakOpt = enumByName(res.ir as { enums: EnumDef[] } | undefined, "Option[Weak[S3]]");
-    if (weakOpt !== undefined) {
-      assert.equal(weakOpt.niche, false, "a weak payload keeps the boxed wrapper — the walk's weak law");
-    }
+    // Unconditional: the mention above guarantees the def registered, so
+    // the boxed-wrapper law is asserted, never skipped. The wrapper keeps
+    // BOTH faces of the boxed law — no niche stamp, and the plain boxed
+    // def's inline flag stays absent even under the guarded inline lever
+    // (forceBoxedIfGuarded rides every layout call).
+    const weakOpt = enumByName(res.ir as { enums: EnumDef[] } | undefined, "Option[Weak[S3]]")!;
+    assert.equal(weakOpt.niche, false, "a weak payload keeps the boxed wrapper — the walk's weak law");
+    assert.equal(weakOpt.inline, false, "the machinery knob keeps the weak wrapper off the guarded inline layout");
   });
 
   it("Result never stamps, whatever its arms carry", () => {

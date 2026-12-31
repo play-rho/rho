@@ -2181,6 +2181,24 @@ describe("deep disposal walk (iterative rho_drop)", () => {
     // Every iteration frees the chain back to the size-class free lists and
     // the next build pops the same blocks, so the live count must land back
     // at zero and the freelist recycling must stay intact under repetition.
+    // The layout law beside the runtime law: the recursive spine (the
+    // flat payload walk cannot terminate over `List`) keeps the BOXED
+    // layout — the qualification refuses, every node stays a heap object
+    // with an RC header, and this test's drop recycling exercises exactly
+    // that layout.
+    const layout = compile(`
+      enum List {
+        Nil,
+        Cons(i32, List),
+      }
+      fn main() -> i32 { 0 }
+    `);
+    assert.equal(layout.ok, true, JSON.stringify(layout.diagnostics));
+    assert.equal(
+      layout.ir!.enums.find((e) => e.name === "List")!.inline,
+      undefined,
+      "the recursive spine refuses the inline layout (the flag deletes) — the chain's nodes are heap objects",
+    );
     const { value, liveObjects } = await runMain(`
       enum List {
         Nil,
