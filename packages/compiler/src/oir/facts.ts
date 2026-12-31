@@ -71,6 +71,7 @@ import type { AnalysisCache } from "../analyses.js";
 import { parseFixArrayHelper } from "../grouparray.js";
 import { lowerToOir, OirBail } from "./form.js";
 import type { OirBlock, OirFunc, OirInstr, OirValue } from "./form.js";
+import { SUBSTRATE_INSTR_CAP, countBodyInstrs } from "./cap.js";
 import { loopTreeOf } from "./looptree.js";
 import type { LoopTree, OirLoop } from "./looptree.js";
 
@@ -706,38 +707,6 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
   const rawIndexBuilt = new Set<IrFunc>();
   const rawIndexHas = (fn: IrFunc): boolean => rawIndexBuilt.has(fn);
 
-  /** The body's instruction count, capped early (the substrate's size
-   * gate). */
-  const countBodyInstrs = (fn: IrFunc): number => {
-    let n = 0;
-    const stack: IrInstr[][] = [fn.body];
-    while (stack.length > 0 && n <= SUBSTRATE_INSTR_CAP) {
-      const list = stack.pop()!;
-      for (const instr of list) {
-        n++;
-        if (n > SUBSTRATE_INSTR_CAP) return n;
-        switch (instr.k) {
-          case "if":
-            stack.push(instr.then, instr.else);
-            break;
-          case "while":
-            stack.push(instr.condInstrs, instr.body);
-            break;
-          case "switch":
-            for (const c of instr.cases) stack.push(c.body);
-            stack.push(instr.fallback);
-            break;
-          case "blockScope":
-            stack.push(instr.body);
-            break;
-          default:
-            break;
-        }
-      }
-    }
-    return n;
-  };
-
   const declines = new Map<IrFunc, string>();
   const cachedSubstrate = (fn: IrFunc): FnSubstrate | undefined => {
     if (analyses !== undefined) {
@@ -747,12 +716,12 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return substrates.get(fn);
   };
 
-  // The substrate's size gate: a deterministic bound, not a measured knee — the construction ran near-linear through 262144 instrs (lab/results/facts-cap-curve.json), admitting every body the pipeline lowers while keeping the walk bounded.
-  const SUBSTRATE_INSTR_CAP = 131072;
-
+  // The substrate's size gate: the shared per-function budget (oir/cap.ts —
+  // one constant, one counter, the layer's own law; the value and its
+  // measured curve cite the records in that module's header).
   const buildSubstrate = (fn: IrFunc): FnSubstrate | undefined => {
     if (fn.extern !== undefined) return undefined;
-    if (countBodyInstrs(fn) > SUBSTRATE_INSTR_CAP) {
+    if (countBodyInstrs(fn.body) > SUBSTRATE_INSTR_CAP) {
       rawIndexBuilt.add(fn); // the cap is the answer: do not re-walk per query
       declines.set(fn, "substrate-cap");
       return undefined;
