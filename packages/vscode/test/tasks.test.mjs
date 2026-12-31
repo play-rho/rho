@@ -613,12 +613,15 @@ describe("the $rho problem matcher against real CLI output", () => {
     );
     const { status, stdout } = runCli(["test", "cycle.test.rho"], workspace);
     assert.equal(status, 1, "the leaking test must actually fail for this test to mean anything");
-    assert.match(stdout, /4 live objects at exit at cycle\.test\.rho:4:15/);
+    // 2, not 4: the payload boxes the pre-inline-enum tree counted are
+    // gone — `Some(x)` stores the value member-wise in the node's own
+    // group, so the cycle's exit leak is the two Node structs alone.
+    assert.match(stdout, /2 live objects at exit at cycle\.test\.rho:4:15/);
 
     const line = stdout.split("\n").find((entry) => matchLine(entry) !== null);
     assert.ok(line !== undefined, `no stdout line matched: ${JSON.stringify(stdout)}`);
     const problem = matchLine(line);
-    assert.equal(problem.message, "4 live objects at exit");
+    assert.equal(problem.message, "2 live objects at exit");
     assert.equal(problem.file, "cycle.test.rho");
     assert.equal(problem.line, "4");
     assert.equal(problem.column, "15");
