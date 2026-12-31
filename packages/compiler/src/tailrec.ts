@@ -471,7 +471,9 @@ interface SitePolicy {
   /**
    * Extra site validity beyond the shared checks. The SCC policy carries the
    * inliner's pairwise-distinct argument law (two stores reading one local
-   * would transfer it twice); the self policy keeps its historical shape.
+   * would transfer it twice) as a defensive check; the self policy carries
+   * none — the shared checks are complete for it, since lowered call
+   * arguments are always fresh distinct temporaries.
    */
   extraValid?(call: Extract<IrInstr, { k: "call" }>): boolean;
 }
@@ -660,7 +662,11 @@ function countInstrs(list: IrInstr[]): number {
   return n;
 }
 
-/** The self-rewrite policy: exactly the historical per-function law. */
+/**
+ * The self-rewrite policy: a rewritable tail call is this function's own,
+ * and the re-binding stores every movable parameter from the call's
+ * arguments.
+ */
 function selfPolicy(fn: IrFunc): SitePolicy {
   const movableParams = fn.params.filter((p) => p.wasm !== "none");
   const paramIndices = new Set(fn.params.map((p) => p.index));

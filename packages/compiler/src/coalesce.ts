@@ -60,11 +60,11 @@ import { writerOf, walkInstrs } from "./irwalk.js";
  * then the fallback; blockScope: the body) — stated directly at this pass's
  * frame-walk sites. The shared walker builds no per-instruction array
  * (irwalk's `walkInstrs` pushes its nested bodies element by element), and
- * this pass's own walks ran the old allocating shape millions of times per
- * compile on a match-lowered body — one fresh array per control instruction
- * per walk, all of it young-gen garbage. Each helper pushes (or reads) that
- * exact order, or its exact reverse where the walk pushes onto a LIFO frame
- * stack to descend in list order.
+ * this pass's own walks run millions of times per compile on a match-lowered
+ * body — a fresh array per control instruction per walk would be nothing but
+ * young-gen garbage. Each helper pushes (or reads) that exact order, or its
+ * exact reverse where the walk pushes onto a LIFO frame stack to descend in
+ * list order.
  */
 
 /** Push `instr`'s sub-lists onto `into`, nested bodies in list order. */

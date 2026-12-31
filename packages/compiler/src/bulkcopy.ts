@@ -695,8 +695,8 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     // The counter has its own dead law above. The bound row rides the
     // emitted fresh const (nConst) only while every read of it dies with the
     // region — the general check below refuses a shared bound row exactly
-    // like any other shared writer, so the exemption the old spelling carried
-    // is gone: a bound row shared past the loop takes the refusal.
+    // like any other shared writer: a bound row shared past the loop takes
+    // the refusal.
     for (const b of [...loop.condInstrs, ...loop.body]) {
       const w = writerOf(b);
       if (w === undefined || w === counter) continue;
