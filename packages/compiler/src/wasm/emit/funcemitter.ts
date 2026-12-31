@@ -371,8 +371,10 @@ export class FuncEmitter {
           w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
         } else {
           // Member form: bump the freshly loaded word in `reg`.
-          const regIdx = this.wIdx(instr.reg);
-          const regW = this.fn.locals[instr.reg]?.wasm ?? "i32";
+          const dupInstr = instr.k === "dupGuarded" ? instr : undefined;
+          const regIdx = dupInstr !== undefined ? this.wIdx(dupInstr.reg) : undefined;
+          const regW0 = dupInstr !== undefined ? this.fn.locals[dupInstr.reg]?.wasm : undefined;
+          const regW = regW0 === "none" || regW0 === undefined ? "i32" : regW0;
           if (regIdx !== undefined) {
             w.byte(OP_LOCAL_GET).u32(regIdx);
             this.emitWidthCast(regW, "i32");

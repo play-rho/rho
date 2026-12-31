@@ -1890,13 +1890,30 @@ return class extends Base {
         w.byte(OP_LOCAL_GET).u32(dst);
         w.byte(OP_I32_CONST).s32(this.slotRemap?.get(instr.vtableSlot) ?? instr.vtableSlot);
         w.byte(OP_I32_STORE).u32(2).u32(CLOSURE_FN_SLOT_OFFSET);
-        // Payload pointer at +16: a strong reference, consumed here.
+        // Payload at +16: a strong reference consumed here, or an inline
+        // enum's group stored member-wise — the capture-span law the method
+        // value env and the closure captures already speak. The box IS the
+        // identity the vtable carrier needs: no heap reference from the
+        // value, the whole group lives in the span, and the thunk reads it
+        // back member-wise (the loadField group path) with the guarded
+        // handle's own count bump (the rc pass's dupGuarded). A group row is
+        // never zeroed on the move — the row's words stay bit-valid, the rc
+        // state machine carries the ownership claim to the box's drop.
         const src = this.wIdx(instr.payload);
         if (src !== undefined) {
-          w.byte(OP_LOCAL_GET).u32(dst);
-          w.byte(OP_LOCAL_GET).u32(src);
-          emitMemStore(w, instr.payloadWasm, instr.payloadOffset);
-          this.zeroIfHeap(instr.payload);
+          const members = this.groupMembers(instr.payload);
+          if (members !== undefined) {
+            members.forEach((m, k) => {
+              w.byte(OP_LOCAL_GET).u32(dst);
+              w.byte(OP_LOCAL_GET).u32(src + k);
+              emitMemStore(w, m.wasm, (instr.payloadOffset + m.offset) >>> 0);
+            });
+          } else {
+            w.byte(OP_LOCAL_GET).u32(dst);
+            w.byte(OP_LOCAL_GET).u32(src);
+            emitMemStore(w, instr.payloadWasm, instr.payloadOffset);
+            this.zeroIfHeap(instr.payload);
+          }
         }
         return;
       }
