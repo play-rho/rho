@@ -660,17 +660,6 @@ export function collectCorpus() {
     for (const name of readdirSync(dir).sort()) {
       const file = join(dir, name);
       if (!name.endsWith(".rho") || !statSync(file).isFile()) continue;
-      // golden.test.rho stays out, named: the golden-bytes verification
-      // suite TRAPS at the default (speed) compile on this tree — a
-      // deterministic raw out-of-bounds trap on BOTH engines' compiles of
-      // the same module, with no trap record written. That is the live
-      // speed-pass miscompile the batch gate's tensors leg found (the bug
-      // the goldsplice lane owns the cure for); this sweep compiles at the
-      // default level only, so the row's only face here is the miscompile's
-      // own — both engines failing identically would green-light it forever.
-      // The row joins beside that cure's landing, exactly as the
-      // differential gate's corpus names.
-      if (group === "tensors" && name === "golden.test.rho") continue;
       programs.push(standalone(`tests/${group}/${name}`, file, group === "tensors" ? dir : undefined));
     }
   }

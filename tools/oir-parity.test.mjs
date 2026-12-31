@@ -107,10 +107,10 @@ const SUBSET = [
   // the hostile-reader, roundtrip and versions shapes are the class the
   // batch gate's speed-level tensors miscompile rode, which the corpus
   // never carried before the widening, and the fast leg must catch that
-  // class beside the full sweep. golden.test.rho itself joins when its
-  // live speed-level trap is cured (the harness's group comment names
-  // the evidence) — until then the corpus's tensors face is the five
-  // clean suites.
+  // class beside the full sweep. golden.test.rho rides with its cure
+  // (the goldsplice lane's pending borrowed-producer rewrite): its
+  // speed-level row is the corpus's byte-verification face.
+  "tests/tensors/golden.test.rho@speed",
   "tests/tensors/hostile.test.rho@speed",
   "tests/tensors/roundtrip.test.rho@speed",
   "tests/tensors/versions.test.rho@speed",
