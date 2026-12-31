@@ -1,0 +1,48 @@
+{
+  "schema": "deinterleave-copyref/1",
+  "record": "the deinterleave lane's adjudication and copy-floor closure for the bytes family's last below-bar row — kernels/bytes.deinterleave3Into-byte: the twin's own re-take the resid3into landing promised, what the residual was (the stored row predating the copyAt declaration kept the same-size join its take rode), the corrected reference join's fresh both-engine readings, and the verdict",
+  "date": "2026-12-31",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro",
+    "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22) on PATH, the census's clocked protocol"
+  },
+  "adjudication": {
+    "governingFloor": "memoryBound (the copy floor, 1.5x), NOT the 2.5x acceleration bar — the committed contract judges the row by parity + memoryBound at n=4096 on both engines (lab/results/numerics-census.json's contract.table entry carries floors [parity, memoryBound] and bound: memory; the acceleration floor is not among the row's judged floors)",
+    "theResidual": "the kernresid window filed the row's V8 memoryBound reading a razor miss (1.5569, vectorizer-refusal) — 3.8 percent over the 1.5 bar against the n-byte copy reference. The resid3into landing corrected the pair's reference join at the harness level (the rows declare copyAt: 3 — the pair reads n pixels and writes 3n bytes each way, so the floor's law, the memory copy of the same bytes, names a 3n-byte copy, never the n-byte copy the same-size key joined, a third of the row's traffic) but the stored deinterleave row predating the declaration carried no copyAt and kept the same-size join its take rode: 'the deinterleave twin keeps its old same-size join until its own re-take (its razor V8 miss 1.5569 will pick the 3n baseline up automatically then)'. This lane IS that re-take; the residual was the baseline's scoping, not kernel debt",
+    "theCorrection": "the row declares copyAt: 3 in lab/numerics/table-media.mjs (landed with the resid3into harness correction); the take measures the family copy op at 3n bytes into the record's copy references under the census's own protocols at the row's own rep counts, and the floor's join reads the widened key through lab/numerics/schema.mjs's copyRefKeyFor — the take's derivation, the gate's re-derivation and the lane's merge (lab/deinterleave-merge-census.mjs, the resid3into template's law) all share the one helper. The spliced stored row now carries the declaration, so the gate's re-derivation joins the same widened reference the take measured",
+    "kernelUntouched": "the kernresid lane's local-table walk stands verbatim; no .rho source changed in this lane (the byteidentity fixture and the kernels byteidentity pins are unaffected)"
+  },
+  "method": {
+    "identityBeforeTiming": "the take's own checksum law is the identity gate: every arm (the default-build walk, its features=[] twin, the in-driver plain twin, the JS TypedArray twin) and the wasmtime leg answer one checksum line, byte-identical across arms, builds and engines, or the take throws — ck=1566720, the same integer every prior take of the row answered (the committed census row, the kernresid takes, the interweave and deinterleave records, the resid3into take of the twin). The widened copy reference rides its own cross-engine bit law (the harness throws when the V8 and wasmtime legs' checksums disagree). The kernel itself is unchanged and its byte ladder (tests/kernels/bytes.test.rho: pixels 0, 1, 5, 15, 16, 17, 31, 32, 33, 47, 48, 49, 100, 255, 1000, 4096 against naive byte references, plus the refusals and the short-buffer laws) rides the targeted suites below",
+    "harnessPilot": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 600 -- node lab/numerics/numerics-run.mjs --records census --only kernels/bytes.deinterleave3Into --out-dir <tmp> --skip-rust --skip-consumers --skip-wasmtime --rounds 1 (the wiring pilot: the widened reference measured at n=12288, the stored row carries copyAt: 3, the take's contract deriving promise-holds green; calibration 1.004 healthy; load 6.25 5.76 5.54; peak 213.9 MiB)",
+    "theTake": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/numerics/numerics-run.mjs --records census --only kernels/bytes.deinterleave3Into --out-dir lab/results/deinterleave-copyref-after --skip-rust --skip-consumers (defaults: 3 healthy calibrated V8 rounds, 2 clocked wasmtime rounds, the arms interleaved and rotated per round, one calibration reading per round boundary); wall 1.7 s, peak 258.7 MiB process / 258.7 MiB tree, exit green with zero unfiled findings — the out-dir is this lane's own fresh directory, never the 2026-12-30 swizzle-cure landing's deinterleave-after evidence the name already carries",
+    "loadWindow": "loadAverageAtStart 6.36 5.80 5.56 at 19:26 local (12 cores), taken alone — the same riding-concurrent-lane shape the resid3into window read (3.38 4.45 5.43); every V8 round's calibration ratio healthy (0.995, 1.001, 0.997 — the burst bar never fired) and no attempt was discarded: the first take landed whole, every calibration healthy",
+    "theMerge": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 600 -- node lab/deinterleave-merge-census.mjs (the surgical splice of one row's sizes block, this take's widened copy reference, the re-judged contract entry, the regenerated mappings and the lane note; every other row byte for byte the committed take's own)"
+  },
+  "readings": {
+    "before": {
+      "committed": "the committed record read the row kernels 0.1627 ms V8 / 4.431 ms wasmtime against the n-byte copy reference 0.1045 / 3.069: memoryBound 1.5569 miss (vectorizer-refusal) on V8 and 1.4438 holds on wasmtime — verdict promise-miss, the V8 cell sitting at the razor on a baseline a third of the row's bytes",
+      "theSameWalk": "the walk's fresh readings in this window: 0.1639 ms V8 (3 rounds, calibrations healthy) and 4.549 ms wasmtime (2 clocked rounds) — within 0.7 and 2.7 percent of the committed window's readings of the same untouched walk, the windows' own jitter"
+    },
+    "after": {
+      "widenedReference": "kernels/bytes@byte@n=12288 = { v8: 0.3151, wt: 8.711 } — the family's committed copy arm (bytes.copy, the last copy row in table order, the same precedence the same-size keys fill) measured at 3n bytes at the ROW's rep counts (400 V8 / 16000 wasmtime), interleaved calibrated rounds on V8, the clocked spawn protocol on wasmtime, the cross-engine bit law enforced; this take's own window's measurement of the same key the resid3into take widened ({ v8: 0.3119, wt: 9.407 }), spliced over it",
+      "v8": "memoryBound 0.5202 holds — the walk reads 52 percent of the same-bytes copy's time",
+      "wasmtime": "memoryBound 0.5222 holds",
+      "parity": "0.3998 holds (the SIMD-off twin against the JS TypedArray twin, one process, one round set; the committed window read 0.4099)",
+      "perByteLinearity": "the widened reference scales linearly from the n-byte copy the old join read: a 12288-byte pass reads 0.788 us against the n-byte copy's 0.261 us (15.6 vs 15.7 GB/s on V8), and 0.544 us against 0.192 us (22.6 vs 21.4 GB/s on wasmtime) — the 3n baseline is exactly three copies' worth, the baseline the algtail classification asked for"
+    }
+  },
+  "verdict": "kernels/bytes.deinterleave3Into-byte closes: the copy-floor row HOLDS its memoryBound floor on both engines with the corrected same-bytes baseline (V8 0.5202, wasmtime 0.5222 against the 1.5 bar), verdict promise-miss -> promise-holds in the committed record (lab/results/numerics-census.json, spliced surgically by lab/deinterleave-merge-census.mjs), the kernels README block regenerated through lab/numerics/tables.mjs (the row's line reads v8 0.520x holds; wasmtime 0.522x holds); the committed tally moves 133 -> 134 pass and 42 -> 41 miss with the finding count unchanged — the gate judge's failure set on the committed record is byte-identical pre and post splice apart from the row's own line (the one vectorizer-refusal filing the row's re-judgment retires; the 41 pre-existing judge lines and the full gate's pre-existing coverage set name rows this lane never touched)",
+  "identity": {
+    "checksum": "ck=1566720",
+    "law": "byte-identical across every arm, build and engine, and identical to every prior take of the row (the committed row, the kernresid takes, the interweave and deinterleave records, the resid3into take of the twin)",
+    "liveObjects": "0 after every V8 arm run (the take's own law)"
+  },
+  "openRisks": [
+    "the widened n=12288 copy reference is now this take's own window's reading, spliced over the resid3into window's — the twin rows' stored contract entries keep their own takes' ratios (the drift law judges the stored ratios and never re-derives from the references), and the gate's verdict mode re-deriving the interleave twin against the spliced reference still reads holds on both engines (0.1885/0.3151 = 0.598 V8, 5.462/8.711 = 0.627 wasmtime), the judge's failure set unchanged",
+    "the full gate's coverage set on the committed record carries the pre-existing cmath mac-row and FFT findings (the unmeasured memoryBound floors and the unfiled rustBand band) — identical pre and post splice, out of this lane's scope"
+  ]
+}
