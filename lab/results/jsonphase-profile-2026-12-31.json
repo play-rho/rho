@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-31",
+  "params": {
+    "bytes_target": 1048576
+  },
+  "method": "six rho compilations of lab/kernels/json.rho differing only in a rewritten phase() selector (generation / generation+parse / the committed full kernel over the committed std tree; generation+parseScanOnly, generation+parseScanMat and generation+parse over the scratch std copy whose json unit carries the instrument walks and the no-sort closeMembers); the generation block spliced verbatim out of json_checksum; 3 warm-ups, min-of-9 per phase, checksum re-verified every run; the JS twin's phases timed directly in-process over the same document",
+  "loadAverageAtStart": 4.47,
+  "rho": {
+    "gen": {
+      "minMs": 7.06,
+      "checksum": "-3649055892340297434"
+    },
+    "genParse": {
+      "minMs": 25.92,
+      "checksum": "-3649055892341508307"
+    },
+    "full": {
+      "minMs": 28.74,
+      "checksum": "-3649055892341508324"
+    },
+    "genScanOnly": {
+      "minMs": 12.07,
+      "checksum": "-3649055892341379625"
+    },
+    "genScanMat": {
+      "minMs": 14.12,
+      "checksum": "-3649055892341113454"
+    },
+    "genParseNoSort": {
+      "minMs": 23.39,
+      "checksum": "-3649055892341508307"
+    },
+    "genParseFlat": {
+      "minMs": 23.7,
+      "checksum": "-3649055892341508307"
+    },
+    "genParseFlat2": {
+      "minMs": 21.37,
+      "checksum": "-3649055892341508307"
+    },
+    "genParseFlat2Direct": {
+      "minMs": 20.97,
+      "checksum": "-3649055892341508307"
+    }
+  },
+  "js": {
+    "checksum": "-3649055892341508324",
+    "genMs": 7.58,
+    "parseMs": 8.04,
+    "walkMs": 1.72
+  },
+  "note": "parse = genParse - gen; walk = full - genParse; the parse's tree build splits as materialize = genScanMat - genScanOnly, arenas+close+Json allocs = genParseNoSort - genScanMat, member sort+dedup = genParse - genParseNoSort (scan = genScanOnly - gen); walls carry weather, the subtraction names the shares"
+}

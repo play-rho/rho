@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-31",
+  "params": {
+    "bytes_target": 1048576
+  },
+  "method": "six rho compilations of lab/kernels/json.rho differing only in a rewritten phase() selector (generation / generation+parse / the committed full kernel over the committed std tree; generation+parseScanOnly, generation+parseScanMat and generation+parse over the scratch std copy whose json unit carries the instrument walks and the no-close container patch); the generation block spliced verbatim out of json_checksum; 3 warm-ups, min-of-9 per phase, checksum re-verified every run; the JS twin's phases timed directly in-process over the same document",
+  "loadAverageAtStart": 6.62,
+  "rho": {
+    "gen": {
+      "minMs": 7.1,
+      "checksum": "-3649055892340297434"
+    },
+    "genParse": {
+      "minMs": 20.18,
+      "checksum": "-3649055892341508307"
+    },
+    "full": {
+      "minMs": 22.99,
+      "checksum": "-3649055892341508324"
+    },
+    "genScanOnly": {
+      "minMs": 10.95,
+      "checksum": "-3649055892341379625"
+    },
+    "genScanMat": {
+      "minMs": 12.97,
+      "checksum": "-3649055892341113454"
+    },
+    "genParseNoClose": {
+      "minMs": 20.04,
+      "checksum": "-3649055892341508307"
+    }
+  },
+  "js": {
+    "checksum": "-3649055892341508324",
+    "genMs": 7.67,
+    "parseMs": 7.59,
+    "walkMs": 1.61
+  },
+  "note": "parse = genParse - gen; walk = full - genParse; the parse splits as scan = genScanOnly - gen, materialize = genScanMat - genScanOnly, member close = genParse - genParseNoClose, node arrays and allocation = genParseNoClose - genScanMat; walls carry weather, the subtraction names the shares"
+}
