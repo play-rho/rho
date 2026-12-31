@@ -525,5 +525,20 @@
  ],
  "commands": {
   "sevenProgramFace": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300 -- node lab/memfoot-audit.mjs --json lab/results/memfoot-face-ssaresid-2026-12-31.json"
+ },
+ "soakLegRetake": {
+  "what": "the soak leg re-taken on the lane's tree (stack-safety.test.ts \u2014 the ONLY suite that file's pins ride): the standing name holds",
+  "commands": [
+   "pnpm test:soak (the root script's own wrapper: python3 tools/memwatch.py run --timeout 600 --quiet -- pnpm --filter @play-rho/compiler test:soak \u2014 the default 2048/4096 runner name, the package's 8192 MiB V8 heap)",
+   "python3 tools/memwatch.py run --timeout 600 -- pnpm --filter @play-rho/compiler test:soak (the evidence take, non-quiet, same budget)"
+  ],
+  "verdict": "9/9 green on both takes, exit 0; the evidence take reads peakProcess 1555.0 MiB / peakTree 1646.1 MiB at the default 2048/4096 name \u2014 the standing name holds, no bump (the AGENTS-recorded quiet reading 1324 MiB at ~8 s wall; this take's wall 29.5 s rode the sibling lanes' concurrent runs \u2014 the peaks are the elastic class, and 1555 sits 493 MiB under the name)",
+  "load_note": "sibling lanes ran throughout (the batch gate, a fuzzcamp lane); the suite legitimately rides working-day load, and the budget enforcement is the runner's, not the machine's"
+ },
+ "parityFastLegRetake": {
+  "what": "the differential gate's fast leg re-taken on the lane's final tree (56/56, exit 0): the fast subset holds the recorded oracle's face at every opt level on both SIMD axes, the none-level byte law holds, the SIMD-off refusal law holds, the conversion census reads zero declines over the whole corpus, and the gate's planted-regression self-test keeps its teeth; the first re-take attempt of this lane hit its named 900 s wall (exit 124, a finding recorded in the lane's report \u2014 it rode the lead's batch gate and a fuzz lane at load 105) and this take names the heavier 1800 s wall in advance, per the runner's law",
+  "command": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 1800 --quiet -- node --test tools/oir-parity.test.mjs",
+  "verdict": "56/56 pass, 0 fail, 0 skipped; peakProcess 1180.0 MiB class at the 2048 name (the earlier attempt's reading; the wall was the only pressure)",
+  "load_note": "sibling lanes still riding (load 34-58 during the run); the verdicts are bytes, never time"
  }
 }
