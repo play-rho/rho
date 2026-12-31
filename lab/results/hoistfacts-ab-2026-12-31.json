@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-31",
+  "lane": "lane-hoistfacts",
+  "opportunity": "perf-opportunities-2026-12-31.md row 1: oir-hoist quadratic in module size",
+  "machine": "darwin 25.2.0 arm64 (Apple M4 Pro, 12-core), node v26.15.0",
+  "weather": "fleet-busy all legs: 1-minute loadavg 3.5-5.7 across the A/B windows (BEFORE rode the higher band, AFTER the lower, so the measured speedups are, if anything, understated); the interleaved same-window leg at 8000 functions is the load-controlled claim",
+  "cure": {
+    "shape": "hoist the facts face out of the per-function walk: oirHoistInvariantAccess builds oirFacts(module, analyses) ONCE in the pass driver and passes the face into hoistOnForm per function (hoistOnForm dropped its module/analyses params; the face is its facts input)",
+    "factsFunctionInvariance": "proved and stated in the driver's comment: the hoist's only facts queries are mayAlias and paramWrites; the walk's rewrites (prologue loadField splices, hoistedLen/hoistedPtr annotations, len-call -> loadLocal collapses, fn.locals appends) touch no input those queries scan — paramWrites' fixpoint walks storeField/dropField/call/callIndirect over the alias closure's copy kinds (loadLocal/storeLocal/dup/declareLocal-with-init; the spliced loadField and the fresh i32 rows are invisible to both, the collapsed len calls were cellOnlyExtern which refuse nothing), and fnByName's membership never moves — so every answer is identical whether the face is built before or during the walk. The face's lazily-filled caches are fn-keyed, so sharing across the pass is the same answers at linear cost",
+    "notChanged": "the facts analysis itself is untouched (facts.ts has no edit); no cache with invalidation added; the face already answers conservatively in this pass (the pass never asks formOf/oirOf, so the face's substrate map stays empty and mayAlias's blocks lookup answers 'may alias' exactly as before — the no-alias proof rides hoist's own birthFresh chase, unchanged)"
+  },
+  "commands": {
+    "build": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 600 -- pnpm build",
+    "ladderLeg": "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1200 -- node lab/perfscan-ladders.mjs --phase fns <rung>",
+    "beforeDist": "master (the lane's branch point 40966c879), built in this worktree, cure stashed",
+    "afterDist": "lane-hoistfacts with the cure"
+  },
+  "ladder": "the scan's many-functions ladder, phase mode (lab/perfscan-ladders.mjs --phase fns <rung>): per-pass walls inside one process, oir-hoist's wall the claim; 3 reps per rung per side",
+  "before": {
+    "fns-2000": { "oirHoistMs": [168.2, 171.7, 176.1], "median": 171.7, "totalMsMedian": 831.7, "peakProcessMib": [316.6, 313.1, 335.4] },
+    "fns-4000": { "oirHoistMs": [664.0, 694.6, 643.9], "median": 664.0, "totalMsMedian": 1896.3, "peakProcessMib": [465.8, 481.5, 455.4] },
+    "fns-8000": { "oirHoistMs": [2967.1, 3109.8, 2775.0], "median": 2967.1, "totalMsMedian": 5289.6, "peakProcessMib": [867.7, 825.7, 871.4] },
+    "per2xRatios": [3.87, 4.47],
+    "scanReference": "the scan's own record (perfscan-ladders-2026-12-31.json phaseLegs) reads 155.3 / 615.2 / 2681.1 ms at the same rungs; the note quotes its multi-rep medians 173.5 / 673.7 / 2759.3 — this A/B's before side agrees"
+  },
+  "after": {
+    "fns-2000": { "oirHoistMs": [47.2, 47.4, 47.5], "median": 47.4, "totalMsMedian": 698.2, "peakProcessMib": [311.8, 312.9, 309.6] },
+    "fns-4000": { "oirHoistMs": [103.3, 104.8, 103.5], "median": 103.5, "totalMsMedian": 1291.8, "peakProcessMib": [455.6, 467.6, 455.8] },
+    "fns-8000": { "oirHoistMs": [241.0, 264.2, 269.4], "median": 264.2, "totalMsMedian": 2492.0, "peakProcessMib": [776.5, 856.0, 856.6] },
+    "per2xRatios": [2.18, 2.55]
+  },
+  "speedupMedians": { "fns-2000": 3.62, "fns-4000": 6.42, "fns-8000": 11.23 },
+  "interleavedSameWindow8000": {
+    "note": "master and branch rebuilt alternately in the same weather window (~19:08-19:09, loadavg ~4.9); the headline claim",
+    "masterOirHoistMs": [2784.6, 2789.7, 3098.4],
+    "branchOirHoistMs": [260.2, 286.4, 282.3],
+    "speedupMedian": 9.88
+  },
+  "scalingVerdict": "the pass's exponent moved from ~2.0 to ~linear: per-function cost now reads 23.7 / 25.9 / 33.1 us/fn across the rungs, and the residual per-2x ratios above 2.0 (2.18, 2.55) ride the window's GC and weather, not a module-wide structure — the whole compile's totals scale 1.85-1.93 per 2x in the same window, every remaining hoist-cost term is per-function (lowerToOir, loopTreeOf, the per-loop frame scan), and the only module-wide structures the pass now builds (fnByName, the facts face) are built once",
+  "identity": {
+    "oirParityFastLeg": {
+      "command": "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 900 -- node --test tools/oir-parity.test.mjs",
+      "result": "46/46 pass, 62.0s, peak 789.6 MiB process"
+    },
+    "oirParityFullSweep": {
+      "command": "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1200 -- node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31.json",
+      "branchResult": "1104 comparisons (552 programs x on/off): 992 parity ok, 28 failed-as-recorded (trap records and pre-failure stdout agree), 24 simd-refused-as-recorded, 24 unbindable-as-recorded, 0 compile errors, 0 census reds, 0 baseline misses, 36 divergences — every divergence the pre-existing none-level-bytes kind; 126.5s, peak 972.4 MiB process",
+      "masterResult": "identical summary tally and a byte-identical RED set plus identical per-comparison label stream (diffed); master's sweep exits 1 the same way",
+      "finding": "the 36 none-level module-hash divergences are PRE-EXISTING on master: the recorded baseline face (oir-baseline-2026-12-31.json) is stale against master's none bytes. The hoist pass does not run at the none level (levelRunsOptimizing gates it), so the cure cannot be the cause; the observable outputs (stdout/stderr bytes, exit statuses, traps, leak counts) agree with the oracle everywhere on BOTH sides. Re-recording the baseline is not this lane's change"
+    },
+    "moduleBytes": {
+      "method": "all examples/*.rho compiled at the default (speed) opt level through the corpus compile path (compileProject + diskResolver, the differential gate's own shape) off each side's dist; sha256 of the wasm bytes compared",
+      "result": "107/107 programs byte-identical between master and branch"
+    },
+    "statement": "the pass's output is unchanged: stdout bytes, stderr bytes, exit codes, trap records, leak counts and float bits (the printer's round-trip-exact spellings) agree with the recorded oracle on every corpus program on both sides, and the emitted module bytes at the default opt level are identical on all 107 examples"
+  },
+  "tests": [
+    {
+      "files": ["packages/compiler/test/hoist.test.ts", "packages/compiler/test/oir-facts.test.ts", "packages/compiler/test/protocol-facts.test.ts"],
+      "command": "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 900 -- node --test <dist .js files>",
+      "result": "54/54 pass, peak 114.9 MiB process"
+    },
+    {
+      "files": ["packages/compiler/test/oir-constprop.test.ts", "packages/compiler/test/constprop.test.ts", "packages/compiler/test/oir-bounds.test.ts", "packages/compiler/test/bounds.test.ts"],
+      "breach": "the mission's 4096/8192 targeted name KILLED the run at 4147.5 MiB process / 4168.2 MiB tree (exit 137, 3.24s in, during constprop.test.js's wall-pin calibration compiles) — a finding, not retried silently: master breaches identically under the same name (4236.0 / 4256.6 MiB, 3.66s), the file family is pre-existing heavy and rides the root fast suite's own standing name",
+      "command": "python3 tools/memwatch.py run --process-mib 12288 --tree-mib 24576 --timeout 900 -- node --test <dist .js files> (the root test script's own package-suite name)",
+      "result": "205/205 pass, 7.29s, peak 5884.8 MiB process"
+    },
+    {
+      "files": ["packages/compiler/test/oir-fold.test.ts", "packages/compiler/test/strength.test.ts", "packages/compiler/test/unroll.test.ts", "packages/compiler/test/lcgunroll.test.ts"],
+      "command": "python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 900 -- node --test <dist .js files>",
+      "result": "71/71 pass, 29.3s, peak 788.8 MiB process"
+    }
+  ],
+  "noFullGates": "no full suite run; targeted files only, every command under the memory-bounded runner with RHO_MEMWATCH_REGISTRY pointed at the worktree's registry",
+  "budgetBreaches": [
+    {
+      "where": "constprop test family at the 4096 MiB targeted name",
+      "detail": "exit 137 at 4147.5 MiB process (branch) / 4236.0 MiB (master, identical breach), tree 4168.2 / 4256.6 MiB — recorded above; the family's measured fit is the fast suite's standing 12288 MiB process name"
+    }
+  ]
+}
