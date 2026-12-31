@@ -1129,6 +1129,8 @@ Return the number of elements of an array. User surface: `a.len()`.
 
 Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0220) and `for v in arr` iterates the elements in order. Two fixed arrays of the same type compare equal with `==` member-wise when the element type itself supports equality (the Array[T] equality law).
 
+The width law: a fixed array holds at most 8192 laid-out elements (nested arrays count flattened, `[[i32; 4096]; 2]` is 8192), refused at the spelling with E0219. The reason is the frame the array lands in: the array is an inline group of wasm locals, one declared local per element per copy — the plain `[0i32; N]` spelling lowers its array into three group locals (the binding, the literal's init temp, the move temp), and the WebAssembly engines cap one function at 50000 declared locals (`local count too large` at instantiate). Several lawful arrays in one function can still sum past the substrate's own frame budget — 45000 declared locals per function, the ceiling the engines' limit bounds with the compiler's bounded later rewrites reserving the gap — and that refusal is E0400, raised at the offending function's declaration. Bulk data belongs on the heap: `Array.new(N, v)` (or `Bytes` for a byte fill) costs no frame locals at any width, and `toArray()` is the explicit move from a frame array to the heap.
+
 #### `toArray`
 
 ```rho
