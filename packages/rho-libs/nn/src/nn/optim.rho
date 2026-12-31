@@ -131,19 +131,31 @@ impl Matrix {
     let mut nextM = built(self.rows, self.cols);
     let mut nextV2 = built(self.rows, self.cols);
     let mut nextP = built(self.rows, self.cols);
-    let n = self.rows * self.cols;
-    let mut i = 0;
-    while i < n {
-      let mNew = beta1 * m.data[i] + oneMinusB1 * grad.data[i];
-      let g2 = grad.data[i] * grad.data[i];
-      let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
-      let mHat = mNew / corrM;
-      let vHat = vNew / corrV;
-      let denom = (math.sqrt(vHat) + eps) as f32;
-      nextM.data[i] = mNew;
-      nextV2.data[i] = vNew;
-      nextP.data[i] = self.data[i] - lr * (mHat / denom);
-      i += 1;
+    // The fused walk's buffers ride whole-window views bound once before
+    // the loop (the builders' exactly rows*cols law fixes every window at
+    // the full buffer; the write views' braced scope dies before the
+    // matrices move), so every door names a value the analysis ties.
+    let gw = grad.data[0..grad.data.len()];
+    let mw = m.data[0..m.data.len()];
+    let vw = v.data[0..v.data.len()];
+    let sw = self.data[0..self.data.len()];
+    {
+      let mut nmw = nextM.data[0..nextM.data.len()];
+      let mut nvw = nextV2.data[0..nextV2.data.len()];
+      let mut npw = nextP.data[0..nextP.data.len()];
+      let mut i = 0;
+      while i < gw.len() {
+        let mNew = beta1 * mw[i] + oneMinusB1 * gw[i];
+        let g2 = gw[i] * gw[i];
+        let vNew = beta2 * vw[i] + oneMinusB2 * g2;
+        let mHat = mNew / corrM;
+        let vHat = vNew / corrV;
+        let denom = (math.sqrt(vHat) + eps) as f32;
+        nmw[i] = mNew;
+        nvw[i] = vNew;
+        npw[i] = sw[i] - lr * (mHat / denom);
+        i += 1;
+      }
     }
     Ok((nextP, nextM, nextV2))
   }
@@ -200,20 +212,32 @@ impl Matrix {
     let mut nextM = built(self.rows, self.cols);
     let mut nextV2 = built(self.rows, self.cols);
     let mut nextP = built(self.rows, self.cols);
-    let n = self.rows * self.cols;
-    let mut i = 0;
-    while i < n {
-      let decayed = self.data[i] * decayK;
-      let mNew = beta1 * m.data[i] + oneMinusB1 * grad.data[i];
-      let g2 = grad.data[i] * grad.data[i];
-      let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
-      let mHat = mNew / corrM;
-      let vHat = vNew / corrV;
-      let denom = (math.sqrt(vHat) + eps) as f32;
-      nextM.data[i] = mNew;
-      nextV2.data[i] = vNew;
-      nextP.data[i] = decayed - lr * (mHat / denom);
-      i += 1;
+    // The fused walk's buffers ride whole-window views bound once before
+    // the loop (the builders' exactly rows*cols law fixes every window at
+    // the full buffer; the write views' braced scope dies before the
+    // matrices move), so every door names a value the analysis ties.
+    let gw = grad.data[0..grad.data.len()];
+    let mw = m.data[0..m.data.len()];
+    let vw = v.data[0..v.data.len()];
+    let sw = self.data[0..self.data.len()];
+    {
+      let mut nmw = nextM.data[0..nextM.data.len()];
+      let mut nvw = nextV2.data[0..nextV2.data.len()];
+      let mut npw = nextP.data[0..nextP.data.len()];
+      let mut i = 0;
+      while i < gw.len() {
+        let decayed = sw[i] * decayK;
+        let mNew = beta1 * mw[i] + oneMinusB1 * gw[i];
+        let g2 = gw[i] * gw[i];
+        let vNew = beta2 * vw[i] + oneMinusB2 * g2;
+        let mHat = mNew / corrM;
+        let vHat = vNew / corrV;
+        let denom = (math.sqrt(vHat) + eps) as f32;
+        nmw[i] = mNew;
+        nvw[i] = vNew;
+        npw[i] = decayed - lr * (mHat / denom);
+        i += 1;
+      }
     }
     Ok((nextP, nextM, nextV2))
   }
@@ -250,15 +274,25 @@ impl Matrix {
     let oneMinusD: f32 = 1.0 - decay;
     let mut nextV2 = built(self.rows, self.cols);
     let mut nextP = built(self.rows, self.cols);
-    let n = self.rows * self.cols;
-    let mut i = 0;
-    while i < n {
-      let g2 = grad.data[i] * grad.data[i];
-      let vNew = decay * v.data[i] + oneMinusD * g2;
-      let denom = (math.sqrt(vNew) + eps) as f32;
-      nextV2.data[i] = vNew;
-      nextP.data[i] = self.data[i] - lr * (grad.data[i] / denom);
-      i += 1;
+    // The fused walk's buffers ride whole-window views bound once before
+    // the loop (the builders' exactly rows*cols law fixes every window at
+    // the full buffer; the write views' braced scope dies before the
+    // matrices move), so every door names a value the analysis ties.
+    let gw = grad.data[0..grad.data.len()];
+    let vw = v.data[0..v.data.len()];
+    let sw = self.data[0..self.data.len()];
+    {
+      let mut nvw = nextV2.data[0..nextV2.data.len()];
+      let mut npw = nextP.data[0..nextP.data.len()];
+      let mut i = 0;
+      while i < gw.len() {
+        let g2 = gw[i] * gw[i];
+        let vNew = decay * vw[i] + oneMinusD * g2;
+        let denom = (math.sqrt(vNew) + eps) as f32;
+        nvw[i] = vNew;
+        npw[i] = sw[i] - lr * (gw[i] / denom);
+        i += 1;
+      }
     }
     Ok((nextP, nextV2))
   }

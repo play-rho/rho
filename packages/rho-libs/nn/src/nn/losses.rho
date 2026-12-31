@@ -71,38 +71,49 @@ impl Matrix {
     if !sameShape(self, target) {
       return shapeF("shapes differ");
     }
-    let n = self.rows * self.cols;
+    // The validation walk rides the target's own buffer length (the
+    // builders' exactly rows*cols law), the buffer bound to a local so the
+    // condition's length read and the sites name one value.
+    let tdata = target.data;
     let mut i = 0;
-    while i < n {
-      if target.data[i] < 0.0 || target.data[i] > 1.0 {
+    while i < tdata.len() {
+      if tdata[i] < 0.0 || tdata[i] > 1.0 {
         return Err(NnErr.BadParams("target weights must lie in [0, 1]"));
       }
       i += 1;
     }
     let mut total: f32 = 0.0;
+    // Each row walk rides a slice of exactly that row, so the walk's bound
+    // is the walked slice's own length; the max walk reads each candidate
+    // cell once.
+    let rows = self.rows;
+    let cols = self.cols;
     let mut r = 0;
-    while r < self.rows {
-      let base = r * self.cols;
-      let mut max = self.data[base];
+    while r < rows {
+      let base = r * cols;
+      let srow = self.data[base..base + cols];
+      let trow = target.data[base..base + cols];
+      let mut max = srow[0];
       let mut c = 1;
-      while c < self.cols {
-        if self.data[base + c] > max {
-          max = self.data[base + c];
+      while c < srow.len() {
+        let v = srow[c];
+        if v > max {
+          max = v;
         }
         c += 1;
       }
       let mut z = 0.0;
       let mut dot = 0.0;
       c = 0;
-      while c < self.cols {
-        z += math.exp(self.data[base + c] - max);
-        dot += target.data[base + c] as f64 * self.data[base + c] as f64;
+      while c < srow.len() {
+        z += math.exp(srow[c] - max);
+        dot += trow[c] as f64 * srow[c] as f64;
         c += 1;
       }
       total += (math.ln(z) + max - dot) as f32;
       r += 1;
     }
-    Ok(total / self.rows as f32)
+    Ok(total / rows as f32)
   }
 
   /// The gradient of softmaxCrossEntropy with respect to the self, one
@@ -120,13 +131,30 @@ impl Matrix {
     let rowsF = self.rows as f32;
     let mut out = built(self.rows, self.cols);
     let n = self.rows * self.cols;
+    // The validation walk rides the target's own buffer length (the
+    // builders' exactly rows*cols law), the buffer bound to a local so the
+    // condition's length read and the sites name one value.
+    let tdata = target.data;
     let mut i = 0;
-    while i < n {
-      if target.data[i] < 0.0 || target.data[i] > 1.0 {
+    while i < tdata.len() {
+      if tdata[i] < 0.0 || tdata[i] > 1.0 {
         return Err(NnErr.BadParams("target weights must lie in [0, 1]"));
       }
-      out.data[i] = (probs.data[i] - target.data[i]) / rowsF;
       i += 1;
+    }
+    // The gradient walk's three buffers ride whole-window views (the read
+    // sides bound from their sources, the write side over a braced scope
+    // that dies before the matrix moves), so every door names a value the
+    // analysis ties.
+    let prw = probs.data[0..probs.data.len()];
+    let tw = tdata[0..tdata.len()];
+    {
+      let mut ow = out.data[0..out.data.len()];
+      i = 0;
+      while i < n {
+        ow[i] = (prw[i] - tw[i]) / rowsF;
+        i += 1;
+      }
     }
     Ok(out)
   }
@@ -151,18 +179,35 @@ impl Matrix {
       return shapeF("shapes differ");
     }
     let n = self.rows * self.cols;
+    // The two validation walks each ride their own buffer's length (the
+    // builders' exactly rows*cols law), each buffer bound to a local so the
+    // condition's length read and the sites name one value; the refusal
+    // they answer is one value, whichever side trips it.
+    let pdata = self.data;
+    let tdata = target.data;
     let mut i = 0;
-    while i < n {
-      if self.data[i] < 0.0 || self.data[i] > 1.0 || target.data[i] < 0.0 || target.data[i] > 1.0 {
+    while i < pdata.len() {
+      if pdata[i] < 0.0 || pdata[i] > 1.0 {
+        return paramsF("probabilities and targets must lie in [0, 1]");
+      }
+      i += 1;
+    }
+    i = 0;
+    while i < tdata.len() {
+      if tdata[i] < 0.0 || tdata[i] > 1.0 {
         return paramsF("probabilities and targets must lie in [0, 1]");
       }
       i += 1;
     }
     let mut total: f32 = 0.0;
+    // The compute walk's two read sides ride whole-window views bound from
+    // the validated locals, so every door names a value the analysis ties.
+    let pw = pdata[0..pdata.len()];
+    let tw = tdata[0..tdata.len()];
     i = 0;
-    while i < n {
-      let p = self.data[i] as f64;
-      let t = target.data[i] as f64;
+    while i < pw.len() {
+      let p = pw[i] as f64;
+      let t = tw[i] as f64;
       let cost = -(t * lnClamped(p) + (1.0 - t) * lnClamped(1.0 - p));
       total += cost as f32;
       i += 1;
@@ -187,9 +232,22 @@ impl Matrix {
       return shapeM("shapes differ");
     }
     let n = self.rows * self.cols;
+    // The two validation walks each ride their own buffer's length (the
+    // builders' exactly rows*cols law), each buffer bound to a local so the
+    // condition's length read and the sites name one value; the refusal
+    // they answer is one value, whichever side trips it.
+    let pdata = self.data;
+    let tdata = target.data;
     let mut i = 0;
-    while i < n {
-      if self.data[i] < 0.0 || self.data[i] > 1.0 || target.data[i] < 0.0 || target.data[i] > 1.0 {
+    while i < pdata.len() {
+      if pdata[i] < 0.0 || pdata[i] > 1.0 {
+        return paramsM("probabilities and targets must lie in [0, 1]");
+      }
+      i += 1;
+    }
+    i = 0;
+    while i < tdata.len() {
+      if tdata[i] < 0.0 || tdata[i] > 1.0 {
         return paramsM("probabilities and targets must lie in [0, 1]");
       }
       i += 1;
@@ -197,18 +255,27 @@ impl Matrix {
     let scale: f32 = 1.0 / n as f32;
     let floor = math.exp(-100.0);
     let mut grad = built(self.rows, self.cols);
-    i = 0;
-    while i < n {
-      let p = self.data[i] as f64;
-      let t = target.data[i] as f64;
-      let denom = p * (1.0 - p);
-      let guarded = if denom < floor {
-        floor
-      } else {
-        denom
-      };
-      grad.data[i] = ((p - t) / guarded) as f32 * scale;
-      i += 1;
+    // The compute walk's three buffers ride whole-window views (the read
+    // sides bound from the validated locals, the write side over a braced
+    // scope that dies before the matrix moves), so every door names a
+    // value the analysis ties.
+    let pw = pdata[0..pdata.len()];
+    let tw = tdata[0..tdata.len()];
+    {
+      let mut gw = grad.data[0..grad.data.len()];
+      i = 0;
+      while i < pw.len() {
+        let p = pw[i] as f64;
+        let t = tw[i] as f64;
+        let denom = p * (1.0 - p);
+        let guarded = if denom < floor {
+          floor
+        } else {
+          denom
+        };
+        gw[i] = ((p - t) / guarded) as f32 * scale;
+        i += 1;
+      }
     }
     Ok(grad)
   }

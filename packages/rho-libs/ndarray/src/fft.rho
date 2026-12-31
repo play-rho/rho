@@ -399,12 +399,35 @@ fn butterfly5T128(
 }
 
 // One stage in place: blocks of radix*m, each (j, k) input twiddled by
-// the stage table, then the direct radix-point sum written back.
+// the stage table, then the direct radix-point sum written back. The
+// radix dispatch lives at the stage level, so each butterfly walk holds
+// nothing but the accesses and the arithmetic; the data and table windows
+// arrive as slices whose whole range the caller's one creation check
+// proves (the callers slice exactly the transform's own buffers), so the
+// walks carry no per-element doors.
 fn runStage128(
-  mut data: Array[complex.Complex128],
+  mut data: Slice[complex.Complex128],
   radix: i32,
   m: i32,
-  table: Array[complex.Complex128],
+  table: Slice[complex.Complex128],
+) -> unit {
+  if radix == 2 {
+    stage2T128(data, m, table);
+    return;
+  }
+  if radix == 3 {
+    stage3T128(data, m, table);
+    return;
+  }
+  stage5T128(data, m, table);
+}
+
+// The radix-2 stage walk: identical butterflies in the identical order the
+// branched body ran (the branch was loop-invariant).
+fn stage2T128(
+  mut data: Slice[complex.Complex128],
+  m: i32,
+  table: Slice[complex.Complex128],
 ) -> unit {
   let n = data.len();
   let mut s = 0;
@@ -412,35 +435,67 @@ fn runStage128(
     let mut j = 0;
     while j < m {
       let a = s + j;
-      if radix == 2 {
-        let t = data[a + m] * table[j];
-        let x0 = data[a];
-        data[a] = x0 + t;
-        data[a + m] = x0 - t;
-      } else {
-        if radix == 3 {
-          let t1 = data[a + m] * table[j * 2];
-          let t2 = data[a + 2 * m] * table[j * 2 + 1];
-          let y = butterfly3T128(data[a], t1, t2);
-          data[a] = y.0;
-          data[a + m] = y.1;
-          data[a + 2 * m] = y.2;
-        } else {
-          let t1 = data[a + m] * table[j * 4];
-          let t2 = data[a + 2 * m] * table[j * 4 + 1];
-          let t3 = data[a + 3 * m] * table[j * 4 + 2];
-          let t4 = data[a + 4 * m] * table[j * 4 + 3];
-          let y = butterfly5T128(data[a], t1, t2, t3, t4);
-          data[a] = y.0;
-          data[a + m] = y.1;
-          data[a + 2 * m] = y.2;
-          data[a + 3 * m] = y.3;
-          data[a + 4 * m] = y.4;
-        }
-      }
+      let t = data[a + m] * table[j];
+      let x0 = data[a];
+      data[a] = x0 + t;
+      data[a + m] = x0 - t;
       j += 1;
     }
-    s += radix * m;
+    s += 2 * m;
+  }
+  return;
+}
+
+// The radix-3 stage walk: butterfly3T128's row, the branched body's order.
+fn stage3T128(
+  mut data: Slice[complex.Complex128],
+  m: i32,
+  table: Slice[complex.Complex128],
+) -> unit {
+  let n = data.len();
+  let mut s = 0;
+  while s < n {
+    let mut j = 0;
+    while j < m {
+      let a = s + j;
+      let t1 = data[a + m] * table[j * 2];
+      let t2 = data[a + 2 * m] * table[j * 2 + 1];
+      let y = butterfly3T128(data[a], t1, t2);
+      data[a] = y.0;
+      data[a + m] = y.1;
+      data[a + 2 * m] = y.2;
+      j += 1;
+    }
+    s += 3 * m;
+  }
+  return;
+}
+
+// The radix-5 stage walk: butterfly5T128's row, the branched body's order.
+fn stage5T128(
+  mut data: Slice[complex.Complex128],
+  m: i32,
+  table: Slice[complex.Complex128],
+) -> unit {
+  let n = data.len();
+  let mut s = 0;
+  while s < n {
+    let mut j = 0;
+    while j < m {
+      let a = s + j;
+      let t1 = data[a + m] * table[j * 4];
+      let t2 = data[a + 2 * m] * table[j * 4 + 1];
+      let t3 = data[a + 3 * m] * table[j * 4 + 2];
+      let t4 = data[a + 4 * m] * table[j * 4 + 3];
+      let y = butterfly5T128(data[a], t1, t2, t3, t4);
+      data[a] = y.0;
+      data[a + m] = y.1;
+      data[a + 2 * m] = y.2;
+      data[a + 3 * m] = y.3;
+      data[a + 4 * m] = y.4;
+      j += 1;
+    }
+    s += 5 * m;
   }
   return;
 }
@@ -453,38 +508,63 @@ fn runStage128(
 // by construction.
 fn runCore128(plan: FftPlanC128, mut data: Array[complex.Complex128]) -> unit {
   let n = plan.n;
+  // Every data walk rides a whole-window slice over its own braced scope
+  // (the transform gate `data.len() != plan.n` refuses before any walk, so
+  // each window is the buffer whole and the one creation check per scope
+  // proves every door); the permute scatter's index stays checked — the
+  // plan's permutation is data the analysis cannot see through.
   if plan.inverse {
-    let mut i = 0;
-    while i < n {
-      data[i] = data[i].conjugate();
-      i += 1;
+    {
+      let mut dw = data[0..data.len()];
+      let mut i = 0;
+      while i < dw.len() {
+        dw[i] = dw[i].conjugate();
+        i += 1;
+      }
     }
   }
   let mut permuted: Array[complex.Complex128] = Array.new(
     n,
     complex.Complex128 { re: 0.0, im: 0.0 },
   );
-  let mut i = 0;
-  while i < n {
-    permuted[plan.perm[i]] = data[i];
-    i += 1;
+  {
+    let dw = data[0..data.len()];
+    let mut pw = permuted[0..permuted.len()];
+    let mut i = 0;
+    while i < dw.len() {
+      pw[plan.perm[i]] = dw[i];
+      i += 1;
+    }
   }
+  // The stage walks ride whole-window slices — the permuted buffer's own
+  // run and each stage's own table — whose entire range the one creation
+  // check proves, so the butterflies carry no per-element doors.
+  let pw = permuted[0..permuted.len()];
   let mut k = 0;
   while k < plan.stages.len() {
-    runStage128(permuted, plan.factors[k], stageSpan(plan.factors, k), plan.stages[k]);
+    let st = plan.stages[k];
+    let tw = st[0..st.len()];
+    runStage128(pw, plan.factors[k], stageSpan(plan.factors, k), tw);
     k += 1;
   }
-  let mut i = 0;
-  while i < n {
-    data[i] = permuted[i];
-    i += 1;
+  {
+    let mut dw = data[0..data.len()];
+    let rd = pw[0..pw.len()];
+    let mut i = 0;
+    while i < dw.len() {
+      dw[i] = rd[i];
+      i += 1;
+    }
   }
   if plan.inverse {
     let nf = n as f64;
-    let mut i = 0;
-    while i < n {
-      data[i] = complex.Complex128 { re: data[i].re / nf, im: -data[i].im / nf };
-      i += 1;
+    {
+      let mut dw = data[0..data.len()];
+      let mut i = 0;
+      while i < dw.len() {
+        dw[i] = complex.Complex128 { re: dw[i].re / nf, im: -dw[i].im / nf };
+        i += 1;
+      }
     }
   }
   return;
@@ -576,46 +656,86 @@ fn butterfly5T64(
 
 // One stage in place over the narrow row.
 fn runStage64(
-  mut data: Array[complex.Complex64],
+  mut data: Slice[complex.Complex64],
   radix: i32,
   m: i32,
-  table: Array[complex.Complex64],
+  table: Slice[complex.Complex64],
 ) -> unit {
+  if radix == 2 {
+    stage2T64(data, m, table);
+    return;
+  }
+  if radix == 3 {
+    stage3T64(data, m, table);
+    return;
+  }
+  stage5T64(data, m, table);
+}
+
+// The radix-2 stage walk (f32): identical butterflies in the identical
+// order the branched body ran (the branch was loop-invariant).
+fn stage2T64(mut data: Slice[complex.Complex64], m: i32, table: Slice[complex.Complex64]) -> unit {
   let n = data.len();
   let mut s = 0;
   while s < n {
     let mut j = 0;
     while j < m {
       let a = s + j;
-      if radix == 2 {
-        let t = data[a + m] * table[j];
-        let x0 = data[a];
-        data[a] = x0 + t;
-        data[a + m] = x0 - t;
-      } else {
-        if radix == 3 {
-          let t1 = data[a + m] * table[j * 2];
-          let t2 = data[a + 2 * m] * table[j * 2 + 1];
-          let y = butterfly3T64(data[a], t1, t2);
-          data[a] = y.0;
-          data[a + m] = y.1;
-          data[a + 2 * m] = y.2;
-        } else {
-          let t1 = data[a + m] * table[j * 4];
-          let t2 = data[a + 2 * m] * table[j * 4 + 1];
-          let t3 = data[a + 3 * m] * table[j * 4 + 2];
-          let t4 = data[a + 4 * m] * table[j * 4 + 3];
-          let y = butterfly5T64(data[a], t1, t2, t3, t4);
-          data[a] = y.0;
-          data[a + m] = y.1;
-          data[a + 2 * m] = y.2;
-          data[a + 3 * m] = y.3;
-          data[a + 4 * m] = y.4;
-        }
-      }
+      let t = data[a + m] * table[j];
+      let x0 = data[a];
+      data[a] = x0 + t;
+      data[a + m] = x0 - t;
       j += 1;
     }
-    s += radix * m;
+    s += 2 * m;
+  }
+  return;
+}
+
+// The radix-3 stage walk (f32): butterfly3T64's row, the branched body's
+// order.
+fn stage3T64(mut data: Slice[complex.Complex64], m: i32, table: Slice[complex.Complex64]) -> unit {
+  let n = data.len();
+  let mut s = 0;
+  while s < n {
+    let mut j = 0;
+    while j < m {
+      let a = s + j;
+      let t1 = data[a + m] * table[j * 2];
+      let t2 = data[a + 2 * m] * table[j * 2 + 1];
+      let y = butterfly3T64(data[a], t1, t2);
+      data[a] = y.0;
+      data[a + m] = y.1;
+      data[a + 2 * m] = y.2;
+      j += 1;
+    }
+    s += 3 * m;
+  }
+  return;
+}
+
+// The radix-5 stage walk (f32): butterfly5T64's row, the branched body's
+// order.
+fn stage5T64(mut data: Slice[complex.Complex64], m: i32, table: Slice[complex.Complex64]) -> unit {
+  let n = data.len();
+  let mut s = 0;
+  while s < n {
+    let mut j = 0;
+    while j < m {
+      let a = s + j;
+      let t1 = data[a + m] * table[j * 4];
+      let t2 = data[a + 2 * m] * table[j * 4 + 1];
+      let t3 = data[a + 3 * m] * table[j * 4 + 2];
+      let t4 = data[a + 4 * m] * table[j * 4 + 3];
+      let y = butterfly5T64(data[a], t1, t2, t3, t4);
+      data[a] = y.0;
+      data[a + m] = y.1;
+      data[a + 2 * m] = y.2;
+      data[a + 3 * m] = y.3;
+      data[a + 4 * m] = y.4;
+      j += 1;
+    }
+    s += 5 * m;
   }
   return;
 }
@@ -624,35 +744,58 @@ fn runStage64(
 // (the same conj-conj-scale inverse identity).
 fn runCore64(plan: FftPlanC64, mut data: Array[complex.Complex64]) -> unit {
   let n = plan.n;
+  // runCore128's walk law over the narrow row: every data walk rides a
+  // whole-window slice over its own braced scope (the transform gate fixes
+  // the length at n before any walk); the permute scatter's index stays
+  // checked.
   if plan.inverse {
-    let mut i = 0;
-    while i < n {
-      data[i] = data[i].conjugate();
-      i += 1;
+    {
+      let mut dw = data[0..data.len()];
+      let mut i = 0;
+      while i < dw.len() {
+        dw[i] = dw[i].conjugate();
+        i += 1;
+      }
     }
   }
   let mut permuted: Array[complex.Complex64] = Array.new(n, complex.Complex64 { re: 0.0, im: 0.0 });
-  let mut i = 0;
-  while i < n {
-    permuted[plan.perm[i]] = data[i];
-    i += 1;
+  {
+    let dw = data[0..data.len()];
+    let mut pw = permuted[0..permuted.len()];
+    let mut i = 0;
+    while i < dw.len() {
+      pw[plan.perm[i]] = dw[i];
+      i += 1;
+    }
   }
+  // The stage walks ride whole-window slices (runCore128's walk law over
+  // the narrow row).
+  let pw = permuted[0..permuted.len()];
   let mut k = 0;
   while k < plan.stages.len() {
-    runStage64(permuted, plan.factors[k], stageSpan(plan.factors, k), plan.stages[k]);
+    let st = plan.stages[k];
+    let tw = st[0..st.len()];
+    runStage64(pw, plan.factors[k], stageSpan(plan.factors, k), tw);
     k += 1;
   }
-  let mut i = 0;
-  while i < n {
-    data[i] = permuted[i];
-    i += 1;
+  {
+    let mut dw = data[0..data.len()];
+    let rd = pw[0..pw.len()];
+    let mut i = 0;
+    while i < dw.len() {
+      dw[i] = rd[i];
+      i += 1;
+    }
   }
   if plan.inverse {
     let nf = n as f32;
-    let mut i = 0;
-    while i < n {
-      data[i] = complex.Complex64 { re: data[i].re / nf, im: -data[i].im / nf };
-      i += 1;
+    {
+      let mut dw = data[0..data.len()];
+      let mut i = 0;
+      while i < dw.len() {
+        dw[i] = complex.Complex64 { re: dw[i].re / nf, im: -dw[i].im / nf };
+        i += 1;
+      }
     }
   }
   return;
