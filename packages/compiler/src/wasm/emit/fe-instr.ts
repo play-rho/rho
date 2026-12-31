@@ -2,7 +2,7 @@
 
 import { BLOCK_VOID, CLOSURE_FN_SLOT_OFFSET, OP_BR, OP_CALL, OP_THROW, OP_CALL_INDIRECT, OP_DROP, OP_END, OP_F32_ABS, OP_F32_CEIL, OP_F32_CONST, OP_F32_CONVERT_I32_S, OP_F32_CONVERT_I32_U, OP_F32_CONVERT_I64_S, OP_F32_CONVERT_I64_U, OP_F32_DEMOTE_F64, OP_F32_FLOOR, OP_F32_NEAREST, OP_F32_NEG, OP_F32_REINTERPRET_I32, OP_F32_SQRT, OP_F32_TRUNC, OP_F64_ABS, OP_F64_CEIL, OP_F64_CONST, OP_F64_CONVERT_I32_S, OP_F64_CONVERT_I32_U, OP_F64_CONVERT_I64_S, OP_F64_CONVERT_I64_U, OP_F64_FLOOR, OP_F64_NEAREST, OP_F64_NEG, OP_F64_PROMOTE_F32, OP_F64_REINTERPRET_I64, OP_F64_SQRT, OP_F64_TRUNC, OP_GLOBAL_SET, OP_I32_AND, OP_I32_CLZ, OP_I32_CONST, OP_I32_CTZ, OP_I32_EQZ, OP_I32_GT_S, OP_I32_LOAD, OP_I32_LT_S, OP_I32_POPCNT, OP_I32_REINTERPRET_F32, OP_I32_EXTEND8_S, OP_I32_EXTEND16_S, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CLZ, OP_I64_CONST, OP_I64_CTZ, OP_I64_EXTEND_I32_S, OP_I64_EXTEND_I32_U, OP_I64_LOAD, OP_I64_POPCNT, OP_I64_REINTERPRET_F64, OP_I64_SHR_U, OP_I64_STORE, OP_I64_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_PREFIX_0FC, OP_PREFIX_0FD, OP_RETURN, OP_RETURN_CALL, OP_SELECT, OP_UNREACHABLE, SUB_F32X4_NEG, SUB_I32_TRUNC_SAT_F32_S, SUB_I32_TRUNC_SAT_F32_U, SUB_I32_TRUNC_SAT_F64_S, SUB_I32_TRUNC_SAT_F64_U, SUB_I64_TRUNC_SAT_F32_S, SUB_I64_TRUNC_SAT_F32_U, SUB_I64_TRUNC_SAT_F64_S, SUB_I64_TRUNC_SAT_F64_U, SUB_I8X16_SHUFFLE, SUB_V128_BITSELECT, SUB_V128_CONST, binOpOpcode, emitMemLoad, emitMemStore, simdBinOpEnc, simdLaneOpEnc, simdSplatEnc, simdUnOpEnc } from "./ops.js";
 import { ByteWriter, ValType, valTypeByte } from "../encoder.js";
-import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, fieldAtOffset, flattenWasmResults, groupTypeMembers, inlineEnumGuardSlots, inlineEnumSlotSpan, isInlineEnum, isNicheEnum, isWeak } from "../../types.js";
+import { EnumType, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, WasmVal, fieldAtOffset, flattenWasmResults, groupTypeMembers, inlineEnumGuardSlots, inlineEnumSlotSpan, isGuardedSpanRowType, isInlineEnum, isNicheEnum, isWeak } from "../../types.js";
 import { FN_CLOSURE_REGISTER, FN_RHO_ALLOC, FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRAP, FN_RHO_WEAK_DROP, FN_RHO_WEAK_DUP } from "./ordinals.js";
 import { FuncEmitterCtor } from "./funcemitter.js";
 import { GLOBAL_TRAP_OFFSET } from "./layout.js";
@@ -16,6 +16,7 @@ import { emitAllocSiteArg } from "./alloc.js";
 import { emitOptionalExternGuard } from "./optionalextern.js";
 import { emitDivChecks, emitOverflowCheck, isPlainIntegerDivision } from "./traps.js";
 import { emitPackedLoadInto, emitPackedStoreFrom, packedOffsetAligned } from "./collections.js";
+import { emitGuardedSpillSites, guardedGroupSpillSites } from "./drop.js";
 import { groupMemberSlot } from "./groups.js";
 import { parseFixArrayHelper, parseGroupArrayHelper, parseUnboxedArrayHelper } from "../../grouparray.js";
 
@@ -1479,40 +1480,51 @@ return class extends Base {
         // tag word ((mask >> tag) & 1 — the tag sits at the field's start,
         // each handle word at the field's start plus the guard's member
         // offset), then the released word zeroes. The drop walk's
-        // struct-field law, spelled at an overwrite site.
+        // struct-field law, spelled at an overwrite site. A field whose
+        // VALUE STRUCT layout reaches a guarded enum releases depth-first
+        // under each embedding's tag (the memory-space site walk the drop
+        // runtime's struct arm spells).
         const loc = this.wIdx(instr.local);
         if (loc === undefined) return;
         const baseType = this.fn.locals[instr.local]?.type;
         if (baseType === undefined || baseType.kind !== "struct") return;
         const field = fieldAtOffset(baseType.def, instr.offset);
-        if (field === undefined || field.type.kind !== "enum" || field.type.def.inline !== true) return;
-        const guards = inlineEnumGuardSlots((field.type as EnumType).def);
-        for (const g of guards) {
-          w.byte(OP_I32_CONST).s32(g.mask);
-          w.byte(OP_LOCAL_GET).u32(loc);
-          w.byte(OP_I32_LOAD).u32(2).u32(instr.offset >>> 0);
-          w.byte(OP_I32_SHR_U);
-          w.byte(OP_I32_CONST).s32(1);
-          w.byte(OP_I32_AND);
-          w.byte(OP_IF).byte(BLOCK_VOID);
-          w.byte(OP_LOCAL_GET).u32(loc);
-          if (g.wide) {
-            w.byte(OP_I64_LOAD).u32(3).u32((instr.offset + g.offset) >>> 0);
-            w.byte(OP_I32_WRAP_I64);
-          } else {
-            w.byte(OP_I32_LOAD).u32(2).u32((instr.offset + g.offset) >>> 0);
+        if (field === undefined) return;
+        if (field.type.kind === "enum" && field.type.def.inline === true) {
+          const guards = inlineEnumGuardSlots((field.type as EnumType).def);
+          for (const g of guards) {
+            w.byte(OP_I32_CONST).s32(g.mask);
+            w.byte(OP_LOCAL_GET).u32(loc);
+            w.byte(OP_I32_LOAD).u32(2).u32(instr.offset >>> 0);
+            w.byte(OP_I32_SHR_U);
+            w.byte(OP_I32_CONST).s32(1);
+            w.byte(OP_I32_AND);
+            w.byte(OP_IF).byte(BLOCK_VOID);
+            w.byte(OP_LOCAL_GET).u32(loc);
+            if (g.wide) {
+              w.byte(OP_I64_LOAD).u32(3).u32((instr.offset + g.offset) >>> 0);
+              w.byte(OP_I32_WRAP_I64);
+            } else {
+              w.byte(OP_I32_LOAD).u32(2).u32((instr.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+            w.byte(OP_LOCAL_GET).u32(loc);
+            if (g.wide) {
+              w.byte(OP_I64_CONST).s32(0);
+              w.byte(OP_I64_STORE).u32(3).u32((instr.offset + g.offset) >>> 0);
+            } else {
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_STORE).u32(2).u32((instr.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_END);
+            this.bumpCounters(2);
           }
-          w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
-          w.byte(OP_LOCAL_GET).u32(loc);
-          if (g.wide) {
-            w.byte(OP_I64_CONST).s32(0);
-            w.byte(OP_I64_STORE).u32(3).u32((instr.offset + g.offset) >>> 0);
-          } else {
-            w.byte(OP_I32_CONST).s32(0);
-            w.byte(OP_I32_STORE).u32(2).u32((instr.offset + g.offset) >>> 0);
-          }
-          w.byte(OP_END);
-          this.bumpCounters(2);
+          return;
+        }
+        if (field.type.kind === "struct" && isGuardedSpanRowType(field.type)) {
+          const sites = guardedGroupSpillSites(field.type, instr.offset, new Set());
+          emitGuardedSpillSites(w, loc, sites);
+          for (const site of sites) this.bumpCounters(2);
         }
         return;
       }

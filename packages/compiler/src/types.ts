@@ -1124,6 +1124,107 @@ function flatFormIsCyclic(payload: RhoType, selfTypeId: number, onPath: Set<obje
 }
 
 /**
+ * Whether this type is a VALUE STRUCT whose layout reaches a guarded inline
+ * enum — the frame-row face of the guarded law: the struct's own words carry
+ * embedded handle words (a guarded field, or a nested value-struct field that
+ * reaches one — the embedding law bounds the walk at the cycle refusal), so
+ * the row's lifecycle is the guarded words' law, not the plain zero-heap
+ * no-op. Plain value structs answer false and cost nothing.
+ */
+export function isGuardedSpanRowType(type: RhoType): boolean {
+  return type.kind === "struct" && type.def.value === true && groupReachesGuardedEnum(type, new Set());
+}
+
+export interface GuardedRowSite {
+  /** The row-member index of the embedded enum's tag word (the span's start). */
+  tagIdx: number;
+  /** The row-member index of the handle word (the tag plus the guard's member). */
+  wordIdx: number;
+  /** The variant mask the tag test shifts (`(mask >> tag) & 1`). */
+  mask: number;
+}
+
+/**
+ * The guarded handle-word sites of a value struct's row, in row-member index
+ * space: one row per embedded guarded word, depth-first over the fields (a
+ * guarded enum field sites its guards at the field's span start; a nested
+ * value-struct field recurses at its own span offset). Fixed arrays never
+ * appear — a fixed array whose element reaches a guarded enum is refused at
+ * the spelling (E0219) — so the walk names only plain field spans. The
+ * member-space twin of drop.ts's memory-offset `guardedGroupSpillSites`: the
+ * frame row lives in wasm locals (one per member word), the heap object in
+ * linear memory.
+ */
+const guardedRowSitesCache = new WeakMap<StructDef, GuardedRowSite[]>();
+
+export function guardedRowGuardSites(type: RhoType): GuardedRowSite[] {
+  if (type.kind !== "struct" || type.def.value !== true) return [];
+  const cached = guardedRowSitesCache.get(type.def);
+  if (cached !== undefined) return cached;
+  const members = groupTypeMembers(type);
+  if (members === undefined) return [];
+  // Each FIELD's recursion sees its own visited set: a shared set would let
+  // the first field's walk poison a SIBLING field of the same type (two
+  // `Hold` members would site only the first). Termination is the
+  // eligibility law's cycle refusal, not the set — a value struct cannot
+  // embed itself.
+  const walk = (t: RhoType, base: number): GuardedRowSite[] => {
+    if (t.kind === "enum") {
+      if (t.def.inline !== true) return [];
+      return inlineEnumGuardSlots(t.def).map((g) => ({ tagIdx: base, wordIdx: base + g.member, mask: g.mask }));
+    }
+    if (t.kind !== "struct" || t.def.value !== true) return [];
+    const out: GuardedRowSite[] = [];
+    for (const field of t.def.fields) {
+      if (!groupReachesGuardedEnum(field.type, new Set())) continue;
+      const span = valueStructFieldSpan(t.def, field.name);
+      if (span === undefined) continue;
+      out.push(...walk(field.type, base + span.start));
+    }
+    return out;
+  };
+  const out = walk(type, 0);
+  guardedRowSitesCache.set(type.def, out);
+  return out;
+}
+
+/**
+ * The guarded sites of the ONE field span whose start is `start`, in the
+ * row's absolute member-index space — the member-overwrite pre-release's
+ * walk (the release names the span's first fill; only that span's embedded
+ * words release, the row's other members stay untouched).
+ */
+export function guardedRowFieldSites(type: RhoType, start: number): GuardedRowSite[] {
+  if (type.kind !== "struct" || type.def.value !== true) return [];
+  const members = groupTypeMembers(type);
+  if (members === undefined) return [];
+  for (const field of type.def.fields) {
+    if (!groupReachesGuardedEnum(field.type, new Set())) continue;
+    const span = valueStructFieldSpan(type.def, field.name);
+    if (span === undefined || span.start !== start) continue;
+    // Per-field fresh walk (the sibling-poisoning note on
+    // `guardedRowGuardSites` applies here too).
+    const walk = (t: RhoType, base: number): GuardedRowSite[] => {
+      if (t.kind === "enum") {
+        if (t.def.inline !== true) return [];
+        return inlineEnumGuardSlots(t.def).map((g) => ({ tagIdx: base, wordIdx: base + g.member, mask: g.mask }));
+      }
+      if (t.kind !== "struct" || t.def.value !== true) return [];
+      const out: GuardedRowSite[] = [];
+      for (const f of t.def.fields) {
+        if (!groupReachesGuardedEnum(f.type, new Set())) continue;
+        const fs = valueStructFieldSpan(t.def, f.name);
+        if (fs === undefined) continue;
+        out.push(...walk(f.type, base + fs.start));
+      }
+      return out;
+    };
+    return walk(field.type, start);
+  }
+  return [];
+}
+
+/**
  * Whether an enum definition QUALIFIES for the inline layout: every variant
  * payload is a non-heap type (scalars; value structs and tuples; inline
  * enums; a SIMD vector value — the 16-byte slot the field layout carries),
@@ -1200,17 +1301,18 @@ function enumQualifiesInline(variants: { payloads?: RhoType[] }[], selfTypeId: n
         // The single-guarded-slot law: every heap payload rides the FIRST
         // payload slot, the one word the runtime guard masks — and the one
         // position whose guard the nested splices can derive (the nested
-        // group's tag word precedes the handle by construction). The law
-        // names the SLOT, never the declaring-variant count: the slot index
-        // is one across the whole enum, and the guard's mask carries one
-        // bit per declaring variant (`inlineEnumGuardSlots`' `1 << vi` —
-        // every consumer shifts the full mask by the runtime tag), so a
-        // second variant declaring the SAME first slot qualifies — the
-        // json-tree shape (`Word(string)` beside `Kids(Array[N])`). A heap
-        // payload on any later slot refuses (the slot would need a second
-        // masked word). The first heap payload fixes the slot; every later
-        // one must name it.
-        if (heapSlot >= 0 && heapSlot !== s) return false;
+        // group's tag word precedes the handle by construction) — and ONE
+        // variant may declare it: a SECOND heap-declaring variant boxes the
+        // enum. The slot-identity reading (a second variant declaring the
+        // same first slot qualifies — the json-tree shape) is the
+        // qualpins line's unproven activation: on that reading the whole
+        // corpus's json/toml tree shapes stamp guarded and the post-insert
+        // machinery refuses them at the balance verifier (the batch gate's
+        // 20-row sweep red, json-walk/toml-config/data-formats/codec), on
+        // the lane's own tree as well as the merged one. Master keeps the
+        // swept law — the one both sides of the merge recorded green over
+        // the full corpus — until the activation lands complete.
+        if (heapSlot >= 0) return false;
         if (s !== 0) return false;
         heapSlot = s;
         // The handle word takes the scalar width class at its position: a

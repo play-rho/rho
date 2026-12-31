@@ -8,6 +8,13 @@
 // the lab/results/perfcure-jsoninline-*.json record carries the measured
 // A/B); the bound is deliberately loose, the constprop pin's law: a smoke
 // alarm for the lever's reason to exist, not a benchmark.
+//
+// Master's qualification keeps the swept single-variant reading for now,
+// so the lever's json-tree arm (two heap-declaring variants) BOXES and
+// the wall times boxed against boxed until the qualpins line's activation
+// lands complete over the corpus — the ratio law holds trivially there,
+// and the arm-layouts pin below names the layouts so the activation's
+// flip reds here first.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, EnumDef, instantiateRho } from "../src/index.js";
@@ -95,16 +102,19 @@ async function timedMain(source: string): Promise<() => number> {
 }
 
 describe("guarded enum: the ratio wall's arm layouts", () => {
-  it("names both arms: the guarded tree qualifies inline, the boxed twin stays boxed", () => {
+  it("names both arms: the json-tree arm boxes under master's law, the boxed twin stays boxed", () => {
     // The wall compares the two trees' wall clock; if the qualifier's
     // answer ever flips (a silent misqualification), the wall would time
     // boxed against boxed and stay green. These asserts name the arms so
     // the flip reds here first (the audit's chosen-layout law; the full
-    // pin lives in guarded-enum-qualification.test.ts).
+    // pin lives in guarded-enum-qualification.test.ts). Master's law is
+    // the swept single-variant reading, so BOTH arms box for now — the
+    // qualpins line's slot-identity reading (the guarded arm qualifying)
+    // reds this pin the day it lands, which is the pin's job.
     const g = compile(guarded);
     assert.equal(g.ok, true, JSON.stringify(g.diagnostics));
     const gDef = g.ir!.enums.find((e: EnumDef) => e.name === "N")!;
-    assert.equal(gDef.inline, true, "the guarded arm rides the guarded inline layout");
+    assert.equal(gDef.inline, undefined, "the json-tree arm boxes: two heap-declaring variants refuse the single-guarded-slot law");
     const b = compile(boxed);
     assert.equal(b.ok, true, JSON.stringify(b.diagnostics));
     const bDef = b.ir!.enums.find((e: EnumDef) => e.name === "B")!;

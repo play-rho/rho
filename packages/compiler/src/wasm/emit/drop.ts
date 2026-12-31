@@ -38,29 +38,36 @@ interface GuardedSpillSite {
  * the sites are computed once per arm at emission, and an empty plan emits
  * no code, byte-identical to the pre-closure shape.
  */
-function guardedGroupSpillSites(type: RhoType, base: number, seen: Set<RhoType>): GuardedSpillSite[] {
-  if (seen.has(type)) return [];
-  seen.add(type);
+export function guardedGroupSpillSites(type: RhoType, base: number, seen: Set<RhoType>): GuardedSpillSite[] {
   if (type.kind === "enum") {
+    if (seen.has(type)) return [];
+    seen.add(type);
     if (type.def.inline !== true) return [];
     return inlineEnumGuardSlots(type.def).map((g) => ({ tagOffset: base, mask: g.mask, offset: base + g.offset, wide: g.wide }));
   }
   if (type.kind !== "struct" || type.def.value !== true) return [];
+  if (seen.has(type)) return [];
+  seen.add(type);
   const members = groupTypeMembers(type);
   if (members === undefined) return [];
   const out: GuardedSpillSite[] = [];
   for (const field of type.def.fields) {
+    // Each FIELD's recursion sees its own visited set: a shared set would
+    // let the first field's walk poison a SIBLING field of the same type
+    // (two `Hold` members would site only the first). Termination is the
+    // eligibility law's cycle refusal, not the set — a value struct cannot
+    // embed itself.
     if (!groupReachesGuardedEnum(field.type, new Set())) continue;
     const span = valueStructFieldSpan(type.def, field.name);
     const fieldBase = span !== undefined ? members[span.start]?.offset : undefined;
     if (fieldBase === undefined) continue;
-    out.push(...guardedGroupSpillSites(field.type, base + fieldBase, seen));
+    out.push(...guardedGroupSpillSites(field.type, base + fieldBase, new Set()));
   }
   return out;
 }
 
 /** The spill sites' shared emission shape: guard test, release, zero. */
-function emitGuardedSpillSites(w: ByteWriter, curLocal: number, sites: GuardedSpillSite[]): void {
+export function emitGuardedSpillSites(w: ByteWriter, curLocal: number, sites: GuardedSpillSite[]): void {
   for (const site of sites) {
     // (if ((mask >> tag) & 1) ... end) — the mask pushes first (i32.shr_u's
     // shift count is the stack top), then the tag word.
@@ -606,6 +613,15 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
       const slots = inlineEnumGuardSlots((f.type as EnumType).def);
       if (slots.length > 0) guardedFields.push({ f, slots });
     }
+    // The VALUE-STRUCT fields that reach a guarded enum: the object owns
+    // the embedded words outright (every producer moved them in — the
+    // construction's row temps and the assignment sources the RC pass
+    // consumed), so the object's death releases every embedded handle word
+    // depth-first under each embedding's tag — the cell law one header
+    // shallower.
+    const embeddedFields = s.fields
+      .map((f) => ({ offset: f.offset, sites: f.type.kind === "struct" ? guardedGroupSpillSites(f.type, f.offset, new Set()) : [] }))
+      .filter((e) => e.sites.length > 0);
     const hookIdx = dropHooks.get(s.typeId);
     arms.push({
       tag: s.typeId,
@@ -640,6 +656,9 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
             w.byte(OP_END);
           }
         }
+        for (const { sites } of embeddedFields) {
+          emitGuardedSpillSites(w, 10, sites);
+        }
       },
     });
   }
@@ -652,10 +671,11 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // its own tag (the struct law above), and a field whose VALUE STRUCT
   // members embed a guarded enum releases depth-first under each
   // embedding's tag — the closure env's capture-span law, one header
-  // deeper. Ordinary heap structs stay out: their value-struct fields carry
-  // bit copies whose owning count lives in the constructing frame's slots
-  // (the construction's member temps), so the struct arm must not release
-  // what it does not own.
+  // deeper. The struct arm carries the same embedded walk now: every
+  // producer of a heap struct's value-struct field moved the words in (the
+  // construction's row temps and the assignment sources the RC pass
+  // consumed), so the object owns the embedded counts and its death
+  // releases them — the frame never double-releases what it moved away.
   for (const c of module.cells ?? []) {
     const heapFields = c.fields.filter((f) => f.heap);
     const guardedFields: { f: (typeof c.fields)[number]; slots: ReturnType<typeof inlineEnumGuardSlots> }[] = [];
@@ -749,9 +769,18 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
           if (guards.length === 0) continue;
           embeddedGuarded.push({ slot, slots: guards });
         }
-        return { v, idx, heapSlots, embeddedGuarded };
+        // A VALUE-STRUCT slot whose layout reaches a guarded enum (a boxed
+        // enum over a value-struct payload that embeds handles): the slot's
+        // words ride the enum object (the payload moved in at construction,
+        // the RC pass consumed the row), so the variant's disposal releases
+        // the embedded sites depth-first under each embedding's tag — the
+        // struct-field law one header deeper.
+        const embeddedRows = v.slots
+          .map((slot) => ({ offset: slot.offset, sites: slot.type.kind === "struct" ? guardedGroupSpillSites(slot.type, slot.offset, new Set()) : [] }))
+          .filter((r) => r.sites.length > 0);
+        return { v, idx, heapSlots, embeddedGuarded, embeddedRows };
       })
-      .filter((item) => item.heapSlots.length > 0 || item.embeddedGuarded.length > 0);
+      .filter((item) => item.heapSlots.length > 0 || item.embeddedGuarded.length > 0 || item.embeddedRows.length > 0);
 
     arms.push({
       tag: e.typeId,
@@ -762,7 +791,7 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
         w.byte(OP_I32_CONST).s32(16);
         w.byte(OP_I32_SHR_U);
         w.byte(OP_LOCAL_SET).u32(3);
-        for (const { v, idx, heapSlots, embeddedGuarded } of walkingVariants) {
+        for (const { v, idx, heapSlots, embeddedGuarded, embeddedRows } of walkingVariants) {
           w.byte(OP_LOCAL_GET).u32(3);
           w.byte(OP_I32_CONST).s32(idx);
           w.byte(OP_I32_EQ);
@@ -791,6 +820,9 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
               w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
               w.byte(OP_END);
             }
+          }
+          for (const { sites } of embeddedRows) {
+            emitGuardedSpillSites(w, 10, sites);
           }
           w.byte(OP_END);
         }

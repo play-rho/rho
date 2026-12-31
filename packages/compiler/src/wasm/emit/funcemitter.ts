@@ -9,7 +9,7 @@ import { FnPlan, InlineAccess } from "./plan.js";
 import { BOUNDARY_SAVE_DEPTH, BOUNDARY_SAVE_SLOTS, BOUNDARY_SAVE_STACK, ENTRY_SAVED_STACK, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
-import { EnumType, WasmVal, groupTypeMembers, inlineEnumGuardSlots, isGuardedInlineEnum } from "../../types.js";
+import { EnumType, WasmVal, groupTypeMembers, guardedRowFieldSites, guardedRowGuardSites, inlineEnumGuardSlots, isGuardedInlineEnum, isGuardedSpanRowType } from "../../types.js";
 import { boundaryRegionEmit, covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit, unwindEmit } from "./state.js";
 
 export class FuncEmitter {
@@ -331,23 +331,89 @@ export class FuncEmitter {
    * twin) reads the tag from the SOURCE group's base slot and bumps the
    * freshly loaded word sitting in `reg` at that local's own declared
    * valtype (the member read reinterprets to the destination slot's width).
+   *
+   * The ROW form names a VALUE STRUCT local whose layout reaches a guarded
+   * enum (`guardedRowGuardSites` — the sites in row-member space): the
+   * whole-slot forms walk every embedded site (tag at the embedding's span
+   * start, word at the guard's member offset), and the drop's `member`
+   * field narrows the walk to the ONE field span it names (the member
+   * overwrite's pre-release — the row's other members' words stay
+   * untouched).
    */
   emitGuardedWordOp(
     w: ByteWriter,
     instr: Extract<IrInstr, { k: "dupGuarded" }> | Extract<IrInstr, { k: "dropGuarded" }>,
     dup: boolean,
   ): void {
-    const member = instr.k === "dupGuarded" ? instr.member : undefined;
+    const member = instr.k === "dupGuarded" ? instr.member : (instr.k === "dropGuarded" ? instr.member : undefined);
     const srcIndex = instr.k === "dupGuarded" ? instr.src : undefined;
     const groupLocal = instr.k === "dropGuarded" ? instr.local : (srcIndex === undefined ? instr.reg : srcIndex);
     const l = this.fn.locals[groupLocal];
-    if (l === undefined || !isGuardedInlineEnum(l.type)) return;
-    const guards = inlineEnumGuardSlots((l.type as EnumType).def);
-    const members = groupTypeMembers(l.type);
+    if (l === undefined) return;
     const base = this.wIdx(groupLocal);
     if (base === undefined) return;
-    const tagSlot = base; // member 0: the variant tag word
     const bump = dup ? 1 : 2;
+
+    // The ROW form: a value struct local whose words embed guarded handles.
+    if (l.type.kind === "struct") {
+      if (!isGuardedSpanRowType(l.type)) return;
+      const members = groupTypeMembers(l.type);
+      // The member field narrows to one field's span (the overwrite's
+      // pre-release); the whole form walks every embedded site.
+      const sites =
+        instr.k === "dropGuarded" && member !== undefined
+          ? guardedRowFieldSites(l.type, member)
+          : guardedRowGuardSites(l.type);
+      for (const site of sites) {
+        const tagSlot = base + site.tagIdx;
+        const wordSlot = base + site.wordIdx;
+        const wordW = members?.[site.wordIdx]?.wasm ?? "i32";
+        // (if ((mask >> tag) & 1) ... end) — the drop walk's own guard.
+        w.byte(OP_I32_CONST).s32(site.mask);
+        w.byte(OP_LOCAL_GET).u32(tagSlot);
+        w.byte(OP_I32_SHR_U);
+        w.byte(OP_I32_CONST).s32(1);
+        w.byte(OP_I32_AND);
+        w.byte(OP_IF).byte(BLOCK_VOID);
+        if (dup) {
+          w.byte(OP_LOCAL_GET).u32(wordSlot);
+          this.emitWidthCast(wordW, "i32");
+          w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+        } else {
+          w.byte(OP_LOCAL_GET).u32(wordSlot);
+          this.emitWidthCast(wordW, "i32");
+          w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+          // Zero the word in its own valtype so the released pointer cannot
+          // survive as a stale handle the next variant misreads.
+          switch (wordW) {
+            case "i64":
+              w.byte(OP_I64_CONST).s64(0n);
+              w.byte(OP_LOCAL_SET).u32(wordSlot);
+              break;
+            case "f64":
+              w.byte(OP_F64_CONST).f64(0);
+              w.byte(OP_LOCAL_SET).u32(wordSlot);
+              break;
+            case "f32":
+              w.byte(OP_F32_CONST).f32(0);
+              w.byte(OP_LOCAL_SET).u32(wordSlot);
+              break;
+            default:
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_LOCAL_SET).u32(wordSlot);
+              break;
+          }
+        }
+        w.byte(OP_END);
+        this.bumpCounters(bump as 0 | 1 | 2);
+      }
+      return;
+    }
+
+    if (!isGuardedInlineEnum(l.type)) return;
+    const guards = inlineEnumGuardSlots((l.type as EnumType).def);
+    const members = groupTypeMembers(l.type);
+    const tagSlot = base; // member 0: the variant tag word
     for (const g of guards) {
       if (member !== undefined && g.member !== member) continue;
       // (if ((mask >> tag) & 1) ... end) — mask is the def's variant set.
