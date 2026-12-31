@@ -110,14 +110,9 @@
  * tier is a THIRD build axis — the manifest's `features = ["threads"]`
  * plus a worker-pool host — not a shape the opt-level x SIMD axes can
  * carry; its coverage rides tools/threads.test.mjs and
- * tools/parallel.test.mjs), `tests/syntax/const-generics.rho` (its
+ * tools/parallel.test.mjs), and `tests/syntax/const-generics.rho` (its
  * none-level spelling carries a 4096-parameter function the host
- * engines refuse to construct — the group's comment names it), and
- * `tests/tensors/golden.test.rho`, whose speed-level face on this tree
- * is a deterministic raw out-of-bounds trap — the live speed-pass
- * miscompile the batch gate's tensors leg found, the bug the goldsplice
- * lane owns the cure for; the row joins the corpus beside that cure's
- * re-record (the group's comment names the evidence).
+ * engines refuse to construct — the group's comment names it).
  *
  * This module is both the harness the fast leg (tools/oir-parity.test.mjs)
  * drives over a representative subset and the full-sweep runner:
@@ -769,21 +764,6 @@ export function differentialCorpus() {
       // lowerer spells big by-value arrays some engine-constructible
       // way; its coverage rides the syntax leg at the default level.
       if (group === "syntax" && name === "const-generics.rho") continue;
-      // golden.test.rho stays out, named: the golden-bytes verification
-      // suite TRAPS at the speed level on this tree — "memory access out
-      // of bounds", deterministically, on BOTH SIMD axes, with no trap
-      // record written (a raw OOB past the checked path), while the same
-      // suite with the same committed fixtures runs clean and leak-free
-      // at size and none. A level-dependent face over identical inputs is
-      // a speed-pass miscompile — the batch gate's own tensors finding
-      // (tools/tensors-tests.test.mjs compiles at the default speed and
-      // traps the same way), the live bug the goldsplice lane owns the
-      // cure for. Recording the trap as the row's face would green-light
-      // the miscompile forever, and recording anything else would be a
-      // face the tree does not answer — so the row joins the corpus only
-      // when the suite's checks pass again at every level, and the
-      // re-record beside that cure carries it.
-      if (group === "tensors" && name === "golden.test.rho") continue;
       for (const opt of ["speed", "size", "none"]) {
         programs.push({
           label: `tests/${group}/${name}@${opt}`,

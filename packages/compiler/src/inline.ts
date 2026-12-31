@@ -855,6 +855,41 @@ function mentionsInBody(fn: IrFunc, slot: number): number {
 }
 
 /**
+ * One pending caller-side borrowed-producer rewrite: the argument temp's
+ * producer instruction, found at `out` index `outIdx` during the flat site's
+ * build, is to be re-pointed at a borrowed read (`borrow: true`). The rewrite
+ * is PENDING — applied by the site's caller only after the splice is
+ * accepted — because it mutates the caller's transformed output in place: an
+ * eager rewrite would leak the borrowed flag past a refused site. The
+ * budget/cap refusal rolls the appended locals back and keeps the call, so
+ * the leaked flag would leave the temp's producer borrowed while its
+ * surviving consumer — the kept call — consumes it as an owned move; rc-insert
+ * gives a borrowed temp no dup, the callee's frame-end parameter drop releases
+ * an object nobody transferred, and the refcount underflow frees the caller's
+ * object under its own binding — the heap corruption the tensors golden suite
+ * caught as an out-of-bounds trap at the next big allocation. The same
+ * discipline the BorrowPlan deletions follow: nothing lands in the caller's
+ * output until the splice does.
+ */
+interface PendingBorrowRewrite {
+  /** The producer instruction to rewrite (identity-checked in `out`). */
+  pred: IrInstr;
+  /** The producer's index in the site's output list at build time. */
+  out: number;
+}
+
+/** Apply one pending rewrite: replace the producer in `out` with its
+ * borrowed-read copy. The identity guard answers quietly when the producer
+ * was already replaced (a copy sits at the index), which leaves the owned
+ * path's dup/release traffic in place — a skipped rewrite costs traffic,
+ * never a missing release. */
+function applyPendingBorrowRewrite(out: IrInstr[], rew: PendingBorrowRewrite): void {
+  if (rew.out < out.length && out[rew.out] === rew.pred) {
+    out[rew.out] = { ...(rew.pred as Extract<IrInstr, { k: "loadLocal" }>), borrow: true };
+  }
+}
+
+/**
  * The flat leaf inline — a callee whose parameters can name the caller's own
  * slots directly, with no frame and no blockScope:
  *
@@ -879,7 +914,9 @@ function mentionsInBody(fn: IrFunc, slot: number): number {
  *  - a scalar result's destination is a scalar caller slot.
  *
  * Anything else answers undefined and the ordinary blockScope inline runs;
- * conservatism only keeps the frame.
+ * conservatism only keeps the frame. The borrowed-producer rewrites ride the
+ * answer as PENDING (see PendingBorrowRewrite) — the site's caller applies
+ * them only after the splice is accepted.
  */
 function buildFlatSiteBody(
   caller: IrFunc,
@@ -887,7 +924,7 @@ function buildFlatSiteBody(
   callee: IrFunc,
   site: { list: IrInstr[]; at: number; out: IrInstr[] },
   traitLeafAdmitted: boolean,
-): IrInstr[] | undefined {
+): { body: IrInstr[]; rews: PendingBorrowRewrite[] } | undefined {
   // Only the monomorphized trait leaf takes the flat substitution: its
   // parameters were admitted to the borrowed ABI at the site, and the
   // protocol methods (d.load(x, i) / d.store(...)) are the shape the call
@@ -994,19 +1031,17 @@ function buildFlatSiteBody(
     produced.push({ pred: prod, out: outIdx });
   }
   if (call.dst !== undefined && caller.locals[call.dst]?.heap === true) return undefined;
-  // Rewrite the heap argument producers to borrowed reads: the substituted
-  // parameter's uses then read a borrowed slot, and rc-insert's receiver
-  // selection moves the borrow onto the helper calls.
-  for (const { pred, out: outIdx } of produced) {
-    site.out[outIdx] = { ...(pred as Extract<IrInstr, { k: "loadLocal" }>), borrow: true };
-  }
+  // The heap argument producers' borrowed-read rewrites stay PENDING (see
+  // PendingBorrowRewrite): the substituted parameter's uses read a borrowed
+  // slot and rc-insert's receiver selection moves the borrow onto the helper
+  // calls — once the site's caller applies the rewrites after acceptance.
   const mapper = new BodyMapper(callee, caller.locals, call.dst, false, subst);
   const body = mapper.mapList(callee.body);
   // The scalar result carrier is the call's own destination local (already a
   // caller slot); no declareLocal is emitted for it — a declaration would
   // make the slot multi-write and hide its single producer from the scalar
   // copy chase, and scalar slots carry no frame-end drop to home.
-  return body;
+  return { body, rews: produced };
 }
 
 /**
@@ -1214,7 +1249,8 @@ function argumentTransferIsDup(
  * paths own their sites wholly and never mix), returning the plan's pending
  * producer deletions beside the body: the caller applies them only after
  * the splice lands, so a refused site keeps its call, its temps and its
- * producers untouched.
+ * producers untouched. The flat paths' borrowed-producer rewrites ride the
+ * same discipline (the `rews` field, see PendingBorrowRewrite).
  */
 function buildSiteBody(
   caller: IrFunc,
@@ -1224,17 +1260,17 @@ function buildSiteBody(
   site?: { list: IrInstr[]; at: number; out: IrInstr[] },
   traitLeafAdmitted?: boolean,
   ctx?: RewriteCtx,
-): { body: IrInstr[]; deletions: IrInstr[] } {
+): { body: IrInstr[]; deletions: IrInstr[]; rews: PendingBorrowRewrite[] } {
   if (site !== undefined) {
     const flat = buildFlatSiteBody(caller, call, callee, site, traitLeafAdmitted !== false);
-    if (flat !== undefined) return { body: flat, deletions: [] };
+    if (flat !== undefined) return { body: flat.body, deletions: [], rews: flat.rews };
     // The plain-site leaf borrow: a non-borrowRecv site of a monomorphized
     // generic (or plain) leaf whose heap arguments the facts' callee
     // summaries let borrow read-only. The trait leaf's own admission above
     // keeps its borrowed-receiver law; this dispatcher never mixes them.
     if (ctx !== undefined && ctx.leafBorrow === true && call.borrowRecv !== true) {
       const plain = buildPlainLeafBody(caller, call, callee, site, ctx);
-      if (plain !== undefined) return { body: plain, deletions: [] };
+      if (plain !== undefined) return { body: plain.body, deletions: [], rews: plain.rews };
     }
   }
   const carrier = call.dst;
@@ -1268,7 +1304,11 @@ function buildSiteBody(
       }
     }
   }
-  return { body: [...pre, { k: "blockScope", body: [...bindings, ...body] }], deletions: plan?.deletions ?? [] };
+  return {
+    body: [...pre, { k: "blockScope", body: [...bindings, ...body] }],
+    deletions: plan?.deletions ?? [],
+    rews: [],
+  };
 }
 
 
@@ -1384,9 +1424,10 @@ function plainLeafReturnIsScalar(callee: IrFunc): boolean {
 
 /**
  * The strict branch: the read-only case set, gated on the callee's own
- * `paramWrites` per heap position. Answers the spliced instruction list, or
- * undefined when any check refuses (the caller falls through to the
- * summaries-vouched branch, then the region path).
+ * `paramWrites` per heap position. Answers the spliced instruction list with
+ * its pending producer rewrites, or undefined when any check refuses (the
+ * caller falls through to the summaries-vouched branch, then the region
+ * path).
  */
 function strictPlainLeafBody(
   caller: IrFunc,
@@ -1396,7 +1437,7 @@ function strictPlainLeafBody(
   ctx: RewriteCtx,
   facts: OirFacts,
   scan: { paramLoadOf: Map<number, Extract<IrInstr, { k: "loadLocal" }>> },
-): IrInstr[] | undefined {
+): { body: IrInstr[]; rews: PendingBorrowRewrite[] } | undefined {
   // The whole-callee through-write gate, per heap position.
   for (let pos = 0; pos < callee.params.length; pos++) {
     if (callee.params[pos]!.heap !== true) continue;
@@ -1447,7 +1488,7 @@ function vouchedPlainLeafBody(
   site: { list: IrInstr[]; at: number; out: IrInstr[] },
   facts: OirFacts,
   scan: { paramLoadOf: Map<number, Extract<IrInstr, { k: "loadLocal" }>> },
-): IrInstr[] | undefined {
+): { body: IrInstr[]; rews: PendingBorrowRewrite[] } | undefined {
   const paramByIndex = new Set<number>(callee.params.map((p) => p.index));
   for (let pos = 0; pos < callee.params.length; pos++) {
     if (callee.params[pos]!.heap !== true) continue;
@@ -1488,7 +1529,11 @@ function vouchedPlainLeafBody(
  * Appends the mapped locals to `caller.locals`; the budget-mismatch path in
  * transformList truncates them away, and a refusal here must leave no
  * locals behind (the append happens inside BodyMapper, so every refusal
- * return below happens BEFORE the mapper runs).
+ * return below happens BEFORE the mapper runs). The borrowed-producer
+ * rewrites ride the answer as PENDING (see PendingBorrowRewrite) — the
+ * eager in-place rewrite they replaced leaked the borrowed flag past a
+ * refused site, whose kept call then consumed a borrowed alias as an owned
+ * move (the refcount underflow the tensors golden suite caught).
  */
 function substituteFlatParams(
   caller: IrFunc,
@@ -1496,7 +1541,7 @@ function substituteFlatParams(
   callee: IrFunc,
   site: { list: IrInstr[]; at: number; out: IrInstr[] },
   strict: boolean,
-): IrInstr[] | undefined {
+): { body: IrInstr[]; rews: PendingBorrowRewrite[] } | undefined {
   const subst = new Map<number, number>();
   const produced: { pred: IrInstr; out: number }[] = [];
   let argIndex = 0;
@@ -1540,14 +1585,13 @@ function substituteFlatParams(
     produced.push({ pred: prod, out: outIdx });
   }
   if (call.dst !== undefined && caller.locals[call.dst]?.heap === true) return undefined;
-  // Rewrite the heap argument producers to borrowed reads: the substituted
-  // parameter's uses then read a borrowed slot, and rc-insert's receiver
-  // selection moves the borrow onto the access calls.
-  for (const { pred, out: outIdx } of produced) {
-    site.out[outIdx] = { ...(pred as Extract<IrInstr, { k: "loadLocal" }>), borrow: true };
-  }
+  // The heap argument producers' borrowed-read rewrites stay PENDING (see
+  // PendingBorrowRewrite): the substituted parameter's uses then read a
+  // borrowed slot, and rc-insert's receiver selection moves the borrow onto
+  // the access calls — once the site's caller applies the rewrites after
+  // acceptance.
   const mapper = new BodyMapper(callee, caller.locals, call.dst, false, subst);
-  return mapper.mapList(callee.body);
+  return { body: mapper.mapList(callee.body), rews: produced };
 }
 
 /**
@@ -1678,7 +1722,8 @@ function borrowScanAllows(callee: IrFunc, paramSlot: number, ctx: Pick<RewriteCt
  * The plain-site admission's dispatcher: strict first (the exact case set),
  * then the summaries-vouched branch, then undefined (the region path).
  * Refuses a function this pass iteration already rewrote — its cached facts
- * are stale until the next iteration's fresh face.
+ * are stale until the next iteration's fresh face. The answer carries the
+ * branch's pending producer rewrites beside the body.
  */
 function buildPlainLeafBody(
   caller: IrFunc,
@@ -1686,7 +1731,7 @@ function buildPlainLeafBody(
   callee: IrFunc,
   site: { list: IrInstr[]; at: number; out: IrInstr[] },
   ctx: RewriteCtx,
-): IrInstr[] | undefined {
+): { body: IrInstr[]; rews: PendingBorrowRewrite[] } | undefined {
   const facts = ctx.facts;
   if (facts === undefined) return undefined;
   if (ctx.mutated.has(callee.name)) return undefined;
@@ -1937,8 +1982,18 @@ function transformList(list: IrInstr[], caller: IrFunc, ctx: RewriteCtx): IrInst
           ctx.currentSizes.set(caller.name, (ctx.currentSizes.get(caller.name) ?? 0) + size);
           ctx.declaredSlots.set(caller.name, slotsNow + spliceCost);
           ctx.sites.count++;
-          // The borrowed binding's temp fold lands only now: a refused site
-          // kept its call, its temps and its producers untouched.
+          // The borrowed bindings land only now: a refused site kept its
+          // call, its temps and its producers untouched — the flat paths'
+          // borrowed-producer rewrites (the flat substitution's caller-side
+          // half) and the region plan's temp-fold deletions alike. Applying
+          // them here, past the acceptance test, is what keeps a site the
+          // site-time gates refuse from leaving a half-applied plan behind:
+          // a leaked borrowed flag on a producer whose surviving consumer is
+          // the kept call reads as an owned move, and the callee's frame-end
+          // parameter drop releases an object nobody transferred.
+          for (const rew of built.rews) {
+            applyPendingBorrowRewrite(out, rew);
+          }
           for (const producer of built.deletions) {
             const at = out.lastIndexOf(producer);
             if (at >= 0) out.splice(at, 1);
