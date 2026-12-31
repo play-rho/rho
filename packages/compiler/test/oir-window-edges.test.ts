@@ -709,10 +709,12 @@ fn main() -> i32 {
 
 describe("oir-window-edges: the two-axis window's breach", () => {
   it("the product-composed flat index past the length traps with the oracle's record", async () => {
-    // h * w walks past the array's 20 cells: the two-axis refusal keeps
-    // the per-element check, and the first breach (i = 2, j = 4 -> 20)
-    // traps with the checked spelling's record — the refusal protects,
-    // never just costs.
+    // h * w walks past the array's 20 cells: the two-axis window rides the
+    // strided-grid prelude — the per-element read renames to its unchecked
+    // twin and the window's one-time chain traps at entry, so the first
+    // breach (i = 2, j = 4 -> 20) never loads: the record is the checked
+    // spelling's own (index 20, length 20), the protection preserved, the
+    // per-element tax gone.
     const src = `fn main() -> i32 {
   let h = 4;
   let w = 8;
@@ -731,7 +733,12 @@ describe("oir-window-edges: the two-axis window's breach", () => {
   0
 }`;
     const shape = accessShape(src, "main");
-    assert.ok(shape.checked.length >= 1, "the flat composed index keeps its checked read");
+    assert.equal(shape.unchecked.length, 1, "the access renamed under the prelude");
+    const run = await runCompiled(compile(src, { opt: "speed" }).wasm!);
+    assert.equal(run.ended, "trap");
+    assert.equal(run.record![0], 1, "the kind word is the dense-index trap");
+    assert.equal(run.record![1], 20, "the index word is the first breached index");
+    assert.equal(run.record![2], 20, "the length word is the receiver's length");
     await assertDifferential(src, "two-axis breach");
   });
 });

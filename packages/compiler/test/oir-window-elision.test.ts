@@ -744,19 +744,24 @@ const TWO_AXIS = `fn main() -> i32 {
   0
 }`;
 
-describe("oir-window-elision: the two-axis window (the honest refusal)", () => {
-  it("the product-composed flat index keeps its check and the walk answers exactly, leak-free", async () => {
+describe("oir-window-elision: the two-axis window (the strided prelude)", () => {
+  it("the product-composed flat index renames under the prelude and the walk answers exactly, leak-free", async () => {
     const result = compile(TWO_AXIS, { opt: "speed" });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    // The elision, visibly applied: the two-axis window rides the strided
+    // prelude — the per-element read renames to its unchecked twin, the
+    // window's one-time chain carries the proof's own guard (no per-access
+    // check group survives inside the loops), and the walk answers exactly.
     const calls = moduleCalls(result.ir!, "main");
-    assert.ok(
-      calls.some((n) => n.startsWith("rho_array_get") && !n.includes("_unchecked")),
-      "the flat composed index keeps its checked read",
-    );
     assert.equal(
       calls.filter((n) => n.startsWith("rho_array_get") && n.includes("_unchecked")).length,
+      1,
+      "the per-element read renamed under the prelude",
+    );
+    assert.equal(
+      calls.filter((n) => n.startsWith("rho_array_get") && !n.includes("_unchecked")).length,
       0,
-      "no two-axis rename fires: the algebra carries one length atom, the product composes two inductions",
+      "no checked read survives: the algebra carries one length atom, the product composes two inductions",
     );
     const oracle = compile(TWO_AXIS, { opt: "none" });
     assert.equal(oracle.ok, true);

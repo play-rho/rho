@@ -64,11 +64,18 @@ struct P { w: Weak[Other] }
     // Container sources stay outside the dyn-boxing scope for every trait
     // (the existing dynUpcastable law); struct/enum sources box and print.
     await runMain(
+      // Struct sources box directly; the enum source rides the boxed repr
+      // its guarded-spine payload provides (Bar holds Wrap, whose Held
+      // payload is the heap Q — the nested-guard refusal keeps Shape off
+      // the inline layout): an inline enum's words have no heap identity
+      // for the dyn box to hold, so the boxed spelling is the source's own
+      // answer (the json-synthesis dyn-box leg's re-spell law).
       `struct Q { y: i32 }
-      enum Shape { Dot(i32), Bar(Q) }
+      enum Wrap { Held(Q) }
+      enum Shape { Dot(i32), Bar(Wrap) }
       fn pick(flag: bool) -> dyn Show {
         if flag { return Q { y: 1 } as dyn Show; }
-        return Shape.Dot(9) as dyn Show;
+        return Shape.Bar(Wrap.Held(Q { y: 9 })) as dyn Show;
       }
       fn main() -> i32 {
         println(pick(true));
