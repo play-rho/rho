@@ -172,8 +172,12 @@ function readsPtr(func: string): boolean {
 /** The instruction kinds the loop scan admits as header-neutral: pure
  * scalar computation and plumbing, struct field traffic (a struct has no
  * collection header), the stage-B fresh-object shapes (a fresh object has
- * no aliases), and drops (a release writes the +0 strong count only).
- * Every other kind refuses the loop — the exhaustiveness law. */
+ * no aliases), drops (a release writes the +0 strong count only), and the
+ * guarded inline enum's lifecycle ops (rc-insert's guarded twins:
+ * `dupGuarded` bumps a +0 count, `dropGuarded`/`dropFieldGuarded` release
+ * handle and payload words — every one writes a +0 count or a payload
+ * cell, never a +12/+20 collection header). Every other kind refuses the
+ * loop — the exhaustiveness law. */
 const NEUTRAL_KINDS: ReadonlySet<IrInstr["k"]> = new Set([
   "const",
   "loadStaticString",
@@ -190,13 +194,16 @@ const NEUTRAL_KINDS: ReadonlySet<IrInstr["k"]> = new Set([
   "loadPayload",
   "dup",
   "dupReg",
+  "dupGuarded",
   "drop",
+  "dropGuarded",
+  "dropField",
+  "dropFieldGuarded",
   "allocStruct",
   "allocEnum",
   "allocClosure",
   "concatN",
   "storeField",
-  "dropField",
 ]);
 
 /**
@@ -480,6 +487,10 @@ function planLoop(
           clean = false;
           break;
         case "drop":
+        case "dropGuarded":
+          // The released value dies with the release (the guarded form
+          // zeroes the row's handle word after its guarded release — the
+          // same receiver-death law).
           drops.add(s.operands[0]!);
           break;
         default:

@@ -114,8 +114,16 @@ whole-module storage format.
 Conversion bails wholesale — the pass stands down for that function and
 the function keeps its original MIR body — whenever the region carries a
 shape the conversion does not model (an unsupported instruction kind, a
-slot read with no incoming definition on any path, a control shape
-outside `if`/`while`/`blockScope`/`break`/`continue`/`return`). No
+VALUE slot read with no incoming definition on any path, a control shape
+outside `if`/`while`/`blockScope`/`break`/`continue`/`return`). The
+whole-row release family is the modeled exception, not a bail shape: a
+`drop` of a row whose value the path already consumed reads the row's
+own zeroed cell (the emitter's move-out law zeroes the cell behind every
+consume; `rho_drop(null)` is the runtime's documented no-op), and the
+guarded `dropGuarded` is the null-safe release form outright — the tag
+guard is its own init check, so a consumed row's zeroed cell and a row
+the path never wrote spell the same null face a live release's guard
+does. No
 partial conversion ever reaches legalization. A bail is a named
 decline-to-unoptimized, never a second pipeline: Decision 7's fallback
 retirement deleted the per-function MIR treatments, so a declined
@@ -737,7 +745,7 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   synthesized reads spell must hold what the original stores put
   there); the dead tail after a fully diverged construct (the total
   match's residual drop/return spelling) synthesizes its reads instead
-  of refusing; and a join whose slot is not uniform across the incoming
+  of refusing; a join whose slot is not uniform across the incoming
   paths leaves the ROW-CELL mark in the join's env when the fork base
   held the row (the continuation's reads re-derive the row itself — the
   zero-init read for a scalar row, the row read for a heap or group row:
@@ -747,8 +755,15 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   partial-move join included), because keeping the present edge's
   value bound the continuation's reads — and so the fold — to a value
   the missing path never holds (a row the fork base never held — an
-  arm-local temp the other edges never saw — stays refused at the read:
-  no path wrote it on the way in). The materializer answers the same
+  arm-local temp the other edges never saw — stays refused at a value
+  read: no path wrote it on the way in). The whole-row release family
+  reads past both the missing and the consumed state where the runtime
+  defines the read: a `drop` of a consumed row releases the zeroed cell
+  the move-out law left (a join whose every incoming path consumed the
+  row rides the delete marker out, and the release re-derives the null
+  cell), and the guarded `dropGuarded` — the null-safe release form,
+  whose tag guard is its own init check — admits every state (live,
+  consumed, never-written) at the same null face. The materializer answers the same
   law from its side: every invented carrier of a heap or group row gets
   its function-entry or loop-body homing declare (the group row's
   missing declare was the residue's first bail class — the declared row
@@ -760,7 +775,12 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   manifest project, every example-test suite, every measurement kernel,
   at the default level (`lab/bail-census.mjs`,
   `lab/results/bail-census-2026-12-30.json`, re-read zero with the
-  fallback gone in `lab/results/bail-census-2026-12-31.json`) — and the
+  fallback gone in `lab/results/bail-census-2026-12-31.json`; the
+  guarded-inline lever's post-RC spellings — the writeback reassignment
+  frame-end drops and the guarded lifecycle ops the walk then modeled —
+  re-read zero in `lab/results/bail-census-2027-01-01-oirhoist.json`
+  after the wave's `read-undefined x22` and `unmodeled-kind:dupGuarded
+  x18` declines cured) — and the
   lawful function-level shapes remain the bail paths' only callers (the
   guarded-defer replays ride the unwind build; an extern is skipped,
   never bailed; the size cap and the locals ceiling keep their gates).

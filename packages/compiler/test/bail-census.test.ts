@@ -362,6 +362,100 @@ fn main() -> i32 {
 }
 `,
 
+  // The guarded inline enum's lifecycle ops (the guarded-inline lever's
+  // post-RC spellings): an inline enum whose payload slots carry heap
+  // handles rides rc-insert's dupGuarded/dropGuarded forms, and the
+  // frame-end releases ride per-iteration (the writeback reassignment
+  // releases the previous iteration's temp). The walk refused both shapes
+  // wholesale — `unmodeled-kind:dupGuarded` — until it modeled the guarded
+  // ops' value laws (the null-safe release family included); the corpus
+  // names them device-session, regex-log, logsum, parsing and streams
+  // (18 declines on the pre-cure tree). The payload's heap type is
+  // incidental to the shape — an Array keeps the single-source census
+  // slice import-free — and the string-payload Result's `?` desugar
+  // carries the same shape through the error copy (the next slice).
+  "guarded-enum-lifecycle": `
+enum Src {
+  Got(Array[i32]),
+  Done,
+}
+
+fn take(b: Array[i32], k: i32) -> Src {
+  if k < b.len() {
+    Src.Got(b)
+  } else {
+    Src.Done
+  }
+}
+
+fn scan(b: Array[i32]) -> i32 {
+  let mut n = 0;
+  let mut k = 0;
+  while k < 6 {
+    let s = take(b, k);
+    match s {
+      Src.Got(bb) => {
+        n += bb.get(k % bb.len());
+      },
+      Src.Done => {
+        n += 1;
+      },
+    }
+    k += 1;
+  }
+  n
+}
+
+fn main() -> i32 {
+  let b = Array.new(8, 0);
+  println(scan(b));
+  0
+}
+`,
+
+  // The string-payload error enum's `?` copy: the Err arm's error value
+  // copies member-wise through the guard-bumped temps inside a
+  // loop-bearing function — the try operator's desugar mints the guarded
+  // copies (two declines on the pre-cure tree, the witness re-derived
+  // from the graphics/svg shapes).
+  "guarded-error-copy": `
+enum ParseErr {
+  Msg(string),
+  Code(i32),
+}
+
+fn flattenish(n: i32) -> Result[i32, ParseErr] {
+  if n > 0 {
+    Ok(n)
+  } else {
+    Err(ParseErr.Msg("no path"))
+  }
+}
+
+fn appendish(n: i32) -> Result[i32, ParseErr] {
+  let pts = flattenish(n)?;
+  let mut t = 0;
+  let mut i = 2;
+  while i < pts + 2 {
+    t += i;
+    i += 1;
+  }
+  Ok(pts + t)
+}
+
+fn main() -> i32 {
+  match appendish(-1) {
+    Ok(v) => println(v),
+    Err(_) => println("err"),
+  };
+  match appendish(3) {
+    Ok(v) => println(v),
+    Err(_) => println("err"),
+  };
+  0
+}
+`,
+
   // The census law at the degenerate end of every shape class: the empty
   // body, the single straight-line block, the false-on-entry loop, the
   // nested loop whose inner body breaks, the labeled break out of the
