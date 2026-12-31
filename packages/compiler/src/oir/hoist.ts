@@ -234,6 +234,22 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
   // through the facts queries instead (the scan's own law).
   const userFns = userFnNamesOf(module, analyses);
   const fnByName = new Map<string, IrFunc>(module.funcs.map((f) => [f.name, f]));
+  // The facts face: built ONCE for the whole pass, not per function. The
+  // face's construction materializes a module-wide name map (facts.ts's
+  // fnByName) and its lazily-filled caches are fn-keyed, so one face shared
+  // across the walk is the same answers at linear cost — a face per
+  // function repeated that O(functions) materialization once per function
+  // and read the pass quadratic in module size (lab/results/
+  // hoistfacts-ab-2026-12-31.json). Function-invariance: the walk rewrites
+  // bodies (prologue splices, annotations, len-call collapses) but never in
+  // a shape the hoist's two queries read — `paramWrites`' fixpoint and its
+  // alias chase scan storeField/dropField/call/callIndirect and the copy
+  // kinds (the spliced `loadField` prologues and the fresh i32 rows are
+  // invisible to both; the collapsed len calls were cellOnlyExtern, which
+  // refuse nothing, and their `loadLocal` replacements likewise), and the
+  // name map's membership never moves — so every query answer is identical
+  // whether the face is built before or during the walk.
+  const facts = oirFacts(module, analyses);
   for (const fn of module.funcs) {
     if (fn.extern !== undefined) continue; // no body to walk
     if (!bodyBearsWhile(fn.body)) continue; // no loop: the hoist has no target
@@ -248,7 +264,7 @@ export function oirHoistInvariantAccess(module: IrModule, analyses?: AnalysisCac
     }
     try {
       const oir = lowerToOir(fn);
-      const plan = hoistOnForm(fn, oir, module, fnByName, analyses, userFns);
+      const plan = hoistOnForm(fn, oir, facts, fnByName, userFns);
       const applied = applyHoistPlan(fn, oir, plan);
       result.hoistedReceivers += applied.hoistedReceivers;
       result.collapsedLens += applied.collapsedLens;
@@ -381,19 +397,19 @@ function makeAliasJudge(facts: OirFacts): (a: OirValue, b: OirValue) => boolean 
 
 /** The whole-form judgment: per loop, which receivers' header words are
  * invariant and which sites name them. The form is read-only here — the
- * pass never legalizes a post-insert body back (see the header). */
+ * pass never legalizes a post-insert body back (see the header). The
+ * facts face is the driver's, built once for the whole pass (its answers
+ * are function-invariant across the walk — see the driver's comment). */
 function hoistOnForm(
   fn: IrFunc,
   oir: OirFunc,
-  module: IrModule,
+  facts: OirFacts,
   fnByName: Map<string, IrFunc>,
-  analyses: AnalysisCache | undefined,
   userFns: Set<string>,
 ): HoistReport {
   const report: HoistReport = { plans: [] };
   const tree = loopTreeOf(oir);
   if (tree.loops.length === 0) return report;
-  const facts = oirFacts(module, analyses);
   const mayNotAlias = makeAliasJudge(facts);
   const rowBySlot = new Map<number, IrLocal>();
   for (const l of fn.locals) rowBySlot.set(l.index, l);
