@@ -124,11 +124,16 @@ return class extends Base {
    * type except function values (which have their own object convention) and
    * weak references (not an impl receiver). Primitives qualify only when they
    * are heap-allocated (string); numbers and bool stay out — their impl
-   * methods expect a pointer receiver the box does not have.
+   * methods expect a pointer receiver the box does not have. An ENUM
+   * qualifies on either layout: the box-at-the-cast lever spells an inline
+   * enum's group into the carrier's capture span member-wise (the method
+   * value env's own law), so the vtable carrier needs no heap identity from
+   * the value itself — the dyn box IS the identity.
    */
   dynUpcastable(type: RhoType): boolean {
+    if (type.kind === "enum") return true;
     if (!isHeap(type)) return false;
-    return type.kind === "struct" || type.kind === "enum" || type.kind === "prim";
+    return type.kind === "struct" || type.kind === "prim";
   }
 
   /**

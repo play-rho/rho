@@ -24,6 +24,7 @@ import { Span } from "../span.js";
 import {
   constArgText,
   EnumDef,
+  enumPayloadClosureReachesSelf,
   FnSignature,
   RhoType,
   StructType,
@@ -2790,9 +2791,15 @@ return class extends Base {
         registered.def.variants = updated.variants;
         registered.def.size = updated.size;
         // The inline stamp follows the re-layout (an enum whose payloads
-        // changed must re-qualify; the flag may also have to go).
-        if (updated.inline === true) registered.def.inline = true;
-        else delete registered.def.inline;
+        // changed must re-qualify; the flag may also have to go). A
+        // self-referential family refuses the stamp: the flat member list
+        // would never terminate, so the def keeps the boxed layout whose
+        // slots measure payload pointers.
+        if (updated.inline === true && !enumPayloadClosureReachesSelf(registered.def)) {
+          registered.def.inline = true;
+        } else {
+          delete registered.def.inline;
+        }
       }
     }
 
@@ -2830,7 +2837,10 @@ return class extends Base {
       );
       def.variants = relaid.variants;
       def.size = relaid.size;
-      if (relaid.inline === true) def.inline = true;
+      // The same self-reference refusal the collection re-layout carries:
+      // a cyclic family's member list never bottoms out, so the sweep's
+      // stamp keeps it boxed regardless of which member laid out first.
+      if (relaid.inline === true && !enumPayloadClosureReachesSelf(def)) def.inline = true;
       else delete def.inline;
     }
 

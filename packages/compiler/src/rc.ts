@@ -1798,8 +1798,15 @@ class RcInserter {
         }
 
         case "allocClosure": {
-          // Allocation consumes every capture value it stores.
+          // Allocation consumes every capture value it stores. A GROUP
+          // capture (a value struct or inline enum receiver) expands to one
+          // entry per member word, all naming the SAME source temp — the
+          // group moves whole, so the source consumes exactly once no
+          // matter how many member entries carry it.
+          const consumed = new Set<number>();
           for (const capture of instr.captures) {
+            if (consumed.has(capture.src)) continue;
+            consumed.add(capture.src);
             this.consumeSlot(capture.src, state);
           }
           this.initSlot(instr.dst, out, state, "owned");
@@ -2893,7 +2900,12 @@ export class RcVerifier {
         }
 
         case "allocClosure": {
+          // The inserter's dedupe mirror: a group capture's member entries
+          // name one source temp, and the whole-group move consumes it once.
+          const consumed = new Set<number>();
           for (const capture of instr.captures) {
+            if (consumed.has(capture.src)) continue;
+            consumed.add(capture.src);
             this.consumeSlot(capture.src);
           }
           this.writeSlot(instr.dst);
