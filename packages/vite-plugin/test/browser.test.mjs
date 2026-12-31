@@ -485,10 +485,14 @@ describe("@play-rho/vite-plugin in a browser: what debug carries — the Chrome-
         );
         assert.match(report.trap, /at overflow \(src\/app\.rho:\d+:\d+\)/, "the shadow stack renders under the trap line");
         // The leak report's console lines, captured by the harness's
-        // console-error listener (a clean heap prints nothing).
+        // console-error listener (a clean heap prints nothing). The count
+        // is the two-node cycle's leak face under the guarded inline enum
+        // layout: exactly the two Node records hold each other past the
+        // drops (the Some peers ride inline in the peer words, no heap
+        // record of their own — the boxed repr's two boxes left the count).
         const leakLines = page.problems.filter((line) => line.includes("rho leak report"));
         assert.ok(
-          leakLines.some((line) => /rho leak report: 4 live objects at page unload/.test(line)),
+          leakLines.some((line) => /rho leak report: 2 live objects at page unload/.test(line)),
           `the leak report prints to the console on page unload:\n${leakLines.join("\n")}`,
         );
         assert.ok(
