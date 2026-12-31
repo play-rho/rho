@@ -22,6 +22,7 @@ import {
   STATIC_STRING_DATA_OFFSET,
   align16,
 } from "./lower/shared.js";
+export { FrameBudgetAbort } from "./lower/shared.js";
 import { Lowerer } from "./lower/core.js";
 import type { FunctionReuseCache, ReuseFile, ReuseLowerOptions } from "./incremental.js";
 import { ReuseSession } from "./incremental.js";

@@ -909,6 +909,49 @@ export function isFixArray(type: RhoType): type is FixArrayType {
 export const FIX_INDEX_SWITCH_MAX = 16;
 
 /**
+ * The most total members (elements, nested fixed arrays flattened
+ * depth-first) one fixed array may hold. The honest ceiling is the
+ * function frame the array lands in, measured in the engines' declared
+ * wasm locals: an `[i32; N]` literal spelling lowers its array into three
+ * group locals (the binding, the literal's init temp, the move temp — a
+ * `[0i32; 30000]` main measured 90002 declared slots, three per element
+ * plus two), and the engines cap one function at 50000 declared locals —
+ * V8 instantiates 50000 and refuses 50001 with `local count too large`
+ * (the empirical cliff for the plain spelling sits at N=16666, exactly
+ * 3N+2 = 50000; every added copy or second array moves it lower). The
+ * substrate's own frame budget is lower still — the lowerer refuses a
+ * function past `INLINE_LOCALS_CEILING` (45000) slots so the bounded
+ * additions of the later passes can never bridge to the engine cliff — so
+ * the per-array ceiling keeps ONE declaration's plain spelling well inside
+ * that budget: 3 x 8192 + 2 = 24578 slots, barely half of it, leaving the
+ * rest of the frame for everything else the function spells. 8192 also
+ * stays above the widths the wild legitimately spells (`[f64; 4096]`
+ * programs) and below the first width whose plain spelling would crowd
+ * the budget. Past it the checker refuses with E0219 (the value-type
+ * placements family — the same inline-group law as `[v; 0]` and the
+ * heap-element refusal); a frame over the budget through SEVERAL lawful
+ * arrays refuses at the lowerer with E0400 (the function frame budget).
+ * Bulk data belongs on the heap: `Array.new(N, v)` or `Bytes`.
+ */
+export const FIXED_ARRAY_MAX_ELEMENTS = 8192;
+
+/**
+ * The total member count a `[T; N]` type will lay out — N times the
+ * element's own member width, nested fixed arrays flattening depth-first
+ * (`[[i32; 2]; 3]` is six i32 members). The checker's fixed-array width
+ * law (`FIXED_ARRAY_MAX_ELEMENTS`) judges a spelling by this total, so a
+ * nested spelling cannot sneak a wide array past the per-array ceiling
+ * through a small outer count. `unit`-shaped elements contribute their
+ * laid-out width (a zero-width element lays out nothing, exactly as the
+ * field layout spells it); the callers run the element law first, so the
+ * recursion only ever walks lawful element types.
+ */
+export function fixArrayTotalMembers(elem: RhoType, n: number): number {
+  const inner = isFixArray(elem) ? fixArrayTotalMembers(elem.def.fixArray.elem, elem.def.fixArray.n) : 1;
+  return n * inner;
+}
+
+/**
  * A slice type `Slice[T]` — the narrowed view `isSlice` guards to. It names
  * exactly the structs whose def carries the `slice` marker, so the
  * predicate's FALSE branch keeps plain structs (and every other kind) in
