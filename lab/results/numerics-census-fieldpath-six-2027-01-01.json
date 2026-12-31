@@ -1,0 +1,879 @@
+{
+  "schema": "rho-numerics/2",
+  "record": "census",
+  "supersedes": [
+    "lab/results/numerics-census-fieldpath-six-2026-12-31.json (the six-row field-path re-take whose array.from-f32 row filed the miss this cure answers \u2014 the same --only subset, the same protocols, re-taken on the cured tree: all six rows hold, the wasmtime legs riding as before)",
+    "lab/results/numerics-census.json (the committed census \u2014 not superseded by this file; it is a six-row evidence take beside it)"
+  ],
+  "date": "2026-12-31",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "loadAverageAtStart": "18.57 17.27 17.86",
+  "method": "lab/numerics/numerics-run.mjs \u2014 the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step \u2014 the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine \u2014 and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena \u2014 instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
+  "methodNote": "the post-cure re-take of the six-row field-path evidence take, on the arrayfrom-cure tree (packages/rho-libs/ndarray/src/array.rho: owningFrame's walks while-spelled over the rank, from's cell count spelled in the body \u2014 lab/results/arrayfrom-cure-2027-01-01.json carries the A/B and the IR facts). The take rode a loaded machine (loadAverageAtStart 18.57 17.27 17.86, concurrent lanes) \u2014 the window the 2026-12-31 miss was taken in was itself loaded, so the readings compare like with like on the weather axis. Beyond this note the method text is the harness's own, verbatim.the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved; a memory-bound row whose one pass moves a declared multiple of the size's bytes each way \u2014 the RGB plane pair's copyAt: 3, n pixels read and 3n bytes written \u2014 joins the copy measured at that width, the same take and protocols, so the baseline moves what the row moves); the contract below is GENERATED from the rows' readings \u2014 every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree c57c1d81aaca0e7d4db96e53d37fd5e9fe7b9592 (the structured-SSA final pipeline \u2014 the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
+  "laws": {
+    "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
+    "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds \u2014 a divergence is a bug, not a rounding story \u2014 and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines \u2014 a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "floors": {
+    "parity": {
+      "value": 1.1,
+      "promise": true
+    },
+    "acceleration": {
+      "value": 2.5,
+      "promise": true,
+      "higherIsBetter": true
+    },
+    "memoryBound": {
+      "value": 1.5,
+      "promise": true
+    },
+    "rustBand": {
+      "value": 1.5,
+      "promise": false
+    },
+    "smallArray": {
+      "value": 3,
+      "promise": false
+    },
+    "mixedFraction": {
+      "value": 0.75,
+      "promise": false
+    },
+    "storageConversion": {
+      "value": 2,
+      "promise": false
+    }
+  },
+  "gapCatalog": {
+    "wrapper-chain": {
+      "law": "the library call's own overhead (the wrapper's shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) is the measured cost \u2014 the row's library arm reads above its in-driver plain-loop twin of the same work on the same build",
+      "applies": "rows whose rho arms read above the plain-loop twin while the plain twin itself meets its baseline"
+    },
+    "field-path-access": {
+      "law": "an element access whose receiver is a struct field path inside a hot loop costs the measured multiple of the same access through a local binding of the array (the reference record measures the multiple) \u2014 the row's spelling (or the library internals it calls) indexes through field paths",
+      "applies": "high-level dense-array rows and consumer rows whose walks index through a field path"
+    },
+    "mono-trait-call": {
+      "law": "a per-element call through a monomized trait method with array arguments costs the measured multiple of direct access even with the arrays bound to locals (the reference record measures the multiple) \u2014 the row's spelling routes its element traffic through such calls",
+      "applies": "closure map/zipMap rows and generic-spine rows whose per-element work rides trait-method calls"
+    },
+    "param-bound-checks": {
+      "law": "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound \u2014 the row's walk is parameter-bounded",
+      "applies": "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names"
+    },
+    "vectorizer-refusal": {
+      "law": "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) \u2014 an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
+      "applies": "Accelerated rows whose simd/scalar reading sits at parity"
+    },
+    "widened-below-bar": {
+      "law": "the walk widened and the row's parity holds, yet the speedup reads below the acceleration bar \u2014 the measured speedup is the honest one and the bar's remainder is named by the arm deltas, not by a compiler refusal: either the f64 surface's two lanes are the width the hand SIMD face spells (the FFT's butterfly pair widening ~1.8x against a 2.5x bar), or the SIMD-off twin's own door/spelling cure moved its parity inside the bar and shrank the very ratio the floor reads (the twin's before/after readings name that delta; the accelerated arm still reads at or below its plain-loop twin)",
+      "applies": "acceleration misses with no refusal (the SIMD arm reads at or below its plain twin, the speedup between 1.2x and the bar) whose same-size V8 parity reading holds"
+    },
+    "host-boundary-copy": {
+      "law": "arrays cross the host boundary by copy today; a consumer that feeds a kernel from host-owned TypedArray bytes pays the crossing the view path would not",
+      "applies": "the boundary record's copy-vs-view rows and any row measured across the boundary"
+    }
+  },
+  "baselines": {
+    "compiler": "@play-rho/compiler workspace",
+    "jsEngine": {
+      "name": "V8 (Node)",
+      "version": "v26.15.0",
+      "flags": "default (no V8 flags; tier-up on; one instance per arm held across every timed call)"
+    },
+    "wasmtime": {
+      "version": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+      "flags": "wasmtime run (the clocked protocol: the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum; the process spawn never enters the reading)"
+    },
+    "rust": {
+      "present": false,
+      "reason": "--skip-rust"
+    },
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so; the threads-path rows ride their section 20 shapes on the V8 leg alone (a plain wasmtime refuses a shared memory at instantiate \u2014 the engine matrix's threads row)",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds \u2014 a divergence is a bug, not a rounding story \u2014 and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines \u2014 a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
+  },
+  "rows": {
+    "ndarray/array.from-f32": {
+      "family": "dense",
+      "module": "ndarray/array",
+      "op": "from",
+      "dtype": "f32",
+      "class": "High-level",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "note": "the construction copy: the documented copy the face makes of the caller's data (shape checks included)",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 8.959,
+                "scalar": 8.43
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 8.958583,
+                    "scalar": 9.732292
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 8.430459,
+                    "kernels": 10.256334
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4372276707328",
+          "minMs": {
+            "kernels": 0.273,
+            "scalar": 0.2663,
+            "plain": 0.1473,
+            "js": 0.5745
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.3173750000000837,
+                "plain": 0.16591600000015205,
+                "js": 0.6610830000001897,
+                "kernels": 0.2729589999999007
+              },
+              "cal": 1.033,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.16879199999993943,
+                "js": 0.6262499999997999,
+                "kernels": 0.2798749999997199,
+                "scalar": 0.26629200000024866
+              },
+              "cal": 1.125,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 0.5744999999997162,
+                "kernels": 0.3197909999998956,
+                "scalar": 0.27475000000004,
+                "plain": 0.14733299999988958
+              },
+              "cal": 1.226,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.033,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.125,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.226,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "ndarray/numeric.add-f32": {
+      "family": "dense",
+      "module": "ndarray/numeric",
+      "op": "add",
+      "dtype": "f32",
+      "class": "High-level",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "note": "the whole public call: the shape gate, the fresh NdArray and its data allocation, the kernels core call",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 51.653,
+                "scalar": 106.114
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 61.340125,
+                    "scalar": 113.797292
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 106.114,
+                    "kernels": 51.653458
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4389456576512",
+          "minMs": {
+            "kernels": 1.1423,
+            "scalar": 2.2093,
+            "plain": 2.3164,
+            "js": 3.5235
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.91150000000016,
+                "plain": 2.948957999999948,
+                "js": 3.824459000000388,
+                "kernels": 1.6505420000003141
+              },
+              "cal": 1.082,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 2.3164170000000013,
+                "js": 3.847916000000623,
+                "kernels": 1.4196249999995416,
+                "scalar": 2.8057920000001104
+              },
+              "cal": 1.096,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 3.523540999999568,
+                "kernels": 1.1422920000004524,
+                "scalar": 2.209250000000793,
+                "plain": 2.5959579999998823
+              },
+              "cal": 1.127,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.082,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.096,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.127,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "ndarray/numeric.mulScalarInto-f32": {
+      "family": "dense",
+      "module": "ndarray/numeric",
+      "op": "mulScalarInto",
+      "dtype": "f32",
+      "class": "High-level",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "note": "the steady-state in-place scale through the aliased Into spelling (the output handle is the operand): the values decay along the same exact f32 chain on every arm; the pass evolves the array cumulatively, so the checksum is a function of the rep count \u2014 the row's legs run the SAME rep count and the cross-engine law compares like with like",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 400,
+              "minMs": {
+                "kernels": 0.352,
+                "scalar": 1.396
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 0.351709,
+                    "scalar": 1.455291
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 1.396209,
+                    "kernels": 0.369917
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=8192",
+          "minMs": {
+            "kernels": 0.46,
+            "scalar": 1.3598,
+            "plain": 0.1732,
+            "js": 1.7359
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 1.3598340000007738,
+                "plain": 0.17316700000083074,
+                "js": 8.758958000000348,
+                "kernels": 0.4599579999994603
+              },
+              "cal": 1.096,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 0.18787499999962165,
+                "js": 8.63537499999984,
+                "kernels": 0.4931250000008731,
+                "scalar": 1.5651670000006561
+              },
+              "cal": 1.102,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.7358750000003056,
+                "kernels": 0.7692499999993743,
+                "scalar": 1.6574999999993452,
+                "plain": 0.17674999999871943
+              },
+              "cal": 1.134,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.096,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.102,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.134,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 400
+        }
+      }
+    },
+    "ndarray/numeric.addBroadcast-f32": {
+      "family": "dense",
+      "module": "ndarray/numeric",
+      "op": "addBroadcast",
+      "dtype": "f32",
+      "class": "High-level",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "note": "the broadcast zip: [64 x 64] + [1 x 64] \u2014 the elementwise add's shape gate joins the operands, so the call is the same public add the flat row times, at the joined shape; the library's stretch walk against the caller's flat double loop",
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 61.471,
+                "scalar": 150.312
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 65.376416,
+                    "scalar": 166.055458
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 150.312,
+                    "kernels": 61.47075
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4389456576512",
+          "minMs": {
+            "kernels": 1.3289,
+            "scalar": 3.1048,
+            "plain": 2.3486,
+            "js": 4.5193
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 3.215583000001061,
+                "plain": 2.3485840000012104,
+                "js": 4.916250000000218,
+                "kernels": 1.497917000000598
+              },
+              "cal": 1.095,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 2.39679199999955,
+                "js": 4.519250000001193,
+                "kernels": 1.4856669999990118,
+                "scalar": 3.2229999999999563
+              },
+              "cal": 1.167,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 4.68854199999987,
+                "kernels": 1.3289170000007289,
+                "scalar": 3.1048329999994166,
+                "plain": 2.536000000000058
+              },
+              "cal": 1.094,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.095,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.167,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.094,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "ndarray/numeric.addBroadcastInto-f32": {
+      "family": "dense",
+      "module": "ndarray/numeric",
+      "op": "addBroadcastInto",
+      "dtype": "f32",
+      "class": "High-level",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 34.475,
+                "scalar": 109.838
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 34.474542,
+                    "scalar": 112.590417
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 109.837917,
+                    "kernels": 35.313084
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4389456576512",
+          "minMs": {
+            "kernels": 0.7126,
+            "scalar": 2.445,
+            "plain": 1.8627,
+            "js": 5.7082
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 2.7255000000004657,
+                "plain": 1.996500000001106,
+                "js": 5.791541999999026,
+                "kernels": 0.8266250000015134
+              },
+              "cal": 1.099,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 2.2738749999989523,
+                "js": 5.71608400000332,
+                "kernels": 0.7607090000019525,
+                "scalar": 2.47020799999882
+              },
+              "cal": 1.077,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 5.708208000000013,
+                "kernels": 0.7126250000001164,
+                "scalar": 2.4450419999993755,
+                "plain": 1.8626660000008997
+              },
+              "cal": 1.068,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.099,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.077,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.068,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    },
+    "ndarray/numeric.sum-f64": {
+      "family": "dense",
+      "module": "ndarray/numeric",
+      "op": "sum",
+      "dtype": "f64",
+      "class": "High-level",
+      "bound": "memory",
+      "floors": [
+        "parity"
+      ],
+      "sizes": {
+        "n=4096": {
+          "shape": {
+            "n": 4096,
+            "bulk": true,
+            "leg": "both"
+          },
+          "sizeKey": "n=4096",
+          "bulk": true,
+          "leg": "both",
+          "engines": {
+            "wasmtime": {
+              "reps": 16000,
+              "minMs": {
+                "kernels": 41.248,
+                "scalar": 40.239
+              },
+              "rounds": [
+                {
+                  "ms": {
+                    "kernels": 41.248333,
+                    "scalar": 40.239125
+                  },
+                  "counted": true
+                },
+                {
+                  "ms": {
+                    "scalar": 41.792959,
+                    "kernels": 50.847584
+                  },
+                  "counted": true
+                }
+              ]
+            }
+          },
+          "reps": 400,
+          "checksum": "ck=4662351514235305984",
+          "minMs": {
+            "kernels": 0.7863,
+            "scalar": 0.7795,
+            "plain": 1.1354,
+            "js": 1.1148
+          },
+          "rounds": [
+            {
+              "ms": {
+                "scalar": 0.7997920000016165,
+                "plain": 1.158791999998357,
+                "js": 1.1180830000012065,
+                "kernels": 0.7866250000006403
+              },
+              "cal": 1.136,
+              "counted": true
+            },
+            {
+              "ms": {
+                "plain": 1.1551670000008016,
+                "js": 1.1147920000003069,
+                "kernels": 0.7862500000010186,
+                "scalar": 0.7794580000008864
+              },
+              "cal": 1.228,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.1164590000007593,
+                "kernels": 0.8189579999998386,
+                "scalar": 0.7940830000006827,
+                "plain": 1.135375000001659
+              },
+              "cal": 1.134,
+              "counted": true
+            }
+          ],
+          "healthyRounds": 3,
+          "attempts": 3,
+          "calibrationRatios": [
+            {
+              "ratio": 1.136,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.228,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 1.134,
+              "verdict": "healthy",
+              "counted": true
+            }
+          ],
+          "repsWasmtime": 16000
+        }
+      }
+    }
+  },
+  "copyReferences": {},
+  "vecRemarks": {},
+  "contract": {
+    "table": {
+      "ndarray/array.from-f32": {
+        "family": "dense",
+        "module": "ndarray/array",
+        "op": "from",
+        "dtype": "f32",
+        "class": "High-level",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.4635,
+            "verdict": "holds"
+          }
+        }
+      },
+      "ndarray/numeric.add-f32": {
+        "family": "dense",
+        "module": "ndarray/numeric",
+        "op": "add",
+        "dtype": "f32",
+        "class": "High-level",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.627,
+            "verdict": "holds"
+          }
+        }
+      },
+      "ndarray/numeric.mulScalarInto-f32": {
+        "family": "dense",
+        "module": "ndarray/numeric",
+        "op": "mulScalarInto",
+        "dtype": "f32",
+        "class": "High-level",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.7833,
+            "verdict": "holds"
+          }
+        }
+      },
+      "ndarray/numeric.addBroadcast-f32": {
+        "family": "dense",
+        "module": "ndarray/numeric",
+        "op": "addBroadcast",
+        "dtype": "f32",
+        "class": "High-level",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.687,
+            "verdict": "holds"
+          }
+        }
+      },
+      "ndarray/numeric.addBroadcastInto-f32": {
+        "family": "dense",
+        "module": "ndarray/numeric",
+        "op": "addBroadcastInto",
+        "dtype": "f32",
+        "class": "High-level",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.4283,
+            "verdict": "holds"
+          }
+        }
+      },
+      "ndarray/numeric.sum-f64": {
+        "family": "dense",
+        "module": "ndarray/numeric",
+        "op": "sum",
+        "dtype": "f64",
+        "class": "High-level",
+        "verdict": "promise-holds",
+        "floors": {
+          "parity:v8:n=4096": {
+            "value": 1.1,
+            "promise": true,
+            "floor": "parity",
+            "engine": "v8",
+            "sizeKey": "n=4096",
+            "ratio": 0.6992,
+            "verdict": "holds"
+          }
+        }
+      }
+    },
+    "unfiledMisses": [],
+    "gapToRows": {},
+    "brokenReadings": []
+  }
+}
