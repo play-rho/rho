@@ -189,6 +189,23 @@ describe("Result main: the Err law", () => {
     assert.equal(stderr, "error: no input at test-result-main.rho:2:9\n");
   });
 
+  it("the unit-payload main's string Err rides the same epilogue: one stderr line, stdout untouched, trapped", async () => {
+    // The composition the Ok-path and enum rows leave between them: a
+    // `Result[unit, string]` main failing directly. The exit is the same
+    // kind-7 trap with the payload rendered raw (a top-level string stays
+    // unquoted), the position is the Err site, and the unit Ok answer's
+    // no-print law stays true on the failure path too.
+    const { stderr, stdout, trapped, liveObjects } = await run(
+      `fn main() -> Result[unit, string] {
+        Err("no input")
+      }`,
+    );
+    assert.equal(trapped, true);
+    assert.equal(stderr, "error: no input at test-result-main.rho:2:9\n");
+    assert.equal(stdout, "");
+    assert.equal(liveObjects, 0);
+  });
+
   it("an enum error renders the payload in the Show source shape; the record stays address-free", async () => {
     const { stderr, trapped } = await run(
       `enum Load { Fine, Over(i32) }

@@ -23,6 +23,18 @@ function assertWellFormatted(source: string, expected: string): void {
 }
 
 describe("formatter: printer corners", () => {
+  it("the empty source formats to itself, and every blank-only spelling collapses to it idempotently", () => {
+    // The one input every module can arrive as: no items at all. The
+    // printer answers the empty string with no diagnostics and nothing
+    // unplaced, and fmt-of-fmt is the identity — including for the
+    // blank-only spellings a editor can leave behind, which all fold to
+    // the same empty module rather than growing a line.
+    assertWellFormatted("", "");
+    assertWellFormatted("\n", "");
+    assertWellFormatted("\n\n", "");
+    assertWellFormatted("   \n\n  ", "");
+  });
+
   it("keeps the explicit empty-payload variant spelling it was given", () => {
     // `Some()` (empty paren list) and `Some` (bare) are different AST nodes —
     // the paren spelling parses as a VariantPat with no fields, the bare name
