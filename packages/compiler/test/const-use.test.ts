@@ -571,6 +571,8 @@ describe("const-at-use: the reader index enumerates exactly what the predicate r
       storeField: { instr: { k: "storeField", local: 3, offset: 8, wasm: "i32", src: 1 }, reads: [1] },
       dropField: { instr: { k: "dropField", local: 3, offset: 8 }, reads: [] },
       drop: { instr: { k: "drop", local: 3 }, reads: [] },
+      dropGuarded: { instr: { k: "dropGuarded", local: 4 }, reads: [] },
+      dupGuarded: { instr: { k: "dupGuarded", reg: 5, src: 6, member: 1 }, reads: [6] },
       dup: { instr: { k: "dup", dst: 9, src: 1 }, reads: [] },
       dupReg: { instr: { k: "dupReg", reg: 5 }, reads: [] },
       call: { instr: { k: "call", dst: 9, func: "rho_array_len", args: [1, 2] }, reads: [1, 2] },

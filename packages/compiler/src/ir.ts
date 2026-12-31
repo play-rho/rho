@@ -21,7 +21,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, UnboxedArrayShape, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, GuardedGroupArrayShape, HandleDef, ParamDefault, RhoType, SimdLanes, StructDef, UnboxedArrayShape, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -600,10 +600,23 @@ export type IrInstr =
   | { k: "closureKeepAlive"; src: number }
   /** Bump-copy a heap local into a new owned slot (inserted by rc-insert). */
   | { k: "dup"; dst: number; src: number }
-  /** Transfer a value into a user local (assignment); src consumed. */
-  | { k: "storeLocal"; dst: number; src: number; wasm: WasmVal }
-  /** Declare a user local; consumes `init` when present. */
-  | { k: "declareLocal"; local: number; init?: number }
+  /**
+   * Transfer a value into a user local (assignment); src consumed. A
+   * GUARDED group slot's assignment carries the insert pass's decision:
+   * `guardedCopy: true` marks the last-use COPY (the whole-group bump rides
+   * immediately after and the source keeps ownership); absent/false marks
+   * the MOVE (the source slot is consumed here). The mark rides the
+   * instruction through the later passes' clones and reorderings — the
+   * verifier reads it instead of guessing from adjacency.
+   */
+  | { k: "storeLocal"; dst: number; src: number; wasm: WasmVal; guardedCopy?: boolean }
+  /**
+   * Declare a user local; consumes `init` when present. A GUARDED group
+   * row's declare carries the insert pass's decision (`guardedCopy: true`
+   = the last-use COPY with the whole-group bump riding after; absent =
+   * the MOVE) — the same law `storeLocal`'s mark spells.
+   */
+  | { k: "declareLocal"; local: number; init?: number; guardedCopy?: boolean }
   /**
    * Arithmetic or bitwise operation. `mask` marks a narrow result (byte,
    * u16, i8, i16 — see `NarrowLaw`): the byte masking law requires every
@@ -733,6 +746,33 @@ export type IrInstr =
   | { k: "dupReg"; reg: number }
   /** Drop the object held by a local slot (inserted by rc-insert). */
   | { k: "drop"; local: number }
+  /**
+   * Tag-GUARDED reference bump of a group slot's handle word (inserted by
+   * rc-insert for a GUARDED inline enum's slots — `inlineEnumGuardSlots`):
+   * the slot is a group of wasm locals (tag word plus payload words) whose
+   * payload word carries a heap pointer only for the element tag's masked
+   * variants and raw scalar bits for the others. The emitter expands to
+   * `rho_dup` under `(mask >> tag) & 1` — a count-only bump on a SHARED
+   * word, exactly the plain `dupReg`'s law guarded per variant.
+   *
+   * The WHOLE-GROUP form (`src` absent) bumps the one guarded word of the
+   * group slot `reg` (the qualification admits exactly one guarded slot per
+   * enum); the MEMBER form (`src` and `member` present) bumps the guarded
+   * word of the group READ FROM `src`'s memory at member `member`'s offset —
+   * the groupGet twin: `src` stays owned, the freshly loaded word gains the
+   * count. Both forms keep the group's tag word untouched.
+   */
+  | { k: "dupGuarded"; reg: number; src?: number; member?: number }
+  /**
+   * Tag-GUARDED release of a group slot's handle word (inserted by rc-insert
+   * — the frame-end, overwrite and dead-temp drops of a GUARDED inline
+   * enum's slot): the emitter expands to `rho_drop` under
+   * `(mask >> tag) & 1`, reading the tag from the slot's own first word, and
+   * then zeroes the word (the dropped slot must not keep a stale pointer the
+   * next variant's scalar write would look like). The plain `drop`'s law
+   * guarded per variant.
+   */
+  | { k: "dropGuarded"; local: number }
   /** Drop a heap field of a borrowed local before an overwriting storeField. */
   | { k: "dropField"; local: number; offset: number; weak?: boolean }
   /**
@@ -1490,6 +1530,14 @@ export interface IrModule {
    * module unboxes nothing.
    */
   unboxedArrays?: UnboxedArrayShape[];
+  /**
+   * The guarded GROUP arrays' shape rows (the guarded inline enum lever):
+   * one row per minted `Array[E]` tag — the disposal walk's per-shape
+   * branch (the tag names it) releases each element's guarded handle words
+   * under the element tag's variant guard and recycles the buffer at the
+   * true cap * stride. Absent when the module arrays no guarded enum.
+   */
+  guardedGroupArrays?: GuardedGroupArrayShape[];
   /**
    * The exported async fns' Promise-face rows, in declaration order: the
    * JS-facing export name, the ordinal keying its `rho_async_done$<ordinal>`

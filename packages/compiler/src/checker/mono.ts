@@ -360,7 +360,9 @@ return class extends Base {
             });
           }
         }
-      const updated = layoutEnumVariants(variantTypes, target.def.typeId);
+      // EVERY generic instance stays boxed (the knob's law — Option/Result
+      // are just the machinery spellings of it).
+      const updated = layoutEnumVariants(variantTypes, target.def.typeId, true);
       target.def.variants = updated.variants;
       target.def.size = updated.size;
       if (updated.inline === true) target.def.inline = true;
@@ -2342,7 +2344,9 @@ return class extends Base {
         // like any other value: the frame def's __result field expands into
         // the group's member words under the ordinary struct law, and the
         // completion's store/delivery speak the member-wise ABI the heap
-        // struct's group fields already use.
+        // struct's group fields already use. The resolver passes the row to
+        // the completion closure through its own copy temp (lower/async.ts's
+        // dispatch law), so a guarded row keeps ownership across the call.
         if (decl.name === "main") {
           this.error(
             "'main' cannot be 'async' — the entry point has no driver for a future answer: keep 'main' synchronous and start the chain through the callback form (the completion closure the async extern's call spells)",

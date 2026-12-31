@@ -1,15 +1,15 @@
 // FuncEmitter's state core — fields, constructor and the shared emit helpers. The fragment contract is a type-only interface merged into the class, so any fragment calls any other through `this`.
 
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_F32_CONST, OP_F32_REINTERPRET_I32, OP_F64_CONST, OP_F64_REINTERPRET_I64, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQZ, OP_I32_GE_U, OP_I32_GT_U, OP_I32_LOAD, OP_I32_NE, OP_I32_REINTERPRET_F32, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_EXTEND_I32_U, OP_I64_REINTERPRET_F64, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOOP, loadOp, storeOp } from "./ops.js";
 import { ByteWriter, encodeLocals, valTypeByte } from "../encoder.js";
 import { DebugStepLocal, IrFunc, IrInstr, PANIC_HOOK_IN, TRACE_STACK_COUNT, TRAP_KIND_NONE, TRAP_KIND_STACK, TRAP_RECORD_ADDR } from "../../ir.js";
 import { EmitStep } from "./reach.js";
-import { FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
+import { FN_RHO_DROP, FN_RHO_DUP, FN_RHO_TRACE_PUSH, FN_RHO_TRAP } from "./ordinals.js";
 import { FnPlan, InlineAccess } from "./plan.js";
 import { BOUNDARY_SAVE_DEPTH, BOUNDARY_SAVE_SLOTS, BOUNDARY_SAVE_STACK, ENTRY_SAVED_STACK, GLOBAL_LIVE_OBJECTS, GLOBAL_STACK_BYTES } from "./layout.js";
 import { TRAP_ENTRY_LIVE } from "../../ir.js";
 import { TypeTable } from "./typetable.js";
-import { WasmVal, groupTypeMembers } from "../../types.js";
+import { EnumType, WasmVal, groupTypeMembers, inlineEnumGuardSlots, isGuardedInlineEnum } from "../../types.js";
 import { boundaryRegionEmit, covEmitBase, debugStepEmit, hookEmit, rt, setSmSiteMark, smEmit, stackEmit, traceEmit, traceNamesEmit, unwindEmit } from "./state.js";
 
 export class FuncEmitter {
@@ -306,6 +306,72 @@ export class FuncEmitter {
     w.byte(OP_I32_CONST).s32(1);
     w.byte(OP_I32_ADD);
     w.byte(OP_I32_STORE).u32(2).u32(0);
+  }
+
+  /**
+   * The tag-GUARDED word op (dupGuarded/dropGuarded): expand `rho_dup`/
+   * `rho_drop` of a guarded inline enum's handle word under the element
+   * tag's variant guard — `(mask >> tag) & 1` picks the variants whose
+   * payload slot carries a heap pointer; the other variants' word is raw
+   * scalar bits the RC pair must never touch.
+   *
+   * The WHOLE-GROUP form (drop, or a dup with `src` absent) walks every
+   * guard slot of the group local's own layout: the tag word is member 0
+   * (the local's base slot), each guarded word rides its member slot (the
+   * wide slot's pointer is its LOW word — the i64 local wraps for the call).
+   * The drop zeroes the word after the release, so a later variant's scalar
+   * write never looks like a stale pointer.
+   *
+   * The MEMBER form (a dup with `src` and `member` present — the groupGet
+   * twin) reads the tag from the SOURCE group's base slot and bumps the
+   * freshly loaded word sitting in `reg` (wrapped from i64 when wide).
+   */
+  emitGuardedWordOp(
+    w: ByteWriter,
+    instr: Extract<IrInstr, { k: "dupGuarded" }> | Extract<IrInstr, { k: "dropGuarded" }>,
+    dup: boolean,
+  ): void {
+    const member = instr.k === "dupGuarded" ? instr.member : undefined;
+    const srcIndex = instr.k === "dupGuarded" ? instr.src : undefined;
+    const groupLocal = instr.k === "dropGuarded" ? instr.local : (srcIndex === undefined ? instr.reg : srcIndex);
+    const l = this.fn.locals[groupLocal];
+    if (l === undefined || !isGuardedInlineEnum(l.type)) return;
+    const guards = inlineEnumGuardSlots((l.type as EnumType).def);
+    const base = this.wIdx(groupLocal);
+    if (base === undefined) return;
+    const tagSlot = base; // member 0: the variant tag word
+    const bump = dup ? 1 : 2;
+    for (const g of guards) {
+      if (member !== undefined && g.member !== member) continue;
+      const wordSlot = base + g.member;
+      // (if ((mask >> tag) & 1) ... end) — mask is the def's variant set.
+      w.byte(OP_LOCAL_GET).u32(tagSlot);
+      w.byte(OP_I32_CONST).s32(g.mask);
+      w.byte(OP_I32_SHR_U);
+      w.byte(OP_I32_CONST).s32(1);
+      w.byte(OP_I32_AND);
+      w.byte(OP_IF).byte(BLOCK_VOID);
+      if (dup) {
+        w.byte(OP_LOCAL_GET).u32(wordSlot);
+        if (g.wide) w.byte(OP_I32_WRAP_I64);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DUP));
+      } else {
+        w.byte(OP_LOCAL_GET).u32(wordSlot);
+        if (g.wide) w.byte(OP_I32_WRAP_I64);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        // Zero the word (the slot's own width) so the released pointer
+        // cannot survive as a stale handle the next variant misreads.
+        if (g.wide) {
+          w.byte(OP_I64_CONST).s32(0);
+          w.byte(OP_LOCAL_SET).u32(wordSlot);
+        } else {
+          w.byte(OP_I32_CONST).s32(0);
+          w.byte(OP_LOCAL_SET).u32(wordSlot);
+        }
+      }
+      w.byte(OP_END);
+      this.bumpCounters(bump as 0 | 1 | 2);
+    }
   }
 
   /**

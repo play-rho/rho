@@ -28,6 +28,7 @@ import {
   ARRAY_WIDE_TYPE_TAG,
   ClosureDef,
   FnType,
+  inlineEnumGuardSlots,
   RhoType,
   StructDef,
   WasmVal,
@@ -349,6 +350,12 @@ export function arrayElemTag(elem: RhoType | undefined, elemHeap: boolean): numb
   if (elem !== undefined && elemHeap && unboxedArrayElem(elem) !== undefined) {
     return unboxedArrayElem(elem)!.tag;
   }
+  // A GUARDED group element carries its own minted tag: the disposal walk's
+  // per-shape branch releases each element's guarded handle words under the
+  // element tag's guard and recycles the buffer at cap * stride.
+  if (elem !== undefined && elemHeap && elem.kind === "enum" && elem.def.guardedArrayTag !== undefined) {
+    return elem.def.guardedArrayTag;
+  }
   if (elem !== undefined && elemHeap) return ARRAY_HEAP_TYPE_TAG;
   if (elem !== undefined) {
     if (isWideSlotElem(elem)) return ARRAY_WIDE_TYPE_TAG;
@@ -356,6 +363,18 @@ export function arrayElemTag(elem: RhoType | undefined, elemHeap: boolean): numb
     if (isByteType(elem)) return ARRAY_BYTE_TYPE_TAG;
   }
   return ARRAY_TYPE_TAG;
+}
+
+/**
+ * The variant mask one guarded group ELEMENT carries (the g-family call
+ * sites' trailing word — the plain family passes its no-op heap flag
+ * there), or undefined for every other element: `inlineEnumGuardSlots`'s
+ * mask names the variants whose payload slot holds a heap handle.
+ */
+export function guardedGroupElemMask(elem: RhoType): number | undefined {
+  if (elem.kind !== "enum" || elem.def.inline !== true) return undefined;
+  const slots = inlineEnumGuardSlots(elem.def);
+  return slots.length > 0 ? slots[0]!.mask : undefined;
 }
 
 /** Whether the type's Wasm representation is one of the 8-byte slots (i64, u64, f64). */
@@ -783,8 +802,9 @@ export function unboxedArrayElem(elem: RhoType | undefined): UnboxedElemInfo | u
 // both read); this re-export keeps the lowering call sites' one import.
 export { boundaryReachesUnboxedArray } from "../grouparray.js";
 
-/** The `s`-family helper name one operation and layout spell. */
+/** The `s`-family helper name one operation and layout spell. A GUARDED layout spells its variant mask in a `_m<num>` segment (the bodies read it as a constant — the name IS the layout law, mask included; the parse cannot otherwise state a mask). */
 export function unboxedHelperName(kind: "push" | "pop" | "get" | "set", layout: UnboxedStructLayout, unchecked: boolean): string {
   const op = kind === "push" ? "pushs" : kind === "pop" ? "pops" : kind === "get" ? "gets" : "sets";
-  return "rho_array_" + op + layout.suffix + (unchecked ? "_unchecked" : "");
+  const mask = layout.nestedGuards !== undefined && layout.nestedGuards.length > 0 ? `_m${layout.nestedGuards[0]!.mask}` : "";
+  return "rho_array_" + op + layout.suffix + mask + (unchecked ? "_unchecked" : "");
 }

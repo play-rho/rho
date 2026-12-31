@@ -259,11 +259,19 @@ return class extends Base {
       // exit drop frees the closure exactly once.
       const delivBorrowed = this.newTemp(this.check.ctx.internFn([delivered], this.check.ctx.unit), "delivB");
       this.emit({ k: "loadLocal", dst: delivBorrowed.index, src: deliv.index, wasm: "i32", borrow: true });
+      // The closure takes the Result BY VALUE through its own copy temp: the
+      // resolver's row is re-read after this dispatch (the delivery stores
+      // spell the group row's member words into the awaiting frame's
+      // resumption rows), so the row must keep ownership. A heap row's copy
+      // temp is the move the direct spelling spelled plus one dup/drop pair
+      // at the exit — a word for word balanced shape either way.
+      const delivArg = this.newTemp(delivered, "delivArg");
+      this.emit({ k: "loadLocal", dst: delivArg.index, src: result.index, wasm: wasmOf(delivered) as WasmVal });
       this.emit({
         k: "callIndirect",
         callee: delivBorrowed.index,
         slot: slot.index,
-        args: [result.index],
+        args: [delivArg.index],
         paramWasm: [wasmOf(delivered) as WasmVal],
         retWasm: "none",
         borrowRecv: true,

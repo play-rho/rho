@@ -1,7 +1,7 @@
 // The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker.
 
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, UnboxedArrayShape } from "../../types.js";
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, EnumType, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, UnboxedArrayShape, groupReachesGuardedEnum, inlineEnumGuardSlots, type GuardedGroupArrayShape } from "../../types.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_LOAD, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
 import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS, HT_OBJ_SIZE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_DROP_PUSH, FN_RHO_WEAK_DROP } from "./ordinals.js";
@@ -404,6 +404,92 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
           w.byte(OP_I32_LOAD).u32(2).u32(0);
           w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
         }
+        // The spliced enums' GUARDED words: each releases under the
+        // element's own embedded tag word ((mask >> tag) & 1 — the shape
+        // carries the tag word's offset and the variant mask). Wide slots
+        // wrap their low word for the call.
+        for (const g of shape.nestedGuards ?? []) {
+          const elemAddr = (): void => {
+            w.byte(OP_LOCAL_GET).u32(6);
+            w.byte(OP_LOCAL_GET).u32(4);
+            w.byte(OP_I32_CONST).s32(shape.stride);
+            w.byte(OP_I32_MUL);
+            w.byte(OP_I32_ADD);
+          };
+          w.byte(OP_I32_CONST).s32(g.mask);
+          elemAddr();
+          w.byte(OP_I32_LOAD).u32(2).u32(g.tagOffset >>> 0);
+          w.byte(OP_I32_SHR_U);
+          w.byte(OP_I32_CONST).s32(1);
+          w.byte(OP_I32_AND);
+          w.byte(OP_IF).byte(BLOCK_VOID);
+          elemAddr();
+          if (g.offset > 0) {
+            w.byte(OP_I32_CONST).s32(g.offset);
+            w.byte(OP_I32_ADD);
+          }
+          if (g.wide) {
+            w.byte(OP_I64_LOAD).u32(3).u32(0);
+            w.byte(OP_I32_WRAP_I64);
+          } else {
+            w.byte(OP_I32_LOAD).u32(2).u32(0);
+          }
+          w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+          w.byte(OP_END);
+        }
+        w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
+        w.byte(OP_BR).u32(0);
+        w.byte(OP_END).byte(OP_END);
+        emitDropBufferPush(w, 10, shape.stride, 4, 1, 5);
+      },
+    });
+  }
+
+  // Guarded GROUP arrays (the guarded inline enum lever): one arm per shape
+  // the module minted. Every element's guarded handle words release under
+  // the element's own tag word ((mask >> tag) & 1 — the shape carries the
+  // tag offset and one mask row per guarded word), the scalar words need
+  // nothing, and the buffer recycles at the true cap * stride (the tag
+  // names the shape, the stride rides it — the unboxed arm's law).
+  for (const shape of (module.guardedGroupArrays ?? []) as GuardedGroupArrayShape[]) {
+    arms.push({
+      tag: shape.tag,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(8);
+        w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(12).byte(OP_LOCAL_SET).u32(5); // len
+        w.byte(OP_LOCAL_GET).u32(10).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_SET).u32(6); // dataPtr
+        w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(4);
+        w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+        w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_GE_S).byte(OP_BR_IF).u32(1);
+        for (const g of shape.guardMembers) {
+          const elemAddr = (): void => {
+            w.byte(OP_LOCAL_GET).u32(6);
+            w.byte(OP_LOCAL_GET).u32(4);
+            w.byte(OP_I32_CONST).s32(shape.stride);
+            w.byte(OP_I32_MUL);
+            w.byte(OP_I32_ADD);
+          };
+          w.byte(OP_I32_CONST).s32(g.mask);
+          elemAddr();
+          w.byte(OP_I32_LOAD).u32(2).u32(shape.tagOffset >>> 0);
+          w.byte(OP_I32_SHR_U);
+          w.byte(OP_I32_CONST).s32(1);
+          w.byte(OP_I32_AND);
+          w.byte(OP_IF).byte(BLOCK_VOID);
+          elemAddr();
+          if (g.offset > 0) {
+            w.byte(OP_I32_CONST).s32(g.offset);
+            w.byte(OP_I32_ADD);
+          }
+          if (g.wide) {
+            w.byte(OP_I64_LOAD).u32(3).u32(0);
+            w.byte(OP_I32_WRAP_I64);
+          } else {
+            w.byte(OP_I32_LOAD).u32(2).u32(0);
+          }
+          w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+          w.byte(OP_END);
+        }
         w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(4);
         w.byte(OP_BR).u32(0);
         w.byte(OP_END).byte(OP_END);
@@ -428,6 +514,15 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // constructed in dead code was not kept: its arm carries no call.
   for (const s of [...module.structs, ...(module.cells ?? [])]) {
     const heapFields = s.fields.filter((f) => f.heap);
+    // The GUARDED enum fields: an embedded guarded inline enum's handle
+    // word releases under the field's own tag word ((mask >> tag) & 1 —
+    // the field's words start at f.offset, the tag word is its member 0).
+    const guardedFields: { f: (typeof s.fields)[number]; slots: ReturnType<typeof inlineEnumGuardSlots> }[] = [];
+    for (const f of s.fields) {
+      if (f.heap || f.type.kind !== "enum" || f.type.def.inline !== true) continue;
+      const slots = inlineEnumGuardSlots((f.type as EnumType).def);
+      if (slots.length > 0) guardedFields.push({ f, slots });
+    }
     const hookIdx = dropHooks.get(s.typeId);
     arms.push({
       tag: s.typeId,
@@ -441,6 +536,26 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
           w.byte(OP_LOCAL_GET).u32(10);
           w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
           w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+        }
+        for (const { f, slots } of guardedFields) {
+          for (const g of slots) {
+            w.byte(OP_I32_CONST).s32(g.mask);
+            w.byte(OP_LOCAL_GET).u32(10);
+            w.byte(OP_I32_LOAD).u32(2).u32(f.offset >>> 0);
+            w.byte(OP_I32_SHR_U);
+            w.byte(OP_I32_CONST).s32(1);
+            w.byte(OP_I32_AND);
+            w.byte(OP_IF).byte(BLOCK_VOID);
+            w.byte(OP_LOCAL_GET).u32(10);
+            if (g.wide) {
+              w.byte(OP_I64_LOAD).u32(3).u32((f.offset + g.offset) >>> 0);
+              w.byte(OP_I32_WRAP_I64);
+            } else {
+              w.byte(OP_I32_LOAD).u32(2).u32((f.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+            w.byte(OP_END);
+          }
         }
       },
     });

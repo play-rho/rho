@@ -82,7 +82,9 @@ fn main() -> i32 {
   it("a leaking cycle's live entries name the type tags and the allocation sites", async () => {
     const { live, used, entries } = await runWithLog(LEAK);
     // The two Nodes and the two Some payloads are stranded: the counts hold
-    // each other at one, so nothing reaches zero.
+    // each other at one, so nothing reaches zero. (Option[Node] stays the
+    // BOXED machinery spelling — the guarded lever admits user-declared
+    // enums only — so the Some cells allocate as master's law keeps.)
     assert.equal(live, 4);
     assert.equal(used, 4, "the table's live entries count what the leak counter counts");
     const ids = typeIds((await compile(LEAK, { build: { allocLog: true } })).ir);

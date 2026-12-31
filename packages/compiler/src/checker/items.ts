@@ -27,7 +27,10 @@ import {
   FnSignature,
   RhoType,
   StructType,
+  groupReachesGuardedEnum,
+  inlineEnumGuardSlots,
   isFixArray,
+  isGuardedInlineEnum,
   isHeap,
   isInlineEnum,
   isPackedView,
@@ -42,6 +45,7 @@ import {
   typesEqual,
 } from "../types.js";
 import { unboxedStructLayout } from "../grouparray.js";
+import { forceBoxedIfGuarded as forceBoxedIfGuardedName } from "../types.js";
 import { boundaryAbiValue } from "../abi.js";
 import { CaptureRecorder, Checker, FnContext, LocalVar, PendingFnInstance } from "./core.js";
 import type { CheckerCtor } from "./core.js";
@@ -1390,6 +1394,26 @@ return class extends Base {
       // A SIMD vector element rides the inline layout as a 16-byte member
       // (the field layout's slot); the rest of the group law answers below.
       if (!this.refuseGroupArrayElem(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`)) return { kind: "error" };
+      // A GUARDED inline enum element refuses the fixed array: the runtime
+      // index families move member words raw (no guard dup on a read, no
+      // guard release on an overwrite). The growable array carries the
+      // whole lifecycle (the guarded g-family) — use 'Array[T]'.
+      if (elem.kind === "enum" && elem.def.inline === true && inlineEnumGuardSlots(elem.def).length > 0) {
+        this.error(
+          `'[${typeName(elem)}; ${typeExpr.length}]' is refused: the element's heap-handle payload slots need the guarded growable array's tag-guarded lifecycle — use 'Array[${typeName(elem)}]'`,
+          typeExpr.span,
+          "E0219",
+        );
+        return { kind: "error" };
+      }
+      if (groupReachesGuardedEnum(elem, new Set())) {
+        this.error(
+          `'[${typeName(elem)}; ${typeExpr.length}]' is refused: the element embeds a heap-handle enum payload whose words would move without the tag-guarded lifecycle — embed it in a heap struct instead`,
+          typeExpr.span,
+          "E0219",
+        );
+        return { kind: "error" };
+      }
       return this.ctx.fixArrayType(elem, typeExpr.length);
     }
     if (typeExpr.kind === "ConstArgTypeExpr") {
@@ -1533,6 +1557,26 @@ return class extends Base {
         // shape rows collect every shape the program uses.
         if (unboxedStructLayout(elem) !== undefined) {
           this.ctx.unboxedArrayTagFor((elem as StructType).def);
+        }
+        // A GUARDED inline enum element mints its array tag here (the
+        // disposal walk's per-shape branch releases each element's guarded
+        // handle words under the element tag's guard).
+        if (elem.kind === "enum" && elem.def.inline === true && inlineEnumGuardSlots(elem.def).length > 0) {
+          this.ctx.guardedGroupArrayTagFor(elem.def);
+        } else if (groupReachesGuardedEnum(elem, new Set())) {
+          // A group element whose OWN members embed a guarded enum rides the
+          // plain g-family only when its layout carries the guard flags — a
+          // value struct or fixed array does not (the word-slot law spells
+          // no O/Q letters), so its embedded handle words would move raw.
+          // Embed the guarded enum in a HEAP struct instead (the unboxed
+          // struct family carries the nested guard spans), or array the
+          // guarded enum directly.
+          this.error(
+            `'Array[${typeName(elem)}]' is refused: the element embeds a heap-handle enum payload, and an inline group element's words move without the tag-guarded lifecycle — array '${typeName(elem)}' through a heap struct's field (the unboxed family) or array the guarded enum itself`,
+            typeExpr.span,
+            "E0219",
+          );
+          return { kind: "error" };
         }
         return { kind: "array", elem };
       }
@@ -2056,6 +2100,18 @@ return class extends Base {
       );
       return false;
     }
+    // A GUARDED inline enum element rides the guarded g-family (the Array
+    // site mints its tag); every OTHER group element whose members embed a
+    // guarded enum refuses here — the plain word-slot layout spells no
+    // O/Q letters, so the embedded handle words would move raw.
+    if (t.kind !== "enum" && !(t.kind === "struct" && t.def.unboxedArrayTag !== undefined) && groupReachesGuardedEnum(t, new Set())) {
+      this.error(
+        `arrays cannot hold '${typeName(t)}': the element embeds a heap-handle enum payload whose words move without the tag-guarded lifecycle — embed it in a heap struct (the unboxed family carries the nested guards) or array the guarded enum itself`,
+        span,
+        "E0219",
+      );
+      return false;
+    }
     return true;
   }
 
@@ -2073,6 +2129,28 @@ return class extends Base {
    */
   refuseInlineEnumPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
     if (!isInlineEnum(t)) return true;
+    // A GUARDED inline enum (a payload slot with heap-handle variants) rides
+    // the guarded RC laws only where the tag guard exists: plain bindings,
+    // `Array[E]` elements and heap-struct fields. Every carrier this
+    // dispatch names boxes the group into a reference-sized slot whose
+    // disposal walks speak no tag guard (the map/set tuple cell, the weak
+    // entry, the dyn box, the closure env, the boundary wire) — refused
+    // here, each message naming the boxing workaround.
+    if (isGuardedInlineEnum(t)) {
+      const name = typeName(t);
+      const what: Record<ValueStructCarrier, string> = {
+        "closure capture": `cannot capture a '${name}' value in a closure: its payload slots carry heap handles, and the closure environment stores reference-sized slots — hold it in a plain struct and capture that`,
+        "dyn box": `cannot box '${name}' into a trait object: its payload slots carry heap handles, and a dyn box stores one reference — box a plain struct instead`,
+        "collection element": `collections cannot hold '${name}' here: the value slot stores a boxed tuple whose disposal speaks no tag guard — map the raw heap value and wrap at the read, or hold the payload in a plain struct`,
+        "enum payload": `an enum variant cannot carry '${name}' yet: the boxed payload slot's disposal speaks no tag guard — wrap the payload in a plain (heap) struct`,
+        weak: `Weak[${name}] is refused: a weak reference points at a heap object and '${name}' rides inline — Weak[T] takes heap-typed T`,
+        "export boundary": `exported functions cannot take or return '${name}' yet: the boundary wire spells no tag guard for its handle words — wrap the payload in a plain (heap) struct`,
+        "extern boundary": `externs cannot take or return '${name}' yet: the boundary wire spells no tag guard for its handle words — wrap the payload in a plain (heap) struct`,
+        "link door boundary": `link doors cannot take or return '${name}' yet: the door's crossing carries single values and heap pointers — wrap the payload in a plain (heap) struct`,
+      };
+      this.error(what[carrier], span, "E0222");
+      return false;
+    }
     // The flat-boundary lift, the value-struct law's twin: under
     // `[abi] canonical = "flat"` the inline enum crosses the export and
     // extern boundaries on the flat wire (the tag word plus the payload
@@ -2686,7 +2764,13 @@ return class extends Base {
         if (item.variants.length === 0) {
           this.error(`enum '${item.name}' has no variants`, item.nameSpan);
         }
-        const updated = layoutEnumVariants(variantTypes, registered.def.typeId);
+        const updated = layoutEnumVariants(
+          variantTypes,
+          registered.def.typeId,
+          // A generic declaration's instances stay boxed (the knob's law);
+          // the declaration's own template def re-lays here too.
+          forceBoxedIfGuardedName(item.name) || (item.typeParams?.length ?? 0) > 0,
+        );
         registered.def.variants = updated.variants;
         registered.def.size = updated.size;
         // The inline stamp follows the re-layout (an enum whose payloads
@@ -2723,6 +2807,9 @@ return class extends Base {
       const relaid = layoutEnumVariants(
         def.variants.map((v) => ({ name: v.name, payloads: v.payloads, nameSpan: { start: 0, end: 0 } })),
         def.typeId,
+        // A generic instance (its genericBase set) stays boxed — the knob's
+        // law; a non-generic user enum rides the guarded lever.
+        forceBoxedIfGuardedName(def.name) || def.genericBase !== undefined,
       );
       def.variants = relaid.variants;
       def.size = relaid.size;

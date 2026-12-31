@@ -4,7 +4,7 @@
  */
 
 import { Span } from "./span.js";
-import { unboxedStructLayout } from "./grouparray.js";
+import { groupArrayLayoutOfEnum, unboxedStructLayout } from "./grouparray.js";
 
 /** Wasm value representations used for rho types. */
 export type WasmVal = "i32" | "i64" | "f32" | "f64" | "v128";
@@ -61,6 +61,33 @@ export interface UnboxedArrayShape {
   structTypeId: number;
   /** The boxed twin's aligned byte size (the allocation request). */
   structSize: number;
+  /**
+   * The spliced guarded-group members (the `Member.val: Json` shape): for
+   * each, the element offsets of the nested TAG word and the guarded handle
+   * word, plus the mask. The disposal walk's per-shape branch releases the
+   * handle word under `(mask >> tag) & 1`.
+   */
+  nestedGuards: { tagOffset: number; offset: number; mask: number; wide: boolean }[];
+}
+
+/**
+ * One guarded-group-array shape: an `Array[E]` whose element E is an inline
+ * enum with heap-handle payload slots (see `inlineEnumGuardSlots`). The
+ * disposal walk's per-shape branch reads the element's tag word and releases
+ * each guarded handle word whose variant bit the mask names — the
+ * unboxed-struct arrays' element law under the tag guard.
+ */
+export interface GuardedGroupArrayShape {
+  /** The array object's runtime tag (the disposal walk's branch key). */
+  tag: number;
+  /** Byte stride between elements. */
+  stride: number;
+  /** The helper-name suffix the family bodies parse. */
+  suffix: string;
+  /** The element's tag word's byte offset (the guard reads it per element). */
+  tagOffset: number;
+  /** One row per guarded handle word: its element offset, the variant mask, and whether the slot is 8 bytes (the pointer rides the low word). */
+  guardMembers: { offset: number; mask: number; wide: boolean }[];
 }
 
 export interface StructDef {
@@ -328,6 +355,20 @@ export interface EnumDef {
    * embed member-wise in those slots).
    */
   inline?: boolean;
+  /**
+   * The runtime type tag of the `Array[E]` objects whose element E is a
+   * GUARDED inline enum — an inline layout whose payload slots include heap
+   * handles (`inlineEnumGuardSlots` answers non-empty): every element's
+   * handle words release under the variant-tag guard when the array dies
+   * (the disposal walk's per-shape branch, the unboxed-struct arrays' law at
+   * the element stride). Minted once per qualifying concrete enum at the
+   * first `Array[E]` mention (the checker's choke point, exactly the
+   * struct law's minting), `undefined` on every enum the law keeps on the
+   * plain group or boxed families. The tag must be distinct from the plain
+   * array tags and from every other registered type — the walk dispatches
+   * on it.
+   */
+  guardedArrayTag?: number;
   /**
    * For an on-demand instantiation of a generic enum: the bare declared name.
    * `"Option"` / `"Result"` for the built-ins; a user generic enum puts its
@@ -794,6 +835,110 @@ export function inlineEnumSlotSpan(def: EnumDef, slot: number): { start: number;
   return { start, count };
 }
 
+// ---------------------------------------------------------------------------
+// The GUARD law: inline enums whose payloads include heap types.
+// ---------------------------------------------------------------------------
+
+/** One guarded slot of an inline enum: the mask, the member word, its home. */
+export interface InlineEnumGuardSlot {
+  /** The payload slot index (the variants' slot order). */
+  slot: number;
+  /** The flat member index the slot's FIRST word occupies (groupTypeMembers order). */
+  member: number;
+  /** One bit set per variant index whose payload at this slot is a heap handle. */
+  mask: number;
+  /** The slot's first word's byte offset in the inline layout. */
+  offset: number;
+  /** True when the slot's widest word is 8 bytes (the pointer rides the low word). */
+  wide: boolean;
+}
+
+const inlineEnumGuardCache = new WeakMap<EnumDef, InlineEnumGuardSlot[]>();
+
+/**
+ * The guarded slots of an inline enum, in slot order — empty for every enum
+ * whose layout carries no heap payloads (the plain inline enums: nothing to
+ * guard). The per-def memo follows `inlineEnumMembers`' law: an empty
+ * variant list answers [] UNCACHED (the in-progress walk re-entering during
+ * body collection must not poison the memo), the computed list installs
+ * once.
+ */
+export function inlineEnumGuardSlots(def: EnumDef): InlineEnumGuardSlot[] {
+  const cached = inlineEnumGuardCache.get(def);
+  if (cached !== undefined) return cached;
+  if (def.variants.length === 0) return [];
+  const members = inlineEnumMembers(def);
+  // The in-progress window (`inlineEnumMembers`' own cyclic-walk guard): the
+  // members list reads [] while a cyclic payload walk re-enters — the same
+  // uncached-empty answer keeps this memo unpoisoned.
+  if (members.length === 0) return [];
+  const out: InlineEnumGuardSlot[] = [];
+  const slotCount = Math.max(0, ...def.variants.map((v) => v.slots.length));
+  for (let s = 0; s < slotCount; s++) {
+    let mask = 0;
+    let any = false;
+    let widest = 0;
+    for (let vi = 0; vi < def.variants.length; vi++) {
+      const slot = def.variants[vi]!.slots[s];
+      if (slot === undefined) continue;
+      const span = flatPayloadMembers(slot.type);
+      if (span.length > widest) widest = span.length;
+      if (isHeap(slot.type)) {
+        mask |= 1 << vi;
+        any = true;
+      }
+    }
+    if (!any) continue;
+    const span = inlineEnumSlotSpan(def, s);
+    const first = members[span.start];
+    out.push({
+      slot: s,
+      member: span.start,
+      mask,
+      offset: first?.offset ?? 4 * span.start,
+      // The slot's own valtype: the layout law aligns the slot to its
+      // widest member's width, so an i64/f64 first member makes the whole
+      // slot an i64 word (the pointer rides its low word — every guarded
+      // load wraps). The member-COUNT test is wrong: a single i64 payload
+      // member is one word and still an i64 slot.
+      wide: first?.wasm === "i64" || first?.wasm === "f64",
+    });
+    void widest;
+  }
+  inlineEnumGuardCache.set(def, out);
+  return out;
+}
+
+/**
+ * Whether this type is an inline enum whose layout carries heap handles: the
+ * type every guarded RC law consults. Plain inline enums (no heap payloads)
+ * answer false — their zero-heap law is unchanged.
+ */
+export function isGuardedInlineEnum(type: RhoType): boolean {
+  return type.kind === "enum" && type.def.inline === true && inlineEnumGuardSlots(type.def).length > 0;
+}
+
+/**
+ * Whether this type's group words reach a GUARDED inline enum: the type is
+ * one, or a value struct / fixed array whose members reach one (heap types
+ * are pointers — their words never embed a group). The nested-guard
+ * refusal's one predicate: an inline-enum payload slot, a value-struct
+ * field, or a fixed-array element that answers true boxes (or refuses) —
+ * a guarded group's words may only ride plain bindings, `Array[E]`
+ * elements, and heap-struct fields, where the one-level tag guard exists.
+ */
+export function groupReachesGuardedEnum(type: RhoType, seen: Set<RhoType>): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
+  if (type.kind === "enum") return type.def.inline === true && inlineEnumGuardSlots(type.def).length > 0;
+  if (type.kind !== "struct" || type.def.value !== true) return false;
+  const members = groupTypeMembers(type);
+  if (members === undefined) return false;
+  const elem = type.def.fixArray?.elem;
+  if (elem !== undefined) return groupReachesGuardedEnum(elem, seen);
+  return type.def.fields.some((f) => groupReachesGuardedEnum(f.type, seen));
+}
+
 /**
  * Whether an enum definition QUALIFIES for the inline layout: every variant
  * payload is a non-heap type (scalars; value structs and tuples; inline
@@ -809,17 +954,70 @@ export function inlineEnumSlotSpan(def: EnumDef, slot: number): { start: number;
  * the checker consults it over the same resolved payload lists to decide
  * whether the enum-payload refusal applies at all.
  */
+/**
+ * Whether the SPELLING is one of the machinery's Option/Result instances:
+ * those stay boxed when the layout would guard (a heap-handle payload
+ * slot) — their downstream laws (the map/set value cells, the weak
+ * entries, the dyn boxes, the boundary wires, the async resolver's rows)
+ * predate the guarded inline lever and speak no tag guard. The lever's
+ * stage one admits user-declared enums only. A payload-less or
+ * scalar-payload Option keeps the plain inline layout byte for byte.
+ */
+export function forceBoxedIfGuarded(name: string): boolean {
+  return name === "Option" || name === "Result" || name.startsWith("Option[") || name.startsWith("Result[");
+}
+
 function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
   // The slot positions' width classes, keyed `slot:member`: a position whose
   // first fill is a v128 member refuses a later scalar fill (and vice
   // versa) — the enum keeps the boxed layout, whose slots are per-variant.
   const positionClass = new Map<string, "v128" | "scalar">();
+  // A GUARDED enum's runtime guard is one i32 mask bit per variant index
+  // (`(mask >> tag) & 1` at every guarded copy and death), so an enum whose
+  // guarded layouts would spill the 32-bit mask keeps the boxed layout. An
+  // enum with no heap payloads at all never guards and takes no cap.
+  let heapPayloads = 0;
+  let heapSlot = -1;
   for (const variant of variants) {
     let words = 0;
     const payloads = variant.payloads ?? [];
     for (let s = 0; s < payloads.length; s++) {
       const payload = payloads[s]!;
-      if (isHeap(payload)) return false;
+      // A HEAP payload rides the inline layout as one GUARDED handle word:
+      // the slot holds a real pointer for the variants that declare it and
+      // raw scalar bits for the others, so every copy and every death of
+      // the group guards the word on the variant tag (the RC law the
+      // rc-insert pass and the runtime families carry for guarded layouts).
+      // The pointer payload still contributes ONE word to the slot-span
+      // budget and takes the scalar width class (an i32 handle never shares
+      // a position with a v128 lane), so a pointer payload beside a 2-word
+      // value-struct payload in one slot still refuses on the two-word cap.
+      if (isHeap(payload)) {
+        words += 1;
+        heapPayloads += 1;
+        if (words > 2) return false;
+        // The single-guarded-slot law: every heap payload rides the FIRST
+        // payload slot, the one word the runtime guard masks — and the one
+        // position whose guard the nested splices can derive (the nested
+        // group's tag word precedes the handle by construction).
+        if (heapSlot >= 0) return false;
+        if (s !== 0) return false;
+        heapSlot = s;
+        // The handle word takes the scalar width class at its position: a
+        // pointer payload can never share a slot position with a v128 lane.
+        const key = `${s}:0`;
+        const prev = positionClass.get(key);
+        if (prev === undefined) positionClass.set(key, "scalar");
+        else if (prev !== "scalar") return false;
+        continue;
+      }
+      // The nested-guard refusal: a group payload whose words reach a
+      // GUARDED inline enum boxes the outer enum — the guard is one level
+      // deep (the slot word's own tag gates the handle), and a nested
+      // guarded group's words would want a second tag the layout does not
+      // carry. `Option[Json]` boxes; the tree's own `Array[Json]` stays
+      // inline.
+      if (groupReachesGuardedEnum(payload, new Set())) return false;
       const members = flatPayloadMembers(payload);
       words += members.length;
       if (words > 2) return false;
@@ -832,6 +1030,7 @@ function enumQualifiesInline(variants: { payloads?: RhoType[] }[]): boolean {
       }
     }
   }
+  if (heapPayloads > 0 && variants.length > 32) return false;
   return true;
 }
 
@@ -1738,6 +1937,8 @@ export function enumVariantIndex(def: EnumDef, name: string): number {
 export function layoutEnumVariants(
   variants: { name: string; payloads?: RhoType[]; nameSpan: Span }[],
   typeId: number,
+  /** The MACHINERY spellings' knob: `Option[T]`/`Result[T, E]` stay boxed when the layout would guard (see the forceBoxed sites). */
+  forceBoxedIfGuarded = false,
 ): EnumDef {
   const layouts: VariantLayout[] = [];
   const payloadBase = TYPE_TAG_OFFSET + 4; // payloads from +12: the variant rides the +8 word
@@ -1784,7 +1985,19 @@ export function layoutEnumVariants(
     // error recovery for a variant-less enum — both must behave boxed, or a
     // self-referential variant (`Row(Array[Self])`) resolved mid-collection
     // would read the stub's vacuous qualification.
-    inline: variants.length === 0 ? false : enumQualifiesInline(variants),
+    // The MACHINERY spellings (Option/Result instances) stay BOXED when the
+    // layout would guard — a heap-handle payload slot: their downstream
+    // laws (the map/set value cells, the weak entries, the dyn boxes, the
+    // boundary wires, the async resolver's rows) predate the guarded
+    // inline lever and speak no tag guard. The lever's stage one admits
+    // user-declared enums only; a payload-less or scalar-payload Option
+    // keeps the plain inline layout byte for byte. The knob rides every
+    // layout call (the declaration pre-registration's stub re-layouts
+    // included), so no re-stamp can resurrect the guarded shape.
+    inline:
+      variants.length === 0
+        ? false
+        : enumQualifiesInline(variants) && !(forceBoxedIfGuarded && layouts.some((l) => l.slots.some((slot) => slot.heap))),
   };
 }
 
@@ -1868,6 +2081,8 @@ export class TypeContext {
   private cellLayouts = new Map<string, StructDef>();
   /** The unboxed-array tags minted per qualifying struct (see unboxedArrayTagFor). */
   private unboxedArrayTags = new Map<number, StructDef>();
+  /** The guarded-group-array tags minted per qualifying enum (see guardedGroupArrayTagFor). */
+  private guardedArrayTags = new Map<number, EnumDef>();
   /**
    * Identity-keyed memos in front of the spelling-keyed Option/Result/tuple
    * interns below (`getOrCreateOption`/`getOrCreateResult`/`tupleType`): the
@@ -2285,7 +2500,9 @@ export class TypeContext {
 
   defineEnum(name: string, nameSpan: Span, variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[]): EnumType {
     const typeId = this.mintTypeId();
-    const def = layoutEnumVariants(variantTypes, typeId);
+    // A GENERIC instance's key spells the type arguments ("Tree[i32]") —
+    // the same boxed-until-stage-two law the Option/Result spellings keep.
+    const def = layoutEnumVariants(variantTypes, typeId, forceBoxedIfGuarded(name) || name.includes("["));
     def.name = name;
     def.nameSpan = nameSpan;
     const t: EnumType = { kind: "enum", def };
@@ -2636,6 +2853,46 @@ export class TypeContext {
   }
 
   /**
+   * The guarded-group-array tag for one qualifying inline enum (an element
+   * whose layout carries heap handles), minted once and memoized on the def
+   * (see EnumDef.guardedArrayTag). The qualification is
+   * `inlineEnumGuardSlots`' non-empty answer; the caller checks it, so a
+   * plain inline enum never mints.
+   */
+  guardedGroupArrayTagFor(def: EnumDef): number {
+    if (def.guardedArrayTag !== undefined) return def.guardedArrayTag;
+    const tag = this.mintTypeId();
+    def.guardedArrayTag = tag;
+    this.guardedArrayTags.set(tag, def);
+    return tag;
+  }
+
+  /**
+   * Every guarded-group-array shape this module minted (the disposal walk's
+   * per-shape branches): one row per tagged enum, in tag order for
+   * deterministic emission.
+   */
+  guardedGroupArrayShapes(): GuardedGroupArrayShape[] {
+    const rows: GuardedGroupArrayShape[] = [];
+    const tags = [...this.guardedArrayTags.keys()].sort((a, b) => a - b);
+    for (const tag of tags) {
+      const def = this.guardedArrayTags.get(tag)!;
+      const layout = groupArrayLayoutOfEnum(def);
+      if (layout === undefined) continue;
+      const guards = inlineEnumGuardSlots(def);
+      if (guards.length === 0) continue;
+      rows.push({
+        tag,
+        stride: layout.stride,
+        suffix: layout.suffix,
+        tagOffset: layout.members[0]?.offset ?? 0,
+        guardMembers: guards.map((g) => ({ offset: g.offset, mask: g.mask, wide: g.wide })),
+      });
+    }
+    return rows;
+  }
+
+  /**
    * Every unboxed-array shape this module minted (for the disposal walk's
    * per-shape branches and the gc build's shape table): one row per tagged
    * struct, in tag order for deterministic emission.
@@ -2656,6 +2913,12 @@ export class TypeContext {
         boxedWidths: layout.members.map((m) => m.boxedBytes),
         structTypeId: def.typeId,
         structSize: def.size,
+        nestedGuards: (layout.nestedGuards ?? []).map((g) => ({
+          tagOffset: layout.members[g.tagMember]!.offset,
+          offset: layout.members[g.handleMember]!.offset,
+          mask: g.mask,
+          wide: layout.members[g.handleMember]!.wasm === "i64",
+        })),
       });
     }
     return rows;

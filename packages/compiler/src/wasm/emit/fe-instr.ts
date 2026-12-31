@@ -460,6 +460,14 @@ return class extends Base {
         return;
       }
 
+      case "dupGuarded": {
+        // The tag-guarded word bump: expand under the element tag's variant
+        // guard (the member form bumps the freshly loaded word, the
+        // whole-group form the group slot's own word).
+        this.emitGuardedWordOp(w, instr, true);
+        return;
+      }
+
       case "storeLocal": {
         // An accumulator-chain store is not emitted: the running value stays
         // on the operand stack (see the skipStore plan entries).
@@ -1392,6 +1400,14 @@ return class extends Base {
         this.bumpCounters(2);
         w.byte(OP_I32_CONST).s32(0);
         w.byte(OP_LOCAL_SET).u32(loc);
+        return;
+      }
+
+      case "dropGuarded": {
+        // The tag-guarded word release: expand under the element tag's
+        // variant guard, zeroing the word after (the next variant's scalar
+        // write never meets a stale pointer).
+        this.emitGuardedWordOp(w, instr, false);
         return;
       }
 

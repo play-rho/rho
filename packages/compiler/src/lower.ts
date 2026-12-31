@@ -501,6 +501,7 @@ export function lowerModule(
     structs: check.ctx.structDefs(),
     enums: check.ctx.enumDefs(),
     ...(check.ctx.unboxedArrayShapes().length > 0 ? { unboxedArrays: check.ctx.unboxedArrayShapes() } : {}),
+    ...(check.ctx.guardedGroupArrayShapes().length > 0 ? { guardedGroupArrays: check.ctx.guardedGroupArrayShapes() } : {}),
     closures: check.ctx.closureDefs(),
     cells: check.ctx.cellDefs(),
     handles,
