@@ -327,5 +327,7 @@ const record = {
     "per family: the driver compiled twice through one compiler — BEFORE against the touched routes' master spellings out of a per-run shadow tree, AFTER against the worktree — 3 warm-ups, one checksum line per arm held equal, 9 interleaved min-of rounds (A then B), a 3-round churn re-check, the live-object counter read after every run, and the fixed-kernel calibration wall printed as the weather ratio",
   rows,
 };
-writeFileSync(join(ROOT, "lab/results/boundswalk-ab.json"), JSON.stringify(record, null, 1));
-console.log("record at lab/results/boundswalk-ab.json");
+const outArg = process.argv.indexOf("--out");
+const outPath = outArg >= 0 && process.argv[outArg + 1] ? join(ROOT, process.argv[outArg + 1]) : join(ROOT, "lab/results/boundswalk-ab.json");
+writeFileSync(outPath, JSON.stringify(record, null, 1));
+console.log(`record at ${outPath}`);

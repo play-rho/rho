@@ -321,14 +321,16 @@ const record = {
     },
   },
   convertNote:
-    "the storage-conversion rows' A/B is their own census record (the accelerated arm 1.9266ms against the SIMD-off twin 3.3841ms at n=4096 on V8): the walk is already hand-SIMD and unchecked (f32ToF16Core rides loadF32x4Unchecked + encodeF16Lanes four cells a step), so no substrate refusal names them — the room above the 2.0x copy bar is the lane-encode math itself (a leaner RTNE lane face is a rho-libs rewrite held to the all-pattern bit pins) and the four per-lane 16-bit stores (a narrowing lane-store surface is the named language-surface follow-up). Not worked further this lane.",
+    "the storage-conversion rows' A/B is their own census record (the accelerated arm 1.9266ms against the SIMD-off twin 3.3841ms at n=4096 on V8): the walk is already hand-SIMD and unchecked (f32ToF16Core rides loadF32x4Unchecked + encodeF16Lanes four cells a step), so no substrate refusal names them — the room above the 2.0x copy bar is the lane encode math itself (a leaner RTNE lane face is a rho-libs rewrite held to the all-pattern bit pins) and the four per-lane 16-bit stores (a narrowing per-lane store surface is the named language-surface follow-up). Not worked further this lane.",
   diagnosis:
     "the wrapper chain is abstraction-free on these rows today (the monomorphized gemmSmallInto__i8/i16 makes zero trait-leaf calls, zero indirect calls anywhere reachable; the chain gemmI8Into -> gemmSmall__i8 -> gemmSmallInto__i8 is direct calls — pinned by packages/compiler/test/gemm-wrapper-chain.test.ts). The measured room is the check ladder: the parameter-bounded p walk keeps its per-element bounds ladder at every access (the route-B prelude refuses the loop because the index windows ride parameter strides — windowOf's bare/base+counter shapes do not carry them), and the A/B prices the ladder at 1.38-1.42x the unchecked walk under this window (1.45-1.51x on a quieter one). The named cure is the strided-window prelude law (route-B windows `base + counter * invariantStride`: stride>=1 facts crossing the extent checks' call boundary, and the division-spelled first-trap record the exact first-trapping-site law reads) — several hundred lines of substrate, named not landed this lane. The remainder of the row's mixedFraction reading (the walk's scalar i32 chain against the f32 gemm core's F32x4 register tile) is the row's own Scalar-class algorithm, not a compiler tax.",
   method: "in-process V8, interleaved min-of-rounds with rotation, the checksum law held across every arm before timing, the leak law on both arms; the arms differ only in the checked/unchecked spelling",
   shapes: report,
 };
 
-writeFileSync(`${RESULTS}perffollow-gemmi8-boundstax-ab.json`, `${JSON.stringify(record, null, 1)}\n`);
+const outArg = process.argv.indexOf("--out");
+const outName = outArg >= 0 && process.argv[outArg + 1] ? process.argv[outArg + 1] : "perffollow-gemmi8-boundstax-ab.json";
+writeFileSync(`${RESULTS}${outName}`, `${JSON.stringify(record, null, 1)}\n`);
 console.log("wrote lab/results/perffollow-gemmi8-boundstax-ab.json");
 for (const s of report) {
   console.log(`${s.shape}: checked ${s.checkedMinMs.toFixed(3)}ms unchecked ${s.uncheckedMinMs.toFixed(3)}ms ratio ${s.ratioCheckedOverUnchecked.toFixed(3)}${record.advisory ? " (advisory: machine under load)" : ""}`);
