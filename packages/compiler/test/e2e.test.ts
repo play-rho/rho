@@ -1900,8 +1900,13 @@ describe("runtime pin: self-assignment is a self-copy", () => {
 describe("reference counting at scale and shape", () => {
   it("leaks exactly four objects for a two-node struct cycle (the known cycle law)", async () => {
     // RC has no cycle collector: a <-> b built through mutable enum fields
-    // keeps 2 nodes + 2 slots alive forever. This pins the documented
-    // limitation, not a defect to fix in 0.1.x.
+    // keeps both nodes alive forever. This pins the documented limitation,
+    // not a defect to fix in 0.1.x. The count rides the enum repr: under
+    // the guarded inline layout (the user-declared non-generic enum's
+    // lever) the two Slots are inline member groups with no heap record of
+    // their own, so the cycle's permanent population is the 2 Node records
+    // (the peer words hold each other past main's drops); the boxed-repr
+    // face read 4 (the two heap Slots beside).
     const { value, liveObjects } = await runMain(`
       enum Slot {
         Held(Node),
@@ -1920,7 +1925,7 @@ describe("reference counting at scale and shape", () => {
       }
     `);
     assert.equal(value, 0);
-    assert.equal(liveObjects, 4);
+    assert.equal(liveObjects, 2);
   });
 
   it("drops a weak reference's temporary target: upgrade() is None immediately", async () => {
