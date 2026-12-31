@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import { check, compile, instantiateRho } from "../src/index.js";
 import type { IrModule } from "../src/ir.js";
 
 /**
@@ -528,5 +528,169 @@ describe("inline enums: the two-layout law", () => {
     assert.equal(heapAllocations(result.ir, "mid"), 0);
     assert.equal(heapAllocations(result.ir, "outer"), 0);
     await runMain(src, 2);
+  });
+});
+
+describe("inline enums: the cyclic-flat-form refusal", () => {
+  // A variant payload whose flat member form is cyclic — the enum holding
+  // itself, directly or through other value groups — has no finite flat
+  // spelling: each level's width needs the next level's. The qualification
+  // must refuse the shape (the boxed layout, whose pointer payload breaks
+  // the cycle, is the one repr a recursive payload has); stamping the
+  // truncated inline answer miscompiled — the flattened member list read as
+  // the tag word alone, constructors silently dropped the inner values, and
+  // payload reads addressed locals the layout never wrote.
+  it("a self-payload variant keeps the boxed layout and the values whole", async () => {
+    const src = `
+      enum Chain {
+        End,
+        Link(Chain),
+      }
+      fn unwind(c: Chain, steps: i32) -> i32 {
+        match c {
+          Chain.End => { steps }
+          Chain.Link(rest) => { unwind(rest, steps + 1) }
+        }
+      }
+      fn main() -> i32 {
+        let c0 = Chain.End;
+        let c1 = Chain.Link(c0);
+        let c2 = Chain.Link(c1);
+        let c3 = Chain.Link(c2);
+        let d = unwind(c3, 0);
+        println(d);
+        d
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    assert.ok(result.ir !== undefined);
+    // The boxed layout: every Link constructor allocates, and the RC
+    // families run over the pointers (a truncated inline stamp allocated
+    // nothing here at all).
+    assert.ok(heapAllocations(result.ir!, "main") > 0, "a cyclic-payload enum must stay boxed (allocating)");
+    assert.ok(rcTraffic(result.ir!, "main") > 0, "the boxed chain's pointers must carry counter traffic");
+    await runMain(src, 3);
+  });
+
+  it("a heap struct holding the cyclic enum copies and drops the pointer", async () => {
+    const src = `
+      enum Chain {
+        End,
+        Link(Chain),
+      }
+      struct Holder {
+        c: Chain,
+      }
+      fn unwind(c: Chain, steps: i32) -> i32 {
+        match c {
+          Chain.End => { steps }
+          Chain.Link(rest) => { unwind(rest, steps + 1) }
+        }
+      }
+      fn main() -> i32 {
+        let h = Holder { c: Chain.Link(Chain.End) };
+        let d = unwind(h.c, 0);
+        println(d);
+        d
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    assert.ok(result.ir !== undefined);
+    assert.ok(heapAllocations(result.ir!, "main") >= 2, "the holder and the Link must both allocate");
+    await runMain(src, 1);
+  });
+
+  it("mutually recursive enums keep the boxed layouts and the values whole", async () => {
+    const src = `
+      enum A {
+        AEnd,
+        AVia(B),
+      }
+      enum B {
+        BEnd,
+        BVia(A),
+      }
+      fn unwindA(a: A, n: i32) -> i32 {
+        match a {
+          A.AEnd => { n }
+          A.AVia(b) => { unwindB(b, n + 1) + 0 }
+        }
+      }
+      fn unwindB(b: B, n: i32) -> i32 {
+        match b {
+          B.BEnd => { n }
+          B.BVia(a) => { unwindA(a, n + 1) + 0 }
+        }
+      }
+      fn main() -> i32 {
+        let a = A.AVia(B.BVia(A.AEnd));
+        let d = unwindA(a, 0);
+        println(d);
+        d
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    await runMain(src, 2);
+  });
+
+  it("a value struct cannot hold the cyclic enum (E0220, the boxed layout named)", () => {
+    // The field law consults the enum's final layout: the cyclic refusal
+    // keeps Chain boxed, so the field is heap-typed and refuses exactly as
+    // it would for any other boxed enum.
+    const errs = check(`
+      enum Chain {
+        End,
+        Link(Chain),
+      }
+      value struct V {
+        c: Chain,
+      }
+      fn main() -> i32 {
+        let v = V { c: Chain.End };
+        return 0;
+      }
+    `).diagnostics.filter((d) => d.severity === "error");
+    const hit = errs.find((e) => e.code === "E0220" && e.message.includes("field 'c' of value struct 'V'"));
+    assert.ok(hit !== undefined, `expected the value-struct field refusal, got: ${JSON.stringify(errs)}`);
+    assert.ok(hit!.message.includes("cannot hold 'Chain'"));
+    assert.ok(hit!.message.includes("use a plain struct for heap-typed fields"));
+  });
+
+  it("legal nested inline enums stay inline beside the refusal", async () => {
+    // The refusal is not a blanket on inline-enum payloads: a non-cyclic
+    // inline payload still qualifies, allocation-free end to end.
+    const src = `
+      enum Inner {
+        One(i32),
+      }
+      enum Outer {
+        Wrapped(Inner),
+        Empty,
+      }
+      fn main() -> i32 {
+        let o = Outer.Wrapped(Inner.One(7));
+        let mut acc = 0;
+        match o {
+          Outer.Wrapped(inner) => {
+            match inner {
+              Inner.One(n) => { acc = n; }
+            }
+          },
+          Outer.Empty => { acc = 0 - 1; }
+        }
+        acc
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.ir !== undefined);
+    assert.equal(heapAllocations(result.ir, "main"), 0, "legal inline nesting must not box");
+    await runMain(src, 7);
   });
 });
