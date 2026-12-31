@@ -201,23 +201,25 @@ describe("cycle collector: rho_gc_collect", () => {
 
   it("a churn soak collects clean: zero live objects after rho_gc_collect", async () => {
     // 2000 three-node rings built in a churn loop: every ring is a cycle
-    // RC cannot free, so the run ends with 12000 live objects — and every
+    // RC cannot free, so the run ends with 6000 live objects — the
+    // nullable-pointer repr deletes the Some wrappers (Option[Node] takes
+    // the niche), so a ring registers exactly its three Nodes — and every
     // ring's blocks recycled through the free lists along the way, so the
     // registry holds resumed entries the whole time. The collect answers
     // one cycle per ring and the heap ends empty.
     const run1 = await run(RING_SOAK, { cycleCollector: true });
-    assert.equal(run1.live, 12000);
+    assert.equal(run1.live, 6000);
     assert.equal(run1.collect!(), 2000);
     assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
 
   it("a cycle-building soak ends at zero live objects after rho_gc_collect", async () => {
     // The acceptance's own shape: 2000 churn rings plus a final band of 10
-    // (each ring = 3 Nodes + 3 Some wrappers = 6 registered objects). The
-    // collect answers one cycle per ring — 2010 — and the live counter lands
-    // at zero.
+    // (each ring = 3 Nodes under the nullable-pointer repr — the Option
+    // wrappers never register). The collect answers one cycle per ring —
+    // 2010 — and the live counter lands at zero.
     const run1 = await run(RING_SOAK_LEFT, { cycleCollector: true });
-    assert.equal(run1.live, 12060);
+    assert.equal(run1.live, 6030);
     assert.equal(run1.collect!(), 2010);
     assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
   });
@@ -242,7 +244,7 @@ describe("cycle collector: rho_gc_collect", () => {
     };
     const ptr = ex.greet();
     assert.equal(ex.leak_rings(5), 5);
-    assert.equal(ex.__rho_live_objects(), 21); // 5 rings of 4 + the string
+    assert.equal(ex.__rho_live_objects(), 11); // 5 rings of 2 Nodes + the string (the Some wrappers never allocate)
     assert.equal(ex.rho_gc_collect(), 5);
     assert.equal(ex.__rho_live_objects(), 1);
     // The view reads back byte for byte, and the host releases it cleanly.
@@ -275,7 +277,7 @@ describe("cycle collector: rho_gc_collect", () => {
     // and RC frees it as soon as the print is done — the heap still ends
     // at zero.
     const run1 = await run(DROP_RING, { cycleCollector: true });
-    assert.equal(run1.live, 6);
+    assert.equal(run1.live, 3); // the three Nodes; the Some wrappers never allocate
     assert.equal(run1.collect!(), 1);
     assert.equal(run1.output.join(""), "d?d?d?");
     assert.equal((run1.instance.exports["__rho_live_objects"] as () => number)(), 0);
@@ -283,16 +285,16 @@ describe("cycle collector: rho_gc_collect", () => {
 
   it("rho_abi_reset drops every object once, answers the count, and the heap keeps working", async () => {
     const both = await run(LEAKY_MIXED, { cycleCollector: true, heapReset: true });
-    assert.equal(both.live, 4);
-    assert.equal(both.reset!(), 4);
+    assert.equal(both.live, 2); // the two Boxes; the Some wrappers never allocate
+    assert.equal(both.reset!(), 2);
     assert.equal(both.output.join(""), "xx");
     const live = both.instance.exports["__rho_live_objects"] as () => number;
     assert.equal(live(), 0);
     // The reset allocator still allocates: main again runs clean and the
     // counter tracks the new objects.
     (both.instance.exports["main"] as () => unknown)();
-    assert.equal(live(), 4);
-    assert.equal(both.reset!(), 4);
+    assert.equal(live(), 2);
+    assert.equal(both.reset!(), 2);
     assert.equal(both.output.join(""), "xxxx");
     assert.equal(live(), 0);
   });
@@ -301,8 +303,8 @@ describe("cycle collector: rho_gc_collect", () => {
     const resetOnly = await run(LEAKY_MIXED, { heapReset: true });
     assert.equal(resetOnly.collect, undefined);
     assert.ok(resetOnly.reset !== undefined);
-    assert.equal(resetOnly.live, 4);
-    assert.equal(resetOnly.reset!(), 4);
+    assert.equal(resetOnly.live, 2); // the two Boxes; the Some wrappers never allocate
+    assert.equal(resetOnly.reset!(), 2);
     assert.equal(resetOnly.output.join(""), "xx");
   });
 });
@@ -377,14 +379,14 @@ fn main() -> i32 { 0 }`;
     const live = run1.instance.exports["__rho_live_objects"] as () => number;
     const collect = run1.instance.exports["rho_gc_collect"] as () => number;
     assert.equal(leak(10), 10);
-    assert.equal(live(), 40);
+    assert.equal(live(), 20); // ten rings of two Nodes; the Some wrappers never allocate
     assert.equal(collect(), 10);
     assert.equal(live(), 0);
     assert.equal(run1.output.length, 20); // one hook run per node
     // The repeat law: fresh cycles allocate and collect exactly like the
     // first round, and a collect on the clean heap answers zero.
     assert.equal(leak(3), 3);
-    assert.equal(live(), 12);
+    assert.equal(live(), 6);
     run1.output.length = 0;
     assert.equal(collect(), 3);
     assert.equal(live(), 0);
@@ -405,8 +407,8 @@ fn main() -> i32 { 0 }`;
     const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
     const live = run1.instance.exports["__rho_live_objects"] as () => number;
     const collect = run1.instance.exports["rho_gc_collect"] as () => number;
-    assert.equal(leak(200), 200); // 400 nodes + 400 wrappers + 400 field strings
-    assert.equal(live(), 1200);
+    assert.equal(leak(200), 200); // 400 nodes + 400 field strings (the Some wrappers never allocate)
+    assert.equal(live(), 800);
     run1.output.length = 0;
     assert.equal(collect(), 200); // one cycle per ring
     assert.equal(live(), 0); // never negative
@@ -426,8 +428,8 @@ fn main() -> i32 { 0 }`;
     const leak = run1.instance.exports["leak_rings"] as (n: number) => number;
     const live = run1.instance.exports["__rho_live_objects"] as () => number;
     const collect = run1.instance.exports["rho_gc_collect"] as () => number;
-    assert.equal(leak(30), 30); // 8 registered objects per ring
-    assert.equal(live(), 240);
+    assert.equal(leak(30), 30); // 4 registered objects per ring (the Some wrappers never allocate)
+    assert.equal(live(), 120);
     assert.equal(collect(), 30); // one independent cycle per ring
     assert.equal(live(), 0);
     assert.equal(leak(5), 5);
@@ -492,8 +494,8 @@ fn main() -> i32 { 0 }`;
     const live = run1.instance.exports["__rho_live_objects"] as () => number;
     const collect = run1.instance.exports["rho_gc_collect"] as () => number;
     const reset = run1.instance.exports["rho_abi_reset"] as () => number;
-    assert.equal(leak(4), 4); // 32 registered objects per round
-    assert.equal(live(), 32);
+    assert.equal(leak(4), 4); // 16 registered objects per round (4 rings of 2 Nodes + 2 Leaves; the Some wrappers never allocate)
+    assert.equal(live(), 16);
     assert.equal(collect(), 4); // one independent cycle per ring
     assert.equal(live(), 0);
     assert.equal(run1.output.length, 8); // one hook run per node
@@ -503,7 +505,7 @@ fn main() -> i32 { 0 }`;
     assert.equal(live(), 0);
     run1.output.length = 0;
     assert.equal(leak(4), 4);
-    assert.equal(live(), 32);
+    assert.equal(live(), 16);
     assert.equal(collect(), 4);
     assert.equal(live(), 0);
     assert.equal(run1.output.length, 8); // hooks once per node across BOTH rounds
@@ -525,8 +527,8 @@ fn main() -> i32 { 0 }`;
     const live = run1.instance.exports["__rho_live_objects"] as () => number;
     const collect = run1.instance.exports["rho_gc_collect"] as () => number;
     const reset = run1.instance.exports["rho_abi_reset"] as () => number;
-    assert.equal(leak(4), 4); // 16 registered objects per round
-    assert.equal(live(), 16);
+    assert.equal(leak(4), 4); // 8 registered objects per round (the Some wrappers never allocate)
+    assert.equal(live(), 8);
     assert.equal(collect(), 4);
     assert.equal(live(), 0);
     assert.equal(reset(), 0);
@@ -549,14 +551,14 @@ fn main() -> i32 { 0 }`;
     const live = run1.instance.exports["__rho_live_objects"] as () => number;
     const reset = run1.instance.exports["rho_abi_reset"] as () => number;
     assert.equal(leak(4), 4);
-    assert.equal(live(), 32);
-    assert.equal(reset(), 32);
+    assert.equal(live(), 16);
+    assert.equal(reset(), 16);
     assert.equal(live(), 0);
     assert.equal(run1.output.length, 8); // the reset ran each node's hook once
     run1.output.length = 0;
     assert.equal(leak(4), 4);
-    assert.equal(live(), 32);
-    assert.equal(reset(), 32);
+    assert.equal(live(), 16);
+    assert.equal(reset(), 16);
     assert.equal(live(), 0);
     assert.equal(run1.output.length, 8); // once per node in the second round too
   });
@@ -620,7 +622,7 @@ describe("cycle collector: the gc build runs the plain semantics", () => {
 
     it("the collector's cycle law holds through the unwind wrapper", async () => {
       const gc = await run(RING_SOAK_LEFT, UNWIND);
-      assert.equal(gc.live, 12060);
+      assert.equal(gc.live, 6030);
       assert.equal(gc.collect!(), 2010);
       const live = gc.instance.exports["__rho_live_objects"] as () => number;
       assert.equal(live(), 0);
@@ -629,8 +631,8 @@ describe("cycle collector: the gc build runs the plain semantics", () => {
     it("a heap-reset unwind build instantiates and the reset answers", async () => {
       const gc = await run(LEAKY_MIXED, { heapReset: true, panic: "unwind" });
       assert.ok(gc.reset, "the reset export must exist");
-      assert.equal(gc.live, 4);
-      assert.equal(gc.reset!(), 4);
+      assert.equal(gc.live, 2); // the two Boxes; the Some wrappers never allocate
+      assert.equal(gc.reset!(), 2);
       assert.equal(gc.output.join(""), "xx");
       const live = gc.instance.exports["__rho_live_objects"] as () => number;
       assert.equal(live(), 0);

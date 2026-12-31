@@ -267,60 +267,70 @@ pub trait Zero {
   fn zeroValue() -> Self;
 }
 
+/// `i32`'s zero is `0` — the additive identity `sum` starts from.
 impl Zero for i32 {
   fn zeroValue() -> i32 {
     0
   }
 }
 
+/// `i64`'s zero is `0i64` — the additive identity `sum` starts from.
 impl Zero for i64 {
   fn zeroValue() -> i64 {
     0i64
   }
 }
 
+/// `i8`'s zero is `0i8` — the additive identity `sum` starts from.
 impl Zero for i8 {
   fn zeroValue() -> i8 {
     0i8
   }
 }
 
+/// `i16`'s zero is `0i16` — the additive identity `sum` starts from.
 impl Zero for i16 {
   fn zeroValue() -> i16 {
     0i16
   }
 }
 
+/// `u16`'s zero is `0u16` — the additive identity `sum` starts from.
 impl Zero for u16 {
   fn zeroValue() -> u16 {
     0u16
   }
 }
 
+/// `u32`'s zero is `0u32` — the additive identity `sum` starts from.
 impl Zero for u32 {
   fn zeroValue() -> u32 {
     0u32
   }
 }
 
+/// `u64`'s zero is `0u64` — the additive identity `sum` starts from.
 impl Zero for u64 {
   fn zeroValue() -> u64 {
     0u64
   }
 }
 
+/// `byte`'s zero is `0byte` — the additive identity `sum` starts from.
 impl Zero for byte {
   fn zeroValue() -> byte {
     0byte
   }
 }
 
+/// `f32`'s zero is `0.0f32` — the additive identity `sum` starts from.
 impl Zero for f32 {
   fn zeroValue() -> f32 {
     0.0f32
   }
 }
 
+/// `f64`'s zero is `0.0` — the additive identity `sum` starts from.
 impl Zero for f64 {
   fn zeroValue() -> f64 {
     0.0

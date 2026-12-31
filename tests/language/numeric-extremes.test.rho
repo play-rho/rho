@@ -1,11 +1,10 @@
 // title: language — the numeric surfaces at the integer and float extremes
 //
 // In-code pins for the scalar and fold/format surfaces read at the very
-// edges of their widths: std/math's scalar family at i32::MIN and the
-// i64 extremes (the documented wrap of abs at MIN, the generic
-// min/max/clamp walked at the width's own edges — the extreme arguments
-// answering the other extreme, the clamp bounds firing at the width's
-// own edges), std/iter's generic extremes (the one T: Cmp walk)
+// edges of their widths: std/math's generic min/max/clamp at i32::MIN
+// and the i64 extremes (the documented wrap of abs at MIN, the extreme
+// arguments answering the other extreme, the clamp bounds firing at the
+// width's own edges), std/iter's generic extremes (the one T: Cmp walk)
 // and the generic sum at the same bounds (max/min answering MIN and MAX
 // over i64, sum propagating NaN and
 // +Inf through the fold, riding the language's release-wrap law

@@ -263,7 +263,7 @@ describe("numeric protocol facts: the member-name disjointness", () => {
     "load", "store", "zero", "one", "widen", "truncate", "fromReal",
     "splat", "loadVec", "storeVec", "sumVec", "loadWindow", "storeWindow",
     "minimum", "maximum", "absolute", "toF64", "fromF64", "divChecked",
-    "remChecked", "saturatingAdd", "saturatingSub", "saturatingMul",
+    "remChecked", "addSaturating", "subSaturating", "mulSaturating",
     "saturatingFromF64", "next",
   ];
   const PROTOCOL_CONSTS = ["WIDTH", "TAG", "LANES"];
