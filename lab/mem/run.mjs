@@ -79,12 +79,14 @@ const POPULATIONS = {
   "17-churn-mixed-200k": { count: 0, lawBytes: 0 },
   // Round two: 18/19 carry the inline 32 B stride (the P particle rides
   // Array[P] unboxed since the landing — the law was the 48 B boxed
-  // object); 20 carries wrapper 16 + pointee 24 (two objects per element —
-  // Option[S3] still boxes; the nullable-pointer design note is the open
-  // face it measures).
+  // object). 20 carries the nullable-pointer repr's own law: the Some
+  // wrapper is gone (Option[S3] takes the niche — 0 is None, the payload
+  // pointer is Some), so the element is the pointee alone (24 B, one
+  // object per element; the pre-niche law was wrapper 16 + pointee 24 =
+  // 40, two objects per element).
   "18-particles-struct-100k": { count: 100000, lawBytes: 32 },
   "19-particles-prealloc-100k": { count: 100000, lawBytes: 32 },
-  "20-option-struct-100k": { count: 100000, lawBytes: 40 },
+  "20-option-struct-100k": { count: 100000, lawBytes: 24 },
   // Round three: the new-surface probes. 21 walks 100k field slots — the
   // per-iteration views are three words and law ZERO extra bytes (4 =
   // the array slot the data itself pays). 22's population is the 1000

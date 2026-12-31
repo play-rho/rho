@@ -3287,6 +3287,27 @@ ${arms}    _ => -1,
 });
 
 describe("misc lowering paths", () => {
+  it("named fns are first-class values: mutual recursion rides the bound fn value", async () => {
+    // The re-entrancy face the fn-value pins never spell: two named fns
+    // that call each other, reached through ordinary `let` bindings rather
+    // than their own names. Every call goes through the indirect invoke
+    // set while the previous frame is still live — isEven(10) re-enters
+    // odd ten deep, isOdd(7) even seven deep, and the leak counter holds
+    // zero through the whole mutual unwind.
+    const { value, liveObjects } = await runMain(`
+      fn even(n: i32) -> bool { if n == 0 { return true; } return odd(n - 1); }
+      fn odd(n: i32) -> bool { if n == 0 { return false; } return even(n - 1); }
+      fn main() -> i32 {
+        let isEven = even;
+        let isOdd = odd;
+        if isEven(10) && isOdd(7) { return 1; }
+        return 0;
+      }
+    `);
+    assert.equal(value, 1);
+    assert.equal(liveObjects, 0);
+  });
+
   it("unit locals, unit early returns and unit expression statements lower and run", async () => {
     const { value } = await runMain(`
       fn side(flag: bool) {

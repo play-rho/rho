@@ -36,8 +36,8 @@ fn main() {
   // The SAME overflowing product through the other two laws: wrapping
   // gives the low 32 bits of the true product, saturating clamps to the
   // type's edge — both total, neither an Option.
-  let wrapped = checked.wrappingMul(p, 13);
-  let clamped = checked.saturatingMul(p, 13);
+  let wrapped = p.wrappingMul(13);
+  let clamped = p.saturatingMul(13);
   println("same product, wrapping: ${wrapped}, saturating: ${clamped}");
 
   // Division has two None cases: a zero divisor, and MIN / -1 — the one

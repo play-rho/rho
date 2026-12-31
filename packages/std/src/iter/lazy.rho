@@ -58,12 +58,22 @@ pub trait View {
   fn take(self, n: i32) -> Self;
   fn count(self) -> i32;
   fn sum(self) -> i32;
-  // The sums keep their width names — deliberate, not drift: a terminal
-  // takes no argument, so no overload or default can carry the width;
-  // the chain's element type rides the map function, and the name is the
-  // only width carrier (the eager `iter.sum`/`sumI64`/`sumF64` spellings
-  // keep their width names for the same reason — the unit headers state
-  // the keeper law).
+  // The wide sums keep their width names — the keeper law, permanent now
+  // that the eager half landed: the eager `iter.sum` went generic; the
+  // view terminals keep their width names because a terminal's width has
+  // no argument to infer from — a generic terminal binds its parameters
+  // from the call's arguments alone (the inference law is structural and
+  // argument-driven; a parameter nothing binds refuses at the call), and
+  // a terminal's only argument is `self`, whose type carries the element
+  // type, not the sum's width, so every wide call would need the explicit
+  // list (`.sum[i64]()`) — a worse surface than two names. The
+  // associated-type route (`fn sum(self) -> Self.Item` with the impl
+  // bounding its parameter) would bound members that never sum: the view
+  // struct's whole trait impl would refuse for any map output without
+  // `Zero`, killing collect, forEach, count and first for exactly the
+  // chains that never sum, and splitting into a bounded and an unbounded
+  // impl of one trait refuses as an overlap. The i32 terminal is the
+  // common case and stays a plain call.
   fn sumI64(self) -> i64;
   fn sumF64(self) -> f64;
   fn collect(self) -> Array[Self.Item];
@@ -257,10 +267,12 @@ impl View for Lazy[T, U] {
   }
 
   /// The chain's elements' sum, the i32 spelling. Empty in, 0 out. The
-  /// body monomorphizes per element type (the unit's lazy-view block
-  /// comment has the law), so calling `.sum` on a view whose element is
-  /// not i32 refuses at the call site, naming the operation; sumI64 and
-  /// sumF64 are the wide and floating spellings.
+  /// width is the NAME, not an inference: a terminal has no argument to
+  /// infer a generic sum's element width from (the trait-decl keeper law
+  /// above — the eager `iter.sum` went generic, these terminals did not),
+  /// so calling `.sum` on a view whose element is not i32 refuses at the
+  /// call site, naming the operation; sumI64 and sumF64 are the wide and
+  /// floating spellings.
   fn sum(self) -> i32 {
     let data = self.data;
     let keep = self.keep;
@@ -282,8 +294,10 @@ impl View for Lazy[T, U] {
   }
 
   /// The chain's elements' sum, the i64 spelling (the i32 walk's exact
-  /// wide twin). Empty in, 0 out; non-i64 elements refuse at the call
-  /// site, naming the operation.
+  /// wide twin). The width is the name — a terminal's width has no
+  /// argument to infer from (the trait-decl keeper law above). Empty in,
+  /// 0 out; non-i64 elements refuse at the call site, naming the
+  /// operation.
   fn sumI64(self) -> i64 {
     let data = self.data;
     let keep = self.keep;
@@ -305,8 +319,9 @@ impl View for Lazy[T, U] {
   }
 
   /// The chain's elements' sum, the f64 spelling — plain left-to-right
-  /// `+`, the language's own float law. Empty in, 0.0 out; non-f64
-  /// elements refuse at the call site, naming the operation.
+  /// `+`, the language's own float law. The width is the name (the
+  /// trait-decl keeper law above). Empty in, 0.0 out; non-f64 elements
+  /// refuse at the call site, naming the operation.
   fn sumF64(self) -> f64 {
     let data = self.data;
     let keep = self.keep;

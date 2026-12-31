@@ -10,10 +10,14 @@
 ///
 /// THE TWO HALVES. The float functions below are the classic msun/fdlibm
 /// ports (the bulk of this file). Alongside them the unit
-/// carries the SCALAR-INTEGER family —
-/// `abs` / `min` / `max` / `clamp` over i32 and i64, plus the f64 clamp —
-/// each a two-line exact walk with its law stated at the fn (the private
-/// copies these spellings replace lived across graphics/color, graphics/design,
+/// carries the SCALAR family — the ordering trio `min` / `max` / `clamp`
+/// as ONE generic walk per name over `T: Cmp` (every numeric width and
+/// `char`; the collapse onto the ordering bound follows std/iter's
+/// extremes precedent), plus the width-named `abs` / `absI64` whose
+/// negative corner is the width's own law (MIN wraps to MIN — no
+/// type-generic spelling can state it) — each a two-line exact walk with
+/// its law stated at the fn (the private copies these spellings replace
+/// lived across graphics/color, graphics/design,
 /// graphics/image, graphics/geom and audio/audio). `round` is
 /// the ties-AWAY-FROM-ZERO integer rounding the builtin
 /// `nearest` (ties to EVEN) deliberately does not carry. THE
@@ -2005,18 +2009,22 @@ fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
 
 // ------------------------------------------------- the scalar family --
 
-// The integer-scalar half named in the header: abs / min / max / clamp,
-// one name per width (absI64, minI64, maxI64, clampI64 beside the i32
-// spellings, clampF64 the float member). The width names are KEEPERS,
-// not drift: abs's negative corner is the width's own law (MIN wraps to
-// MIN — no type-generic spelling can state it), and rho refuses pub
-// overload sets (an export is one name in the module ABI). The two-arg
-// ordering pair and clamp CAN read as one generic shape today — a
-// `T: Cmp` bound holds for the primitive widths (std/iter's extremes
-// ride it) — and the collapse onto that bound follows std/iter's
-// precedent; these spellings stand until that migration. Every function
-// is a pure, exact, never-trapping walk of one or two comparisons; the
-// wrap law is the language's own (see abs's negative corner).
+// The scalar half named in the header: the ordering trio min / max /
+// clamp as one generic walk per name over `T: Cmp` — the bound holds for
+// every numeric width and `char` exactly where the builtin comparison
+// operators are defined (the operator traits' primitive half, the
+// checker's bound-satisfaction law), and an eligible struct or enum
+// orders through the compiler's synthesized structural comparison when
+// the bound reaches it — so the former width-named twins
+// (minI64/maxI64, clampI64, the f64 clampF64) are retired: each
+// instantiation keeps the same one-or-two-comparison walk the concrete
+// spelling ran and answers bit-for-bit what it pinned. abs / absI64 stay
+// width-named KEEPERS: the negative corner is the width's own law (MIN
+// wraps to MIN — no type-generic spelling can state it), and rho refuses
+// pub overload sets (an export is one name in the module ABI). Every
+// function is a pure, exact, never-trapping walk of one or two
+// comparisons; the wrap law is the language's own (see abs's negative
+// corner).
 
 /// The magnitude of `v`: negatives lose the sign, non-negatives pass
 /// through. THE NEGATIVE CORNER, stated exactly: `abs(i32 MIN)` is still
@@ -2060,10 +2068,17 @@ pub fn absI64(v: i64) -> i64 {
   }
 }
 
-/// The smaller of `a` and `b`, the i32 spelling. Ties answer `a` — the
-/// first argument wins (the walk is one `a <= b` test). The builtin
-/// `a.min(b)` on f64/f32 receivers is the float spelling (its NaN law is
-/// the builtin's); this is the integer home.
+/// The smaller of `a` and `b`. Ties answer `a` — the first argument wins
+/// (the walk is one `a <= b` test). One generic walk over the language's
+/// ordering trait: the bound holds for every numeric width and `char`
+/// (the builtin comparisons are the impl there), and an eligible struct
+/// or enum orders through the compiler's synthesized structural
+/// comparison. Over the floats the
+/// walk's own NaN law rides the comparison: a NaN FIRST argument
+/// compares false and is passed over (`min(nan, 5.0)` answers 5.0), a
+/// NaN second argument poisons the answer (`min(5.0, nan)` answers nan)
+/// — the builtin `a.min(b)` method on f64/f32 receivers keeps its own
+/// NaN-propagating law, the two spellings distinct surfaces.
 ///
 /// # Example
 ///
@@ -2071,14 +2086,16 @@ pub fn absI64(v: i64) -> i64 {
 /// import "std/math";
 ///
 /// fn main() -> i32 {
-///   // One comparison each; ties answer the first argument.
+///   // One comparison each; ties answer the first argument. The same
+///   // walk orders every numeric width — i32 here, i64 on the wide
+///   // ladder, char by code point.
 ///   println("${math.min(3, 9)} ${math.max(3, 9)} ${math.max(5, 5)}");
 ///   0
 /// }
 /// ```
 ///
 /// Prints `3 9 5`.
-pub fn min(a: i32, b: i32) -> i32 {
+pub fn min[T: Cmp](a: T, b: T) -> T {
   if a <= b {
     a
   } else {
@@ -2086,29 +2103,13 @@ pub fn min(a: i32, b: i32) -> i32 {
   }
 }
 
-/// The larger of `a` and `b`, the i32 spelling — `min`'s twin with the
-/// mirrored test; ties answer `a`.
-pub fn max(a: i32, b: i32) -> i32 {
-  if a >= b {
-    a
-  } else {
-    b
-  }
-}
-
-/// The smaller of `a` and `b`, the i64 spelling — the tie law and the
-/// method seam `min` states, one width up.
-pub fn minI64(a: i64, b: i64) -> i64 {
-  if a <= b {
-    a
-  } else {
-    b
-  }
-}
-
-/// The larger of `a` and `b`, the i64 spelling — `minI64`'s twin with
-/// the mirrored test.
-pub fn maxI64(a: i64, b: i64) -> i64 {
+/// The larger of `a` and `b` — `min`'s twin with the mirrored test; ties
+/// answer `a` (one `a >= b` test). Same generic walk over the ordering
+/// trait, same coverage (`min` states it), same float NaN shape: a NaN
+/// first argument is passed over (`max(nan, 5.0)` answers 5.0), a NaN
+/// second argument poisons; the builtin `a.max(b)` method keeps its own
+/// NaN-propagating law.
+pub fn max[T: Cmp](a: T, b: T) -> T {
   if a >= b {
     a
   } else {
@@ -2154,8 +2155,17 @@ pub fn divFloor(a: i64, b: i64) -> i64 {
 /// order every hand-rolled channel clamp in the tree spells. An INVERTED
 /// range (lo > hi) never traps and still answers by the same two tests
 /// in order: `lo` exactly when `v < lo`, `hi` otherwise (the interval is
-/// empty, so some bound always fires). The i32 spelling; the bounds are
-/// inclusive by construction.
+/// empty, so some bound always fires). One generic walk over the
+/// ordering trait — the value and both bounds take the one `T: Cmp`
+/// parameter, the coverage `min` states. Over the floats the same two
+/// tests carry the float corners the
+/// retired f64 spelling pinned: NaN compares false against BOTH bounds,
+/// so a NaN input passes through unchanged; signed zeros pass through
+/// too (`clamp(-0.0, -1.0, 1.0)` is `-0.0`); infinities clamp like any
+/// out-of-range value. The builtin float methods (`a.min(b).max(lo)`
+/// spellings) stay the f64 receiver's own surface; this is the
+/// free-spelling home with the if-chain law, not the min/max
+/// composition.
 ///
 /// # Example
 ///
@@ -2172,43 +2182,7 @@ pub fn divFloor(a: i64, b: i64) -> i64 {
 /// ```
 ///
 /// Prints `0 200 255 2`.
-pub fn clamp(v: i32, lo: i32, hi: i32) -> i32 {
-  if v < lo {
-    lo
-  } else {
-    if v > hi {
-      hi
-    } else {
-      v
-    }
-  }
-}
-
-/// `v` held inside `[lo, hi]`, the i64 spelling — `clamp`'s law one
-/// width up: below `lo` answers `lo` (first), above `hi` answers `hi`,
-/// otherwise `v`.
-pub fn clampI64(v: i64, lo: i64, hi: i64) -> i64 {
-  if v < lo {
-    lo
-  } else {
-    if v > hi {
-      hi
-    } else {
-      v
-    }
-  }
-}
-
-/// `v` held inside `[lo, hi]`, the f64 spelling — `clamp`'s law over the
-/// floats, with the two float corners pinned: NaN compares false against
-/// BOTH bounds, so a NaN input passes through unchanged; signed zeros
-/// pass through too (`clamp(-0.0, -1.0, 1.0)` is `-0.0`). Infinities
-/// clamp like any out-of-range value. The builtin float methods
-/// (`a.min(b).max(lo)` spellings) stay the f64 receiver's own surface;
-/// this is the free-spelling home with the if-chain law, not the
-/// min/max composition — the same two tests in the same order, an
-/// inverted range answering by them exactly as `clamp` states.
-pub fn clampF64(v: f64, lo: f64, hi: f64) -> f64 {
+pub fn clamp[T: Cmp](v: T, lo: T, hi: T) -> T {
   if v < lo {
     lo
   } else {

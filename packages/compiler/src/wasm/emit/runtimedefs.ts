@@ -19,7 +19,7 @@ import { emitRhoAssertTemplateBody, emitRhoPanicDispatchBody, emitRhoPanicHookSe
 import { emitRhoBytesGetBody, emitRhoBytesNewBody, emitRhoBytesNewCapBody, emitRhoBytesPushBody, emitRhoBytesSetBody, emitRhoCollectionLenBody } from "./groups.js";
 import { emitRhoDropBody, emitRhoDropChildBody } from "./drop.js";
 import { emitRhoLiveObjectsBody, emitRhoPrintBody, emitRhoPrintCharBody, emitRhoPrintIntBody, emitRhoReadLineBody } from "./io.js";
-import { emitRhoRawAllocBody, emitRhoWeakDropBody, emitRhoWeakDupBody, emitRhoWeakNewBody, emitRhoWeakUpgradeBody } from "./objects.js";
+import { emitRhoRawAllocBody, emitRhoWeakDropBody, emitRhoWeakDupBody, emitRhoWeakNewBody, emitRhoWeakUpgradeBody, emitRhoWeakUpgradeNicheBody } from "./objects.js";
 import {
   emitRhoBytesArrayFromRawBody,
   emitRhoBytesFromRawBody,
@@ -312,6 +312,14 @@ export function buildRuntimeDefs() {
     ["__rho_array_alloc_new", [I, I], [I], true],
     ["__rho_array_alloc_new8", [I, I], [I], true],
     ["__rho_array_alloc_new1", [I, I], [I], true],
+    // The nullable-pointer Option's weak-upgrade twin (ordinal 118, appended
+    // so the existing ordinals never move): the niche repr carries the
+    // Option AS the word — 0 is None, the payload pointer is Some — so the
+    // upgrade is one dup and no allocation. The call site picks this twin by
+    // the Option def's niche flag; the boxed body (ordinal 9) stays for
+    // every boxed instantiation. No allocation anywhere in the body (the
+    // allocating-helper scan finds none), so the fourth column is false.
+    ["rho_weak_upgrade_niche", [I], [I], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -1008,6 +1016,9 @@ export function buildFixedBodyEmitters(module: IrModule, funcIndices: Map<string
     () => emitRhoArrayAllocNewBody(4), // __rho_array_alloc_new (word slots)
     () => emitRhoArrayAllocNewBody(8), // __rho_array_alloc_new8 (i64/f64 slots)
     () => emitRhoArrayAllocNewBody(1), // __rho_array_alloc_new1 (byte slots)
+    // The niche weak-upgrade twin (ordinal 118, order-matched with the
+    // runtimeDefs entry above).
+    emitRhoWeakUpgradeNicheBody,
   ];
   return fixedBodyEmitters;
 }
@@ -1178,6 +1189,7 @@ export const RUNTIME_DEPS: number[][] = [
   /* 115 __rho_array_alloc_new */ [0, 5], // rho_alloc (the object shell) + rho_raw_alloc (the data buffer)
   /* 116 __rho_array_alloc_new8 */ [0, 5],
   /* 117 __rho_array_alloc_new1 */ [0, 5],
+  /* 118 rho_weak_upgrade_niche */ [1, 7], // the dup, and the argument's weak consumption
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum

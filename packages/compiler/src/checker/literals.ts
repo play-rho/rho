@@ -11,6 +11,8 @@ import {
 import {
   RhoType,
   StructType,
+  FIXED_ARRAY_MAX_ELEMENTS,
+  fixArrayTotalMembers,
   isFixArray,
   isHeap,
   isPackedView,
@@ -182,6 +184,23 @@ return class extends Base {
       }
       const lawful = this.checkArrayElemLaws(firstType, value.span);
       if (lawful.kind === "error") return { kind: "error" };
+      // The width law (`FIXED_ARRAY_MAX_ELEMENTS`, judged by the laid-out
+      // total, exactly like the written-type slot's law): past it the
+      // array's inline group crowds the function frame the engines bound,
+      // and the refusal names the heap cures instead of leaving the death
+      // to the engine's own validation at instantiate. The un-annotated
+      // repeat spelling is the one fixed-array form whose count lands
+      // here — the annotation path refuses at the type slot, and the
+      // expectation path inherits a type the slot already judged.
+      const totalMembers = fixArrayTotalMembers(lawful, count);
+      if (totalMembers > FIXED_ARRAY_MAX_ELEMENTS) {
+        this.error(
+          `'[${typeName(lawful)}; ${count}]' is refused: a fixed array holds at most ${FIXED_ARRAY_MAX_ELEMENTS} laid-out elements — the array is an inline group of wasm locals (one slot per element per copy) and the engines cap a function at 50000 declared locals; build bulk data on the heap with 'Array.new(${count}, v)' or 'Bytes', or spell smaller fixed arrays`,
+          expr.span,
+          "E0219",
+        );
+        return { kind: "error" };
+      }
       return this.ctx.fixArrayType(lawful, count);
     }
     // A fixed-array EXPECTATION turns the written literal into the fixed

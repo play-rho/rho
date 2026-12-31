@@ -1,4 +1,4 @@
-// Lab kernel (lane-rcalloc): the DROP-HEAVY ndarray shape.
+// Lab kernel (rcalloc): the DROP-HEAVY ndarray shape.
 //
 // Every iteration constructs small f64 handles through the generic ndarray
 // surface — fromElements, a row view, a transpose, a reshape and a copy —

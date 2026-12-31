@@ -1,0 +1,96 @@
+// title: language — the generic sum's zero and coverage gate
+//
+// In-code pins for std/iter's generic sum (`sum[T: Zero + Add]`, the one
+// walk that replaced the width-named sum/sumI64/sumF64): the exactness
+// half holds the generic to the retired twins' pinned values byte for
+// byte (the NaN payload propagation, the +Inf accumulation, the exact
+// 4.25 accumulation, the i64 release-wrap pair, the empty answering the
+// type's own zero per instantiation, the single-element identity, and the
+// -0.0 ladder — the fold order's observable sign), the string row pins
+// concatenation's identity ("" in, "abcd" out, join named the linear
+// tool for the hot path), and the user-type closure proves the law no
+// width-named surface could ever carry: a local struct joining through
+// its own Add and Zero impls sums through the same generic. The refusal
+// faces (an element type missing Zero, or Add, refuses E0230 naming the
+// missed trait) are pinned per compiled unit in the std suite
+// (tools/std-tests-core.test.mjs) beside the coverage cross-pin holding
+// the Zero impl set against the checker's own Add row; the widths'
+// positive answers ride the std/tests/iter_api.rho driver. Every check
+// runs through the optimized pipeline and the suite's exit status is the
+// verdict.
+
+import "std/iter";
+import "std/test";
+
+// The user-type closure: a wrapper joining through its own operator impl
+// (Add) and its own vocabulary impl (Zero, whose member spells zeroValue —
+// the receiverless mangle keeps one member name per type program-wide and
+// the kernels numeric protocol's Numeric::zero owns `zero` on six
+// widths) — the shape the width-named sums could never serve.
+struct Mag {
+  v: i32,
+}
+
+impl Add for Mag {
+  fn add(self, other: Mag) -> Mag {
+    Mag { v: self.v + other.v }
+  }
+}
+
+impl iter.Zero for Mag {
+  fn zeroValue() -> Mag {
+    Mag { v: 0 }
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  let iMin = -9223372036854775807i64 - 1;
+  let iMax = 9223372036854775807i64;
+  let nan = 0.0 / 0.0;
+
+  // ---- Bit-exact vs the retired width twins' pinned values: the generic
+  // body is the concrete body with T.zero() spelled where the literal
+  // sat, so every answer below is the value the width walk pinned.
+  let withNan: Array[f64] = [1.5, nan, 2.5];
+  s.isTrue("sum propagates a NaN payload", iter.sum(withNan) != iter.sum(withNan));
+  s.eq("sum propagates +Inf", 1.0 / 0.0, iter.sum([1.5, 1.0 / 0.0, 2.5]));
+  s.eq("sum answers its exact accumulation", 4.25, iter.sum([0.5, 0.25, 3.5]));
+  s.eq("sum rides the wrap law past i64::MAX", iMin, iter.sum([iMax, 1i64]));
+
+  // ---- The empty answers the type's own zero, per instantiation.
+  let emptyI: Array[i32] = Array.new();
+  s.eq("the empty answers i32's zero", 0, iter.sum(emptyI));
+  let emptyWide: Array[i64] = Array.new();
+  s.eq("the empty answers i64's zero", 0i64, iter.sum(emptyWide));
+  let emptyFloats: Array[f64] = Array.new();
+  s.eq("the empty answers f64's zero", 0.0, iter.sum(emptyFloats));
+  let emptyStr: Array[string] = Array.new();
+  s.eq("the empty answers string's zero", "", iter.sum(emptyStr));
+
+  // ---- The single-element identity: the zero init never disturbs a
+  // one-element fold.
+  s.eq("the single element rides at i32", 7, iter.sum([7]));
+  s.eq("the single element rides at i64", 7i64, iter.sum([7i64]));
+  s.eq("the single element rides at f64", 2.5, iter.sum([2.5]));
+  s.eq("the single element rides at string", "xy", iter.sum(["xy"]));
+
+  // ---- The -0.0 ladder: the fold order's observable signature — the
+  // accumulation of [-0.0, 0.0] answers the positive zero, the sign read
+  // through the reciprocal (+Inf, never -Inf).
+  s.eq("sum([-0.0, 0.0]) answers 0.0", 0.0, iter.sum([-0.0, 0.0]));
+  s.eq("the accumulation's zero answers the positive sign", 1.0 / 0.0, 1.0 / iter.sum([-0.0, 0.0]));
+
+  // ---- The string row, the caveat pinned not just documented:
+  // concatenation left to right, the empty piece contributing nothing,
+  // and the empty array answering "" (join stays the linear tool).
+  s.eq("sum concatenates left to right", "abcd", iter.sum(["ab", "cd", ""]));
+
+  // ---- The user-type closure: the generic walk over a struct that
+  // carries its own Add and Zero impls.
+  let mags: Array[Mag] = [Mag { v: 1 }, Mag { v: 2 }, Mag { v: 3 }];
+  s.eq("a user type joins through its own Add and Zero impls", 6, iter.sum(mags).v);
+
+  println(s.report());
+  s.exitCode()
+}

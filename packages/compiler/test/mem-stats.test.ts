@@ -175,13 +175,14 @@ fn main() -> i32 {
   0
 }`;
     const stats = await runAndRead(src);
-    // The cycle strands two Nodes and two Some payloads: four live, none
+    // The cycle strands two Nodes: the Some payloads ride the nullable-
+    // pointer repr (no wrapper object allocates), so two live objects, none
     // recycled — the leak counter and the counter difference name it
     // together.
-    assert.equal(stats.liveObjects, 4);
+    assert.equal(stats.liveObjects, 2);
     assert.equal(stats.allocs - stats.frees, stats.liveObjects);
-    assert.equal(stats.liveBytes, 4 * classSize(0));
-    assert.equal(stats.hist[0], 4);
+    assert.equal(stats.liveBytes, 2 * classSize(0));
+    assert.equal(stats.hist[0], 2);
   });
 
   it("a clean program of every shape ends at zero live bytes", async () => {
