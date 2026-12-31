@@ -13,11 +13,13 @@
 // plan serves many transforms with identical answers; the plan cache
 // builds once per key, answers identically across calls, and its cached
 // transforms agree with the plan-spelled ones (the f32 real cache
-// beside the f64 complex one); the unsupported lengths answer
-// `NdError.UnsupportedLength` naming the length, never a trap; the
-// committed exact tables and the arbitrary-precision references are the
-// tools leg's (tools/fft.test.mjs), the round trips and the refusals
-// are this suite's.
+// beside the f64 complex one); a NaN cell in the row poisons every
+// answer bin (the transform is the sum over the row's cells, so the
+// cell rides every bin), and the unsupported and zero or negative
+// lengths answer `NdError.UnsupportedLength` naming the length, never a
+// trap, in every plan family; the committed exact tables and the
+// arbitrary-precision references are the tools leg's (tools/fft.test.mjs),
+// the round trips and the refusals are this suite's.
 
 import "ndarray/fft";
 import "ndarray/storage";
@@ -570,10 +572,42 @@ fn main() -> i32 {
     cacheMatches32,
   );
 
+  // ------------------------------------------------------- the NaN law --
+  // The transform is the sum over the row's cells, so one NaN cell rides
+  // every answer bin: the forward transform runs (no refusal — the unit
+  // has no finite-input gate) and every bin's real and imaginary parts
+  // answer NaN.
+  let mut nanRow: Array[complex.Complex128] = [
+    complex.Complex128 { re: 1.0, im: 0.0 },
+    complex.Complex128 { re: 0.0, im: 0.0 },
+    complex.Complex128 { re: 0.0, im: 0.0 },
+    complex.Complex128 { re: 0.0, im: 1.0 },
+  ];
+  nanRow[1] = complex.Complex128 { re: 0.0 / 0.0, im: 0.0 };
+  let nanPlan = match fft.planC128(4, false) {
+    Ok(p) => p,
+    Err(_) => {
+      s.isTrue("the nan plan built", false);
+      return s.exitCode();
+    },
+  };
+  match fft.transformC128(nanPlan, nanRow) {
+    Ok(_) => {},
+    Err(e) => {
+      s.isTrue("the nan transform refuses (${storage.errText(e)})", false);
+      return s.exitCode();
+    },
+  }
+  let mut allNan = true;
+  for k in 0..4 {
+    allNan = allNan && nanRow[k].re != nanRow[k].re && nanRow[k].im != nanRow[k].im;
+  }
+  s.isTrue("one NaN cell answers NaN in every bin", allNan);
+
   // ------------------------------------------------- the typed refusals --
   // The unsupported lengths answer `UnsupportedLength` naming the
-  // length; the wrong data length answers `SizeMismatch`; nothing
-  // traps.
+  // length; zero and negative refuse the same way in every plan family;
+  // the wrong data length answers `SizeMismatch`; nothing traps.
   let mut refusals = 0;
   match fft.planC128(7, false) {
     Err(storage.NdError.UnsupportedLength(bad)) => {
@@ -610,6 +644,27 @@ fn main() -> i32 {
     Ok(_) => {},
     Err(_) => {},
   }
+  match fft.planC64(0, false) {
+    Err(storage.NdError.UnsupportedLength(bad)) => {
+      if bad == 0 { refusals += 1; }
+    },
+    Ok(_) => {},
+    Err(_) => {},
+  }
+  match fft.planR64(0, false) {
+    Err(storage.NdError.UnsupportedLength(bad)) => {
+      if bad == 0 { refusals += 1; }
+    },
+    Ok(_) => {},
+    Err(_) => {},
+  }
+  match fft.planR32(0, true) {
+    Err(storage.NdError.UnsupportedLength(bad)) => {
+      if bad == 0 { refusals += 1; }
+    },
+    Ok(_) => {},
+    Err(_) => {},
+  }
   match fft.planC64(-8, false) {
     Err(storage.NdError.UnsupportedLength(bad)) => {
       if bad == -8 { refusals += 1; }
@@ -631,7 +686,7 @@ fn main() -> i32 {
     Ok(_) => {},
     Err(_) => {},
   }
-  s.eq("the unsupported lengths refuse by name", 8, refusals);
+  s.eq("the unsupported and zero lengths refuse by name", 11, refusals);
   // The cached real f32 transforms refuse through the same names: the
   // odd sample length names itself, the inverse's length is the sample
   // length its bins rebuild.
