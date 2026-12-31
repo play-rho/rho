@@ -597,6 +597,12 @@ registry disagree, so the page cannot drift from the probes.
 - `op/i32-add-release-wraps`
 - `op/i64-mul-release-wraps`
 
+## checked
+
+- `checked/trait-satisfaction-run`
+- `checked/i32-edges`
+- `checked/i64-some`
+
 ## formap
 
 - `formap/pairs-sum`
@@ -756,11 +762,6 @@ registry disagree, so the page cannot drift from the probes.
 
 - `fclass/f64-edges`
 - `fclass/f32-edges`
-
-## checked
-
-- `checked/i32-edges`
-- `checked/i64-some`
 
 ## bits
 

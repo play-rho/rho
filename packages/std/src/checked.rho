@@ -1,10 +1,10 @@
-/// checked — Option-returning and wrapping integer arithmetic for i32 and
-/// i64, the "explicit overflow forms" of the language plan. In a release
-/// build the language's raw `+`/`-`/`*` wrap silently; in a debug build
-/// (`debug = true` in rho.toml) they trap with a located record. Every
-/// function here is exact in BOTH modes: none of its arithmetic can itself
-/// overflow, so a checked None stays a None and a wrapping form wraps
-/// silently no matter which build ran it.
+/// checked — Option-returning, wrapping and saturating integer arithmetic
+/// for i32 and i64, the "explicit overflow forms" of the language plan. In
+/// a release build the language's raw `+`/`-`/`*` wrap silently; in a
+/// debug build (`debug = true` in rho.toml) they trap with a located
+/// record. Every form here is exact in BOTH modes: none of its arithmetic
+/// can itself overflow, so a checked None stays a None and a wrapping form
+/// wraps silently no matter which build ran it.
 ///
 /// THE GENERIC LAW: the Option-returning family is one name per
 /// operation — `checked.add[T]` and friends are GENERIC, the builtin
@@ -17,22 +17,33 @@
 /// the module ABI: the language refuses pub overload sets, so a
 /// width-suffixed twin is not an option here either).
 ///
-/// THE WIDTH-NAMED KEEPERS: wrappingAdd..wrappingMul64 and
-/// saturatingAdd..saturatingMul64 keep their width suffixes — their
-/// bodies are width-specific (the i64 wrap reassembles from lanes whose
-/// arithmetic is provably in range; the i32 forms widen instead), and no
-/// operator trait answers here: the operator traits carry the machine
-/// ops (release-wrap, trap under debug), never the wrap or saturate law,
-/// and the builtin seam a generic bound could delegate to exists only
-/// for the checked family above — so one name per width is the honest
-/// surface, not an accidental twin.
+/// THE CHECKED TRAIT FAMILY: the wrapping and saturating forms are the
+/// checked traits — `WrappingAdd`/`WrappingSub`/`WrappingMul` and
+/// `SaturatingAdd`/`SaturatingSub`/`SaturatingMul`, one trait per
+/// operation, one impl per width, and the width is the receiver's own —
+/// the `64` suffix retires because the receiver pronounces it
+/// (`iMax.wrappingAdd(1i64)` says i64 where it stands). The operator
+/// traits deliberately do not carry these semantics: they carry the
+/// machine ops (release-wrap, trap under debug), never the wrap or
+/// saturate law, and an operator-trait impl targeting a primitive refuses,
+/// so the built-ins' meaning stays unshadowable. These are ordinary user
+/// traits, and their primitive impls register exactly like a struct's:
+/// bound satisfaction is impl-keyed, so the builtin machine ops never
+/// answer a checked bound; coherence caps one impl per type, so nobody
+/// adds a second meaning; and the orphan rule names this module the only
+/// home a primitive impl may register from. The impls ride the import: a
+/// program bounded by `WrappingAdd` needs `import "std/checked";` in the
+/// compile (directly or through a unit it includes), or the bound misses
+/// with the plain does-not-implement wording.
 ///
-/// THE METHOD SEAM (deliberate, two homes): the language's own surface
-/// carries the RECEIVER spellings — `a.checked_add(b)` and friends are
-/// builtin methods on i32 and i64 alike, the receiver's vocabulary wins
-/// the dot-call. This unit is the home for the free spellings an
-/// operator-shaped call site wants (`checked.add(a, b)` beside `a + b`).
-/// Neither spelling re-exports the other.
+/// THE METHOD SEAM: the language's own surface carries the RECEIVER
+/// spellings — `a.checked_add(b)` and friends are builtin methods on i32
+/// and i64 alike, the receiver's vocabulary wins the dot-call, and the
+/// wrap/saturate families are receiver spellings too (`a.wrappingAdd(b)`):
+/// the trait impls register the methods on the widths. This unit keeps the
+/// free spellings the Option family's operator-shaped call sites want
+/// (`checked.add(a, b)` beside `a + b`); the wrap/saturate families answer
+/// the method call alone. Neither spelling re-exports the other.
 ///
 /// HOW THE FORMS STAY TRAP-FREE under the debug overflow checks:
 /// - every Option form IS the builtin checked method's own branchless
@@ -40,13 +51,17 @@
 ///   against the width; the i64 forms wrap and probe), whose internal
 ///   arithmetic the lowering emits without source sites — unchecked in
 ///   every build by construction;
-/// - the i32 wrapping forms compute WIDENED: `a as i64 + b as i64`
+/// - the i32 wrapping impls compute WIDENED: `a as i64 + b as i64`
 ///   cannot leave the i64 range, so the widened value just casts back
 ///   (`as i32` truncates — the wrap, where a wrapping form wants it);
-/// - the i64 wrapping forms reassemble the wrapped result from 32-bit
+/// - the i64 wrapping impls reassemble the wrapped result from 32-bit
 ///   lanes (see wrapAdd64/wrapMul64 below): every addition there is
 ///   provably inside the i64 range, so the wrap comes out exact without
-///   ever performing a wrapping add or multiply.
+///   ever performing a wrapping add or multiply;
+/// - the saturating impls share one generic edge-selection body per
+///   operation (satAddOf/satSubOf/satMulOf below) riding the same builtin
+///   checked methods, each width passing its edges as values on the
+///   delegation line.
 ///
 /// LAW (pinned at the exact boundaries by std/tests/checked_api.rho, which
 /// compiles this module through the real pipeline and leak-checks every run;
@@ -63,10 +78,12 @@
 /// - rem: None ONLY for a zero divisor — MIN % -1 is defined here
 ///   as 0, exactly what the wasm rem_s instruction computes and Rust's
 ///   checked_rem answers.
-/// - wrappingAdd..wrappingMul64: the mathematical result reduced into the
-///   width (two's complement), never an Option, never a trap.
-/// - saturatingAdd..saturatingMul64: the mathematical result clamped to the
-///   nearest edge of the width's range, never an Option, never a trap.
+/// - the WrappingAdd/WrappingSub/WrappingMul methods: the mathematical
+///   result reduced into the receiver's width (two's complement), never an
+///   Option, never a trap.
+/// - the SaturatingAdd/SaturatingSub/SaturatingMul methods: the
+///   mathematical result clamped to the nearest edge of the width's range,
+///   never an Option, never a trap.
 ///
 /// Byte arithmetic stays as-is (silent wrap modulo 256): these are the
 /// demanding-code forms for the wide integers.
@@ -161,9 +178,9 @@ pub fn rem[T](a: T, b: T) -> Option[T] {
 //
 // The wrapped result of the width: the mathematical result reduced into the
 // range by two's complement, never an Option and never a trap. The i32
-// forms compute widened (an i64 sum, difference or product of i32 operands
+// impls compute widened (an i64 sum, difference or product of i32 operands
 // cannot overflow) and let the `as i32` cast truncate — the cast's
-// documented wrap is the wrap. The i64 forms have no wider type to widen
+// documented wrap is the wrap. The i64 impls have no wider type to widen
 // into, so they reassemble the wrapped value from lanes whose additions are
 // provably in range (the helpers below); the shifts, masks and ors that do
 // the assembly wrap by their own documented contract, silently.
@@ -215,42 +232,67 @@ fn wrapMul64(a: i64, b: i64) -> i64 {
   lane3 << 48 | (lane2 & 65535) << 32 | low
 }
 
-/// a + b wrapped into i32 (two's complement); never an Option.
-pub fn wrappingAdd(a: i32, b: i32) -> i32 {
-  (a as i64 + b as i64) as i32
+/// a + b wrapped into the receiver's width (two's complement); never an
+/// Option, never a trap. The i32 impl widens through i64; the i64 impl
+/// reassembles from lanes whose arithmetic is provably in range. One
+/// trait per operation, one impl per width — the receiver pronounces the
+/// width.
+pub trait WrappingAdd {
+  /// The mathematical sum reduced into the receiver's width.
+  fn wrappingAdd(self, other: Self) -> Self;
 }
 
-/// a - b wrapped into i32 (two's complement); never an Option.
-pub fn wrappingSub(a: i32, b: i32) -> i32 {
-  (a as i64 - b as i64) as i32
+/// a - b wrapped into the receiver's width (two's complement); never an
+/// Option, never a trap. The unary negation the i64 impl rides wraps
+/// silently (`-MIN` reads MIN, its two's-complement partner), and
+/// `a + (-b)` is `a - b` in the two's-complement ring — so the wrap is
+/// exact without a wrapping subtraction ever running.
+pub trait WrappingSub {
+  /// The mathematical difference reduced into the receiver's width.
+  fn wrappingSub(self, other: Self) -> Self;
 }
 
-/// a * b wrapped into i32 (two's complement); never an Option.
-pub fn wrappingMul(a: i32, b: i32) -> i32 {
-  (a as i64 * b as i64) as i32
+/// a * b wrapped into the receiver's width (two's complement); never an
+/// Option, never a trap. The i64 impl reassembles from 16-bit lanes.
+pub trait WrappingMul {
+  /// The mathematical product reduced into the receiver's width.
+  fn wrappingMul(self, other: Self) -> Self;
 }
 
-/// a + b wrapped into i64 (two's complement); never an Option. The width
-/// name is load-bearing here, not accidental: the i64 wrap is assembled
-/// from lanes whose arithmetic is provably in range (the i32 form widens
-/// instead — there is no wider type to widen into at i64), and the
-/// language's export law carries one signature per name, so the width
-/// lives in the name.
-pub fn wrappingAdd64(a: i64, b: i64) -> i64 {
-  wrapAdd64(a, b)
+impl WrappingAdd for i32 {
+  fn wrappingAdd(self, other: i32) -> i32 {
+    (self as i64 + other as i64) as i32
+  }
 }
 
-/// a - b wrapped into i64 (two's complement); never an Option. The unary
-/// negation wraps silently (`-MIN` reads MIN, its two's-complement
-/// partner), and `a + (-b)` is `a - b` in the two's-complement ring — so
-/// the wrap is exact without a wrapping subtraction ever running.
-pub fn wrappingSub64(a: i64, b: i64) -> i64 {
-  wrapAdd64(a, -b)
+impl WrappingSub for i32 {
+  fn wrappingSub(self, other: i32) -> i32 {
+    (self as i64 - other as i64) as i32
+  }
 }
 
-/// a * b wrapped into i64 (two's complement); never an Option.
-pub fn wrappingMul64(a: i64, b: i64) -> i64 {
-  wrapMul64(a, b)
+impl WrappingMul for i32 {
+  fn wrappingMul(self, other: i32) -> i32 {
+    (self as i64 * other as i64) as i32
+  }
+}
+
+impl WrappingAdd for i64 {
+  fn wrappingAdd(self, other: i64) -> i64 {
+    wrapAdd64(self, other)
+  }
+}
+
+impl WrappingSub for i64 {
+  fn wrappingSub(self, other: i64) -> i64 {
+    wrapAdd64(self, -other)
+  }
+}
+
+impl WrappingMul for i64 {
+  fn wrappingMul(self, other: i64) -> i64 {
+    wrapMul64(self, other)
+  }
 }
 
 // ---- saturating forms -----------------------------------------------------
@@ -259,9 +301,12 @@ pub fn wrappingMul64(a: i64, b: i64) -> i64 {
 // wrapping. Only same-sign operands can overflow an add (the shared sign
 // picks the edge), only opposite-sign operands a sub, and a product's edge
 // follows the sign of the product itself. In-range operands answer the
-// mathematical result, exactly like the checked forms.
+// mathematical result, exactly like the checked forms. The edge selection
+// is spelled once per operation, in a shared generic body (the satAddOf/
+// satSubOf/satMulOf helpers below); each width passes its edges as values
+// on the impl's delegation line.
 
-/// a + b clamped to the i32 range: on overflow the edge follows the
+/// a + b clamped to the receiver's width: on overflow the edge follows the
 /// operands' shared sign (MAX above, MIN below); in range, the sum itself.
 ///
 /// # Example
@@ -272,97 +317,116 @@ pub fn wrappingMul64(a: i64, b: i64) -> i64 {
 /// fn main() -> i32 {
 ///   // Overflow clamps to the nearest edge of the width instead of
 ///   // wrapping: above to MAX, below to MIN. In range, the sum itself.
-///   println(checked.saturatingAdd(2147483647i32, 1));
+///   println(2147483647.saturatingAdd(1));
 ///   let min = -2147483647 - 1;
-///   println(checked.saturatingAdd(min, min));
+///   println(min.saturatingAdd(min));
 ///   0
 /// }
 /// ```
 ///
 /// Prints `2147483647` and `-2147483648` — clamped to the nearest edge, never wrapped.
-pub fn saturatingAdd(a: i32, b: i32) -> i32 {
-  match add(a, b) {
-    Some(v) => v,
-    None => {
-      if a > 0 {
-        2147483647
-      } else {
-        -2147483647 - 1
-      }
-    },
-  }
+pub trait SaturatingAdd {
+  /// The mathematical sum clamped to the receiver's width.
+  fn saturatingAdd(self, other: Self) -> Self;
 }
 
-/// a - b clamped to the i32 range: overflow (opposite-sign operands)
-/// clamps to MAX when a > 0, MIN otherwise; in range, the difference.
-pub fn saturatingSub(a: i32, b: i32) -> i32 {
-  match sub(a, b) {
-    Some(v) => v,
-    None => {
-      if a > 0 {
-        2147483647
-      } else {
-        -2147483647 - 1
-      }
-    },
-  }
+/// a - b clamped to the receiver's width: overflow (opposite-sign
+/// operands) clamps to MAX when a > 0, MIN otherwise; in range, the
+/// difference.
+pub trait SaturatingSub {
+  /// The mathematical difference clamped to the receiver's width.
+  fn saturatingSub(self, other: Self) -> Self;
 }
 
-/// a * b clamped to the i32 range: on overflow the edge follows the
+/// a * b clamped to the receiver's width: on overflow the edge follows the
 /// product's sign (same-sign operands overflow to MAX, mixed to MIN).
-pub fn saturatingMul(a: i32, b: i32) -> i32 {
-  match mul(a, b) {
+pub trait SaturatingMul {
+  /// The mathematical product clamped to the receiver's width.
+  fn saturatingMul(self, other: Self) -> Self;
+}
+
+impl SaturatingAdd for i32 {
+  fn saturatingAdd(self, other: i32) -> i32 {
+    satAddOf(self, other, 2147483647, -2147483647 - 1)
+  }
+}
+
+impl SaturatingSub for i32 {
+  fn saturatingSub(self, other: i32) -> i32 {
+    satSubOf(self, other, 2147483647, -2147483647 - 1)
+  }
+}
+
+impl SaturatingMul for i32 {
+  fn saturatingMul(self, other: i32) -> i32 {
+    satMulOf(self, other, 2147483647, -2147483647 - 1)
+  }
+}
+
+impl SaturatingAdd for i64 {
+  fn saturatingAdd(self, other: i64) -> i64 {
+    satAddOf(self, other, 9223372036854775807i64, -9223372036854775807i64 - 1)
+  }
+}
+
+impl SaturatingSub for i64 {
+  fn saturatingSub(self, other: i64) -> i64 {
+    satSubOf(self, other, 9223372036854775807i64, -9223372036854775807i64 - 1)
+  }
+}
+
+impl SaturatingMul for i64 {
+  fn saturatingMul(self, other: i64) -> i64 {
+    satMulOf(self, other, 9223372036854775807i64, -9223372036854775807i64 - 1)
+  }
+}
+
+/// The saturating add's edge selection, spelled once: the builtin checked
+/// add answers None exactly when the sum leaves the width, and the edge
+/// follows the operands' shared sign — `hi` when both climb, `lo` when
+/// both fall. The widths pass their edges as values.
+fn satAddOf[T](a: T, b: T, hi: T, lo: T) -> T {
+  match a.checked_add(b) {
+    Some(v) => v,
+    None => {
+      if a > 0 {
+        hi
+      } else {
+        lo
+      }
+    },
+  }
+}
+
+/// The saturating sub's edge selection: the builtin checked sub answers
+/// None exactly when the difference leaves the width, and the edge follows
+/// the minuend's sign — `hi` when a > 0 (a positive minuend minus a
+/// too-negative b climbs out), `lo` otherwise.
+fn satSubOf[T](a: T, b: T, hi: T, lo: T) -> T {
+  match a.checked_sub(b) {
+    Some(v) => v,
+    None => {
+      if a > 0 {
+        hi
+      } else {
+        lo
+      }
+    },
+  }
+}
+
+/// The saturating mul's edge selection: the builtin checked mul answers
+/// None exactly when the product leaves the width, and the edge follows
+/// the product's own sign — same-sign operands overflow to `hi`, mixed
+/// signs to `lo`.
+fn satMulOf[T](a: T, b: T, hi: T, lo: T) -> T {
+  match a.checked_mul(b) {
     Some(v) => v,
     None => {
       if a < 0 == b < 0 {
-        2147483647
+        hi
       } else {
-        -2147483647 - 1
-      }
-    },
-  }
-}
-
-/// a + b clamped to the i64 range: on overflow the edge follows the
-/// operands' shared sign (MAX above, MIN below); in range, the sum itself.
-pub fn saturatingAdd64(a: i64, b: i64) -> i64 {
-  match add(a, b) {
-    Some(v) => v,
-    None => {
-      if a > 0i64 {
-        9223372036854775807i64
-      } else {
-        -9223372036854775807i64 - 1
-      }
-    },
-  }
-}
-
-/// a - b clamped to the i64 range: overflow (opposite-sign operands)
-/// clamps to MAX when a > 0, MIN otherwise; in range, the difference.
-pub fn saturatingSub64(a: i64, b: i64) -> i64 {
-  match sub(a, b) {
-    Some(v) => v,
-    None => {
-      if a > 0i64 {
-        9223372036854775807i64
-      } else {
-        -9223372036854775807i64 - 1
-      }
-    },
-  }
-}
-
-/// a * b clamped to the i64 range: on overflow the edge follows the
-/// product's sign (same-sign operands overflow to MAX, mixed to MIN).
-pub fn saturatingMul64(a: i64, b: i64) -> i64 {
-  match mul(a, b) {
-    Some(v) => v,
-    None => {
-      if a < 0i64 == b < 0i64 {
-        9223372036854775807i64
-      } else {
-        -9223372036854775807i64 - 1
+        lo
       }
     },
   }
