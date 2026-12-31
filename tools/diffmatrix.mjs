@@ -825,7 +825,7 @@ function writeRecord(path, { loadStart, loadEnd, load, tally, kinds, verdicts, s
     census: censusRows.length > 0
       ? {
           note:
-            "compile-census bails beside the behavioral verdict: the oir-parity census law names zero declined functions; these programs declined functions at the named configs (falling back to the in-step MIR treatment) while every lawful comparison still agreed — filed, not cured, by this lane",
+            "compile-census bails beside the behavioral verdict: the oir-parity census law names zero declined functions; these programs declined functions at the named configs (riding their unoptimized original bodies, the pass skipped) while every lawful comparison still agreed — filed, not cured, by this lane",
           programs: censusRows,
         }
       : "clean — no configuration declined a function anywhere in the matrix",

@@ -1240,7 +1240,7 @@ export async function baselineEntry(entry, simd = "on", wasmtimeBin = undefined,
   }
   // The census: the compile declines no function — the bail tally of any
   // spelling is a gate failure of its own, never a parity pass (a
-  // declined function rides the in-step MIR treatment and could drift
+  // declined function rides its unoptimized original body and could drift
   // from the converted ones without the differential ever seeing the
   // seam).
   const decline = censusDeclineOf(r);
@@ -1849,7 +1849,7 @@ function writeRecord(path, { loadStart, loadEnd, all, programs, tally, kinds, ve
       opt_levels: ["speed", "size", "none"],
       none_law: "at the none level no optimizing pass runs on either side of the record — the flipped tree's bytes must EQUAL the recorded module hash exactly, both SIMD axes; the named exemption is the host-clock class, whose compile folds the clock its module imports, so its bytes differ between any two runs by construction and its behavior digests carry the law there",
       refusal_law: "an E0300 refusal under the off build must carry the recorded diagnostic codes; any other compile refusal is a gate failure",
-      census_law: "every corpus program's compile reports zero declined functions — a bail reason of any spelling is a census-red verdict, a gate failure of its own (a declined function would ride its MIR treatment unwatched by the differential)",
+      census_law: "every corpus program's compile reports zero declined functions — a bail reason of any spelling is a census-red verdict, a gate failure of its own (a declined function would ride its unoptimized original body unwatched by the differential)",
       exclusions: "unbind (an import set the host leg cannot bind, as recorded) and no-main (library units) are named, never counted green silently; wasmtime skips the non-eligible classes (oom-hook, host-clock, extern) by the same classification rho run --wasmtime applies",
       oracle_note: "with the legacy pass files gone, --opt none remains the LIVE oracle the repo's own suites always had: its bytes were pinned exactly by the baseline record, and the optimizing levels' observable behavior is held to the recorded face",
     },
