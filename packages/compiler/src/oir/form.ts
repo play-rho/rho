@@ -1599,6 +1599,42 @@ class Builder {
         return;
       }
       case "drop": {
+        // A never-written row's release keeps the drop the original body
+        // spells: the pre-RC release law's maybe-unwritten rows (the
+        // loop-fresh fn-frame slots' per-iteration release, spelled on the
+        // body ends and brk/continue exits their first assignment does not
+        // reach) ride paths where the row still holds its wasm zero — and
+        // the RC op range-checks the address it reads (the string-literal
+        // pool's law: every address below the heap start is a no-op), so
+        // the emitted code releases nothing. The operand names the row (the
+        // legalize spells the drop from it); the env stays untouched — a
+        // consumed mark on a row with no definition would misdescribe the
+        // later reads there are none of. A row-cell join mark keeps the
+        // existing re-derive path below; a plain scalar row keeps the
+        // zero-init read path below too.
+        const row = this.slotTypes.get(raw.local);
+        const isRow = row !== undefined && (row.heap || groupTypeMembers(row.type) !== undefined);
+        if (isRow && this.envRead(raw.local) === undefined && this.envMark(raw.local) === undefined) {
+          push([this.deadValue(raw.local, true)], null);
+          return;
+        }
+        const v = this.readSlot(raw.local);
+        push([v], null);
+        this.envConsume(raw.local);
+        return;
+      }
+      case "dropGuarded": {
+        // The tag-guarded twin of `drop` (rc-insert's frame-end, overwrite
+        // and dead-temp releases of a guarded inline enum's slot): the same
+        // release law, guarded per variant under the slot's own tag word —
+        // and the same never-written face, a zero row reading no payload
+        // variant and the range-checked release freeing nothing. The slot
+        // is a guarded group row by the kind's own law, so the row check is
+        // the group face itself.
+        if (this.envRead(raw.local) === undefined && this.envMark(raw.local) === undefined) {
+          push([this.deadValue(raw.local, true)], null);
+          return;
+        }
         const v = this.readSlot(raw.local);
         push([v], null);
         this.envConsume(raw.local);
@@ -1904,6 +1940,17 @@ class Builder {
         push(operands, null);
         return;
       }
+      case "dropFieldGuarded": {
+        // The tag-guarded twin of `dropField` (rc-insert's release of a
+        // struct field's embedded guarded enum before an overwriting
+        // storeField): a real read of the receiver's row, nothing consumed
+        // — the storeField's own case carries the row's state forward. It
+        // is only ever spelled where the receiver is allocated, so the
+        // never-written refusal readSlot throws is the standing law here.
+        const operands = [this.readSlot(raw.local)];
+        push(operands, null);
+        return;
+      }
       case "closureKeepAlive": {
         const operands = [this.readSlot(raw.src)];
         push(operands, null);
@@ -1911,6 +1958,16 @@ class Builder {
       }
       case "dupReg":
         // A register bump: no slot traffic at all, the spelling verbatim.
+        push([], null);
+        return;
+      case "dupGuarded":
+        // The tag-guarded count bump (rc-insert's dup of a guarded inline
+        // enum's handle word). It always follows the copy or groupGet that
+        // carried the value traffic (the slotDup pair's tail, the guarded
+        // member read's tail), so the form needs no slot traffic of its
+        // own — the spelling verbatim, the same face dupReg keeps. A
+        // never-written row's bump is the range check's no-op; the guard
+        // word is the slot's hidden state, never a tracked value.
         push([], null);
         return;
       default:

@@ -27,6 +27,11 @@ import type { BailCensus } from "../src/pipeline.js";
  *     carrier spills), a continue edge, and a reassigned accumulator
  *     through a nested loop (the multi-carry hand-off the legalizer's dup
  *     discipline answers).
+ *   - `guarded-release` — the guarded-inline-enum wave's post-RC faces: a
+ *     string-payload enum's slot riding the tag-guarded bump and release
+ *     kinds (the construction walk's dupGuarded/dropGuarded/
+ *     dropFieldGuarded cases) beside the loop-fresh row's maybe-unwritten
+ *     release the corpus's inlined std bodies spell.
  *
  * A new bail reason reds with its pass, reason and count — a shrinking
  * bail set must not hide inside one aggregate number, and a growing one
@@ -251,6 +256,52 @@ fn mains() -> i32 {
 
 fn main() -> i32 {
   println(mains());
+  0
+}
+`,
+
+  // The guarded-release shapes the post-RC bodies spell (the
+  // guarded-inline-enum wave's RC ops the construction walk must model):
+  // a string-payload enum's slot rides the tag-guarded bump and release
+  // kinds (dupGuarded after the guarded group read's copy, dropGuarded at
+  // the slot's frame-end release), and the loop-fresh row's maybe-unwritten
+  // release (the per-iteration release of a fn-frame row first homed
+  // inside the loop, spelled on the body ends and brk/continue exits its
+  // first assignment does not reach) reads the row's zero — the RC op's
+  // range check making that drop the no-op the body spells, so the walk
+  // keeps it instead of refusing. The corpus's own std-heavy rows (the
+  // inlined Option-combing bodies of the examples and test suites) carry
+  // that release face through the differential gate every run; this slice
+  // carries the guarded-op modeling into the compiler suite itself.
+  "guarded-release": `
+enum Named {
+  Tagged(string),
+  Bare,
+}
+
+fn classify(n: i32) -> Named {
+  if n % 2 == 0 {
+    return Named.Tagged("even");
+  }
+  Named.Bare
+}
+
+fn main() -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < 6 {
+    let named = classify(i);
+    match named {
+      Named.Tagged(t) => {
+        total += t.len();
+      }
+      Named.Bare => {
+        total += 1;
+      }
+    }
+    i += 1;
+  }
+  println(total);
   0
 }
 `,
