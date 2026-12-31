@@ -1,12 +1,15 @@
 // nn/nn training-side driver: the losses (mseGrad, softmaxCrossEntropy
-// and its gradient) against naive formula twins AND finite differences of
-// the pinned losses, the backward primitives (denseBackward,
-// conv2dBackward, maxpool2x2Backward) against restated twins AND finite
-// differences of the forward ops they mirror, the three optimizers
-// against restated formulas with pinned first steps and untouched
-// arguments, and a seeded XOR MLP carried from heInit through trainLoop
-// to convergence — the trajectory's first and last losses and the final
-// predictions pinned exactly. One line per case.
+// and its gradient, bceLoss and bceGrad, l1Loss and l1Grad, huberLoss and
+// huberGrad) against naive formula twins AND finite differences of the
+// pinned losses, the backward primitives (denseBackward, conv2dBackward,
+// maxpool2x2Backward) against restated twins AND finite differences of
+// the forward ops they mirror, the six optimizers (sgd, momentum,
+// Nesterov, adam, adamW, rmsprop) against restated formulas with pinned
+// first steps and untouched arguments, the learning-rate schedules'
+// endpoint laws with trainLoopScheduled driving a captured step, and a
+// seeded XOR MLP carried from heInit through trainLoop to convergence —
+// the trajectory's first and last losses and the final predictions
+// pinned exactly. One line per case.
 import "nn/nn";
 import "std/fmt";
 import "std/math";
@@ -143,6 +146,13 @@ fn mom2(r: Result[(nn.Matrix, nn.Matrix), nn.NnErr]) -> (nn.Matrix, nn.Matrix) {
   }
 }
 
+// The saturation probe: only an infinite magnitude halves to itself (a
+// huge finite value halves to something smaller, 0 and NaN refuse), so
+// this answers true exactly where the f32 gradient saturated.
+fn grows(v: f32) -> bool {
+  v * 0.5 == v && v != 0.0
+}
+
 // ------------------------------------------------- the small helpers --
 
 fn joinF32(v: Array[f32]) -> string {
@@ -243,6 +253,41 @@ fn oneHot(rows: i32, cols: i32) -> nn.Matrix {
       } else {
         data.push(0.0);
       }
+      c += 1;
+    }
+    r += 1;
+  }
+  let out = nn.Matrix { rows: rows, cols: cols, data: data };
+  out
+}
+
+// A rows x cols probability grid: cell (r, c) is (r*5 + c*3) % 11 over 10
+// — every value a lawful BCE probability in [0, 1], the extremes 0.0 and
+// 1.0 included so the clamp's rim cells ride the twin too.
+fn probM(rows: i32, cols: i32) -> nn.Matrix {
+  let mut data: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < rows {
+    let mut c = 0;
+    while c < cols {
+      data.push(((r * 5 + c * 3) % 11) as f32 / 10.0);
+      c += 1;
+    }
+    r += 1;
+  }
+  let out = nn.Matrix { rows: rows, cols: cols, data: data };
+  out
+}
+
+// A rows x cols soft-target grid: cell (r, c) is (r*3 + c) % 4 over 4 —
+// weights 0.0, 0.25, 0.5, 0.75, all inside the [0, 1] law.
+fn softM(rows: i32, cols: i32) -> nn.Matrix {
+  let mut data: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < rows {
+    let mut c = 0;
+    while c < cols {
+      data.push(((r * 3 + c) % 4) as f32 / 4.0);
       c += 1;
     }
     r += 1;
@@ -634,6 +679,226 @@ fn naiveAdam(
   (nextP, nextM, nextV)
 }
 
+// The clamped-ln law restated (the BCE twin's own log term): values below
+// -100.0 — ln(0)'s -inf included — answering exactly -100.0.
+fn lnClampRef(v: f64) -> f64 {
+  let l = math.ln(v);
+  if l < -100.0 {
+    -100.0
+  } else {
+    l
+  }
+}
+
+// bceLoss's law restated: per cell the two clamped ln terms in f64, one
+// f32 rounding on the cost, the costs summed ascending, one division.
+fn naiveBce(p: nn.Matrix, t: nn.Matrix) -> f32 {
+  let n = p.rows * p.cols;
+  let mut total: f32 = 0.0;
+  let mut i = 0;
+  while i < n {
+    let pv = p.data[i] as f64;
+    let tv = t.data[i] as f64;
+    let cost = -(tv * lnClampRef(pv) + (1.0 - tv) * lnClampRef(1.0 - pv));
+    total += cost as f32;
+    i += 1;
+  }
+  total / n as f32
+}
+
+// bceGrad's law restated: the f64 quotient over the exp(-100.0) floor,
+// one f32 rounding, then the f32 scale 1.0 / n.
+fn naiveBceGrad(p: nn.Matrix, t: nn.Matrix) -> nn.Matrix {
+  let n = p.rows * p.cols;
+  let scale: f32 = 1.0 / n as f32;
+  let floor = math.exp(-100.0);
+  let mut data: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    let pv = p.data[i] as f64;
+    let tv = t.data[i] as f64;
+    let denom = pv * (1.0 - pv);
+    let guarded = if denom < floor {
+      floor
+    } else {
+      denom
+    };
+    data.push(((pv - tv) / guarded) as f32 * scale);
+    i += 1;
+  }
+  matOf(p.rows, p.cols, data)
+}
+
+// l1Loss's law restated: the magnitudes summed ascending, one division —
+// pure f32, so the twin is bit-exact.
+fn naiveL1(p: nn.Matrix, t: nn.Matrix) -> f32 {
+  let n = p.rows * p.cols;
+  let mut acc: f32 = 0.0;
+  let mut i = 0;
+  while i < n {
+    let d = p.data[i] - t.data[i];
+    let ad: f32 = if d >= 0.0 {
+      d
+    } else {
+      0.0 - d
+    };
+    acc += ad;
+    i += 1;
+  }
+  acc / n as f32
+}
+
+// l1Grad's law restated: the sign times the f32 scale 1.0 / n.
+fn naiveL1Grad(p: nn.Matrix, t: nn.Matrix) -> nn.Matrix {
+  let n = p.rows * p.cols;
+  let scale: f32 = 1.0 / n as f32;
+  let mut data: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    let d = p.data[i] - t.data[i];
+    let s: f32 = if d > 0.0 {
+      1.0
+    } else if d < 0.0 {
+      0.0 - 1.0
+    } else {
+      0.0
+    };
+    data.push(s * scale);
+    i += 1;
+  }
+  matOf(p.rows, p.cols, data)
+}
+
+// huberLoss's law restated: the squared branch on |d| <= delta, the
+// linear branch outside, the costs summed ascending, one division.
+fn naiveHuber(p: nn.Matrix, t: nn.Matrix, delta: f32) -> f32 {
+  let n = p.rows * p.cols;
+  let mut acc: f32 = 0.0;
+  let mut i = 0;
+  while i < n {
+    let d = p.data[i] - t.data[i];
+    let ad: f32 = if d >= 0.0 {
+      d
+    } else {
+      0.0 - d
+    };
+    acc += if ad <= delta {
+      0.5 * d * d
+    } else {
+      delta * (ad - 0.5 * delta)
+    };
+    i += 1;
+  }
+  acc / n as f32
+}
+
+// huberGrad's law restated: d inside the squared branch, sign(d) * delta
+// outside, both times the f32 scale.
+fn naiveHuberGrad(p: nn.Matrix, t: nn.Matrix, delta: f32) -> nn.Matrix {
+  let n = p.rows * p.cols;
+  let scale: f32 = 1.0 / n as f32;
+  let mut data: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    let d = p.data[i] - t.data[i];
+    let ad: f32 = if d >= 0.0 {
+      d
+    } else {
+      0.0 - d
+    };
+    let cell: f32 = if ad <= delta {
+      d * scale
+    } else {
+      let dir: f32 = if d > 0.0 {
+        delta
+      } else {
+        0.0 - delta
+      };
+      dir * scale
+    };
+    data.push(cell);
+    i += 1;
+  }
+  matOf(p.rows, p.cols, data)
+}
+
+// adamW's law restated: the decay factor 1 - lr*wd rounded once per call,
+// the decayed parameter, then naiveAdam's walk reading the decayed start.
+fn naiveAdamW(
+  p: nn.Matrix,
+  g: nn.Matrix,
+  m: nn.Matrix,
+  v: nn.Matrix,
+  lr: f32,
+  beta1: f32,
+  beta2: f32,
+  eps: f32,
+  t: i32,
+  wd: f32,
+) -> (nn.Matrix, nn.Matrix, nn.Matrix) {
+  let decayK: f32 = 1.0 - lr * wd;
+  let mut pd: Array[f32] = Array.new();
+  let n = p.rows * p.cols;
+  let mut i = 0;
+  while i < n {
+    pd.push(p.data[i] * decayK);
+    i += 1;
+  }
+  let decayed = matOf(p.rows, p.cols, pd);
+  naiveAdam(decayed, g, m, v, lr, beta1, beta2, eps, t)
+}
+
+// rmsprop's law restated: v' = decay*v + (1-decay)*g^2 then
+// p - lr * (g / (sqrt(v') + eps)), the transcendental f64 and one f32
+// rounding per element.
+fn naiveRmsprop(
+  p: nn.Matrix,
+  g: nn.Matrix,
+  v: nn.Matrix,
+  lr: f32,
+  decay: f32,
+  eps: f32,
+) -> (nn.Matrix, nn.Matrix) {
+  let oneMinusD: f32 = 1.0 - decay;
+  let mut pv: Array[f32] = Array.new();
+  let mut pp: Array[f32] = Array.new();
+  let n = p.rows * p.cols;
+  let mut i = 0;
+  while i < n {
+    let g2 = g.data[i] * g.data[i];
+    let vNew = decay * v.data[i] + oneMinusD * g2;
+    let denom: f32 = (math.sqrt(vNew) + eps) as f32;
+    pv.push(vNew);
+    pp.push(p.data[i] - lr * (g.data[i] / denom));
+    i += 1;
+  }
+  (matOf(p.rows, p.cols, pp), matOf(p.rows, p.cols, pv))
+}
+
+// The Nesterov step restated: the full velocity', then the lookahead
+// delta (mu * velocity' + grad, axpy's own operand order), then the step
+// — each cell the same three f32 multiply-add pairs in order.
+fn naiveNesterov(
+  p: nn.Matrix,
+  g: nn.Matrix,
+  v: nn.Matrix,
+  lr: f32,
+  mu: f32,
+) -> (nn.Matrix, nn.Matrix) {
+  let n = p.rows * p.cols;
+  let mut nv: Array[f32] = Array.new();
+  let mut np: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    let v2 = mu * v.data[i] + g.data[i];
+    let delta = mu * v2 + g.data[i];
+    nv.push(v2);
+    np.push(p.data[i] - lr * delta);
+    i += 1;
+  }
+  (matOf(p.rows, p.cols, np), matOf(p.rows, p.cols, nv))
+}
+
 // ------------------------------------------------------- the cases --
 
 // The loss pair: mseGrad's pinned values and its naive twin, the
@@ -913,10 +1178,46 @@ fn fdLine() -> string {
   };
   let pBack = pb(pIn, pG);
   let poolDev = maxAbsDiff(pBack.data, fdOf(lossPool, pIn.data, eps));
+  // bceGrad: d/dprobs of bceLoss at mid-range probabilities (no clamp rim
+  // in the probe's reach, so the loss is smooth under the perturbation).
+  let mut bp: Array[f32] = [0.3, 0.6, 0.5, 0.8];
+  let mut bt: Array[f32] = [1.0, 0.0, 0.5, 0.25];
+  let lossBce = fn(v: Array[f32]) -> f32 {
+    matOf(1, 4, v).bceLoss(matOf(1, 4, bt)).unwrapOr(bad)
+  };
+  let bceDev = match matOf(1, 4, bp).bceGrad(matOf(1, 4, bt)) {
+    Ok(g) => maxAbsDiff(g.data, fdOf(lossBce, bp, eps)),
+    Err(_) => bad,
+  };
+  // l1Grad: d/dpred of l1Loss away from every tie (the kinks sit farther
+  // than eps from every probe).
+  let mut lp2: Array[f32] = [0.5, -1.25, 2.0];
+  let mut lt2: Array[f32] = [0.0, 0.0, 0.0];
+  let lossL1 = fn(v: Array[f32]) -> f32 {
+    matOf(1, 3, v).l1Loss(matOf(1, 3, lt2)).unwrapOr(bad)
+  };
+  let l1Dev = match matOf(1, 3, lp2).l1Grad(matOf(1, 3, lt2)) {
+    Ok(g) => maxAbsDiff(g.data, fdOf(lossL1, lp2, eps)),
+    Err(_) => bad,
+  };
+  // huberGrad: d/dpred of huberLoss with no probe at either kink (|d| 0.5
+  // inside the squared branch, 2.0 and 3.0 outside, delta 1.0 between).
+  let mut hp: Array[f32] = [0.5, 2.0, -3.0];
+  let mut ht: Array[f32] = [0.0, 0.0, 0.0];
+  let lossHuber = fn(v: Array[f32]) -> f32 {
+    matOf(1, 3, v).huberLoss(matOf(1, 3, ht), 1.0).unwrapOr(bad)
+  };
+  let huberDev = match matOf(1, 3, hp).huberGrad(matOf(1, 3, ht), 1.0) {
+    Ok(g) => maxAbsDiff(g.data, fdOf(lossHuber, hp, eps)),
+    Err(_) => bad,
+  };
   let ok = mseDev < tol && sceDev < tol && dwDev < tol && dbDev < tol && dxDev < tol &&
     dkDev < tol &&
     dcxDev < tol &&
-    poolDev < tol;
+    poolDev < tol &&
+    bceDev < tol &&
+    l1Dev < tol &&
+    huberDev < tol;
   let mseTxt = fixed7(mseDev);
   let sceTxt = fixed7(sceDev);
   let dwTxt = fixed7(dwDev);
@@ -925,7 +1226,10 @@ fn fdLine() -> string {
   let dkTxt = fixed7(dkDev);
   let dcxTxt = fixed7(dcxDev);
   let poolTxt = fixed7(poolDev);
-  let out = "fd mse=${mseTxt} sce=${sceTxt} dw=${dwTxt} db=${dbTxt} dx=${dxTxt} dk=${dkTxt} convx=${dcxTxt} pool=${poolTxt} ok=${ok}";
+  let bceTxt = fixed7(bceDev);
+  let l1Txt = fixed7(l1Dev);
+  let huberTxt = fixed7(huberDev);
+  let out = "fd mse=${mseTxt} sce=${sceTxt} dw=${dwTxt} db=${dbTxt} dx=${dxTxt} dk=${dkTxt} convx=${dcxTxt} pool=${poolTxt} bce=${bceTxt} l1=${l1Txt} huber=${huberTxt} ok=${ok}";
   out
 }
 
@@ -1116,6 +1420,289 @@ fn trainLine() -> string {
   out
 }
 
+// The new losses: bce's exact endpoints, its bit-exact twins and the
+// gradient's saturation corners, l1's pinned pair and tie law, huber's
+// two branches and boundary, plus every documented error path.
+fn losses2Line() -> string {
+  // bce endpoints: a perfectly-wrong cell costs exactly 100.0 either way,
+  // a perfectly-right one 0.0, the midpoint ln 2.
+  let e10 = match matOf(1, 1, [1.0]).bceLoss(matOf(1, 1, [0.0])) {
+    Ok(l) => "${l}",
+    Err(_) => "err",
+  };
+  let e01 = match matOf(1, 1, [0.0]).bceLoss(matOf(1, 1, [1.0])) {
+    Ok(l) => "${l}",
+    Err(_) => "err",
+  };
+  let e11 = match matOf(1, 1, [1.0]).bceLoss(matOf(1, 1, [1.0])) {
+    Ok(l) => "${l}",
+    Err(_) => "err",
+  };
+  let mid = match matOf(1, 1, [0.5]).bceLoss(matOf(1, 1, [0.5])) {
+    Ok(l) => fixed7(l),
+    Err(_) => "err",
+  };
+  // The twins over the probability grid (the rim cells 0.0 and 1.0 ride
+  // the clamp), both bit-exact.
+  let probs = probM(2, 3);
+  let targets = softM(2, 3);
+  let devL = match probs.bceLoss(targets) {
+    Ok(l) => "${if l == naiveBce(probs, targets) { 0 } else { 1 }}",
+    Err(_) => "err",
+  };
+  let devG = match probs.bceGrad(targets) {
+    Ok(g) => "${diffCount(g, naiveBceGrad(probs, targets))}",
+    Err(_) => "err",
+  };
+  // The gradient's corners: a perfectly-wrong extreme saturates the f32
+  // quotient to +-inf, the perfect-agreement extreme answers 0.
+  let wrongP = match matOf(1, 1, [1.0]).bceGrad(matOf(1, 1, [0.0])) {
+    Ok(g) => "${if grows(g.data[0]) { 1 } else { 0 }}",
+    Err(_) => "err",
+  };
+  let wrongN = match matOf(1, 1, [0.0]).bceGrad(matOf(1, 1, [1.0])) {
+    Ok(g) => "${if g.data[0] < 0.0 && grows(g.data[0]) { 1 } else { 0 }}",
+    Err(_) => "err",
+  };
+  let corner = match matOf(1, 1, [1.0]).bceGrad(matOf(1, 1, [1.0])) {
+    Ok(g) => "${g.data[0]}",
+    Err(_) => "err",
+  };
+  let e1 = match matOf(1, 2, [1.0, 1.0]).bceLoss(matOf(2, 1, [1.0, 0.0])) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e2 = match matOf(1, 1, [1.5]).bceLoss(matOf(1, 1, [0.5])) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e3 = match matOf(1, 1, [0.5]).bceLoss(matOf(1, 1, [-0.5])) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e4 = match matOf(1, 1, [1.5]).bceGrad(matOf(1, 1, [0.5])) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  // l1: the pinned pair (0.5 + 2.5 + 2.5 over 3), the bit-exact twin, the
+  // exact tie's zero loss and zero gradient, the shape refusal.
+  let l1p = matOf(1, 3, [1.0, -2.0, 3.0]);
+  let l1t = matOf(1, 3, [0.5, 0.5, 0.5]);
+  let l1loss = match l1p.l1Loss(l1t) {
+    Ok(l) => fixed7(l),
+    Err(_) => "err",
+  };
+  let l1grad = match l1p.l1Grad(l1t) {
+    Ok(g) => joinF32(g.data),
+    Err(_) => "err",
+  };
+  let l1pred = gridM(2, 3);
+  let l1tgt = probM(2, 3);
+  let l1devL = match l1pred.l1Loss(l1tgt) {
+    Ok(l) => "${if l == naiveL1(l1pred, l1tgt) { 0 } else { 1 }}",
+    Err(_) => "err",
+  };
+  let l1devG = match l1pred.l1Grad(l1tgt) {
+    Ok(g) => "${diffCount(g, naiveL1Grad(l1pred, l1tgt))}",
+    Err(_) => "err",
+  };
+  let tieloss = match l1p.l1Loss(l1p) {
+    Ok(l) => "${l}",
+    Err(_) => "err",
+  };
+  let tiegrad = match l1p.l1Grad(l1p) {
+    Ok(g) => joinF32(g.data),
+    Err(_) => "err",
+  };
+  let e5 = match matOf(1, 2, [1.0, 2.0]).l1Loss(matOf(2, 1, [1.0, 2.0])) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  // huber: the pinned pair across both branches (0.5 squared, 2.0 and
+  // 3.0 linear at delta 1), the boundary riding the squared branch, the
+  // bit-exact twin, and the delta law.
+  let hp2 = matOf(1, 3, [0.5, 2.0, -3.0]);
+  let ht2 = matOf(1, 3, [0.0, 0.0, 0.0]);
+  let hloss = match hp2.huberLoss(ht2, 1.0) {
+    Ok(l) => fixed7(l),
+    Err(_) => "err",
+  };
+  let hgrad = match hp2.huberGrad(ht2, 1.0) {
+    Ok(g) => joinF32(g.data),
+    Err(_) => "err",
+  };
+  let bnd = match matOf(1, 2, [1.0, -1.0]).huberLoss(matOf(1, 2, [0.0, 0.0]), 1.0) {
+    Ok(l) => "${l}",
+    Err(_) => "err",
+  };
+  let hpred = gridM(2, 3);
+  let htgt = probM(2, 3);
+  let hdevL = match hpred.huberLoss(htgt, 0.75) {
+    Ok(l) => "${if l == naiveHuber(hpred, htgt, 0.75) { 0 } else { 1 }}",
+    Err(_) => "err",
+  };
+  let hdevG = match hpred.huberGrad(htgt, 0.75) {
+    Ok(g) => "${diffCount(g, naiveHuberGrad(hpred, htgt, 0.75))}",
+    Err(_) => "err",
+  };
+  let e6 = match hp2.huberLoss(ht2, 0.0) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e7 = match hp2.huberGrad(ht2, -1.0) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e8 = match matOf(1, 2, [1.0, 2.0]).huberLoss(matOf(2, 1, [1.0, 2.0]), 1.0) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let out = "losses2 bce=${e10},${e01},${e11},${mid} dev=${devL}${devG} sat=${wrongP},${wrongN},${corner} l1=${l1loss}|${l1grad} l1dev=${l1devL}${l1devG} tie=${tieloss}|${tiegrad} huber=${hloss}|${hgrad} bnd=${bnd} hdev=${hdevL}${hdevG} errs=${e1};${e2};${e3};${e4};${e5};${e6};${e7};${e8}";
+  out
+}
+
+// The new optimizers: adamW's collapse onto adamStep at wd 0, its pinned
+// wd step and twin, rmsprop's pinned step and twin, the Nesterov chain's
+// pinned two steps and replay, the untouched-argument law, and every
+// documented error path.
+fn opt2Line() -> string {
+  // adamW at wd = 0 answers adamStep's exact bits on every state pair.
+  // The v state rides probM, not gridM: a negative averaged square would
+  // sqrt to NaN and NaN's own != law would count two identical NaN cells
+  // as diffs (diffCount's naive comparison).
+  let pa = gridM(2, 2);
+  let ga = gridM(2, 2);
+  let ma = gridM(2, 2);
+  let va = probM(2, 2);
+  let base = adam3(pa.adamStep(ga, ma, va, 0.1, 0.9, 0.999, 0.00000001, 3));
+  let zero = adam3(pa.adamWStep(ga, ma, va, 0.1, 0.9, 0.999, 0.00000001, 3, 0.0));
+  let collapse = "${diffCount(base.0, zero.0)}${diffCount(base.1, zero.1)}${diffCount(base.2, zero.2)}";
+  // The pinned wd step on one weight (t = 1): the decay lands first, the
+  // moments read the gradient alone.
+  let p0 = matOf(1, 1, [1.0]);
+  let g0 = matOf(1, 1, [0.5]);
+  let z0 = zerosM(1, 1);
+  let w1 = adam3(p0.adamWStep(g0, z0, z0, 0.1, 0.9, 0.999, 0.00000001, 1, 0.01));
+  let w1P = w1.0;
+  let w1M = w1.1;
+  let wWant = naiveAdamW(p0, g0, z0, z0, 0.1, 0.9, 0.999, 0.00000001, 1, 0.01);
+  let wdev = "${diffCount(w1P, wWant.0)}${diffCount(w1M, wWant.1)}${diffCount(w1.2, wWant.2)}";
+  let wTxt = fixed7(w1P.data[0]);
+  let mTxt = fixed7(w1M.data[0]);
+  // The twin at t = 3 over the grid, and the untouched-argument law.
+  let w3 = adam3(pa.adamWStep(ga, ma, va, 0.1, 0.9, 0.999, 0.00000001, 3, 0.01));
+  let wWant3 = naiveAdamW(pa, ga, ma, va, 0.1, 0.9, 0.999, 0.00000001, 3, 0.01);
+  let w3dev = "${diffCount(w3.0, wWant3.0)}${diffCount(w3.1, wWant3.1)}${diffCount(w3.2, wWant3.2)}";
+  let paStill = diffCount(pa, gridM(2, 2));
+  let maStill = diffCount(ma, gridM(2, 2));
+  let vaStill = diffCount(va, probM(2, 2));
+  // rmsprop: the pinned first step (v' = 0.025, the quotient's f64 walk),
+  // the twin, the untouched arguments, the decay and epsilon law.
+  let r1 = mom2(p0.rmspropStep(g0, z0, 0.1, 0.9, 0.00000001));
+  let r1P = r1.0;
+  let r1V = r1.1;
+  let rWant = naiveRmsprop(p0, g0, z0, 0.1, 0.9, 0.00000001);
+  let rdev = "${diffCount(r1P, rWant.0)}${diffCount(r1V, rWant.1)}";
+  let rTxt = fixed7(r1P.data[0]);
+  let rvTxt = fixed7(r1V.data[0]);
+  let r3 = mom2(pa.rmspropStep(ga, va, 0.1, 0.8, 0.00000001));
+  let rWant3 = naiveRmsprop(pa, ga, va, 0.1, 0.8, 0.00000001);
+  let r3dev = "${diffCount(r3.0, rWant3.0)}${diffCount(r3.1, rWant3.1)}";
+  let vaStill2 = diffCount(va, probM(2, 2));
+  // nesterov: the pinned two-step chain from a zero velocity, the twin,
+  // the untouched arguments, and the replay from a saved copy.
+  let np0 = matOf(1, 2, [1.0, -2.0]);
+  let ng0 = matOf(1, 2, [0.5, 0.5]);
+  let nv0 = zerosM(1, 2);
+  let n1 = mom2(np0.sgdNesterovStep(ng0, nv0, 0.1, 0.9));
+  let n1P = n1.0;
+  let n1V = n1.1;
+  let nWant = naiveNesterov(np0, ng0, nv0, 0.1, 0.9);
+  let ndev = "${diffCount(n1P, nWant.0)}${diffCount(n1V, nWant.1)}";
+  let n2 = mom2(n1P.sgdNesterovStep(ng0, n1V, 0.1, 0.9));
+  let n2P = n2.0;
+  let n2V = n2.1;
+  let npStill = diffCount(np0, matOf(1, 2, [1.0, -2.0]));
+  let nvStill = diffCount(nv0, zerosM(1, 2));
+  let rp = copyV(n1P.data);
+  let rv2 = copyV(n1V.data);
+  let again = mom2(matOf(1, 2, rp).sgdNesterovStep(ng0, matOf(1, 2, rv2), 0.1, 0.9));
+  let replay = "${diffCount(again.0, n2P)}${diffCount(again.1, n2V)}";
+  let e1 = match np0.sgdNesterovStep(gridM(2, 2), nv0, 0.1, 0.9) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e2 = match p0.adamWStep(g0, z0, z0, 0.1, 0.9, 0.999, 0.00000001, 0, 0.01) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e3 = match p0.adamWStep(g0, z0, z0, 0.1, 1.0, 0.999, 0.00000001, 1, 0.01) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e4 = match p0.adamWStep(g0, z0, z0, 0.1, 0.9, 0.999, -1.0, 1, 0.01) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e5 = match p0.adamWStep(gridM(2, 2), z0, z0, 0.1, 0.9, 0.999, 0.00000001, 1, 0.01) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e6 = match p0.rmspropStep(g0, z0, 0.1, 1.0, 0.00000001) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e7 = match p0.rmspropStep(g0, z0, 0.1, 0.9, -1.0) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let e8 = match p0.rmspropStep(gridM(2, 2), z0, 0.1, 0.9, 0.00000001) {
+    Ok(_) => "ok",
+    Err(e) => nn.errMsg(e),
+  };
+  let out = "opt2 collapse=${collapse} adamW m=${mTxt} p=${wTxt} wdev=${wdev}${w3dev} still=${paStill}${maStill}${vaStill} rms v=${rvTxt} p=${rTxt} rdev=${rdev}${r3dev}${vaStill2} nest=${joinF32(n2P.data)}|${joinF32(n2V.data)} ndev=${ndev} still=${npStill}${nvStill} replay=${replay} errs=${e1};${e2};${e3};${e4};${e5};${e6};${e7};${e8}";
+  out
+}
+
+// The schedules: step decay's drop boundaries and degenerate windows, the
+// cosine's exact endpoints and clamp, the warmup ramp into the cosine
+// tail, and trainLoopScheduled handing the captured step each epoch's
+// rate.
+fn schedLine() -> string {
+  let d0 = nn.lrStepDecay(1.0, 0.5, 10, 0);
+  let d9 = nn.lrStepDecay(1.0, 0.5, 10, 9);
+  let d10 = nn.lrStepDecay(1.0, 0.5, 10, 10);
+  let d25 = nn.lrStepDecay(1.0, 0.5, 10, 25);
+  let dbad = nn.lrStepDecay(1.0, 0.5, 0, 5);
+  let dneg = nn.lrStepDecay(1.0, 0.5, 10, -3);
+  let c0 = nn.lrCosine(0.08, 0, 100);
+  let c50 = nn.lrCosine(0.08, 50, 100);
+  let c100 = nn.lrCosine(0.08, 100, 100);
+  let cbad = nn.lrCosine(0.08, 5, 0);
+  let cpast = nn.lrCosine(0.08, 150, 100);
+  let w0 = nn.lrWarmupCosine(0.08, 0, 100, 10);
+  let w5 = nn.lrWarmupCosine(0.08, 5, 100, 10);
+  let w10 = nn.lrWarmupCosine(0.08, 10, 100, 10);
+  let wend = nn.lrWarmupCosine(0.08, 100, 100, 10);
+  let wplain = nn.lrWarmupCosine(0.08, 0, 100, 0);
+  let mut seen: Array[f32] = Array.new();
+  let losses = nn.trainLoopScheduled(3, fn(e: i32) -> f32 {
+    nn.lrStepDecay(1.0, 0.5, 1, e)
+  }, fn(lr: f32) -> f32 {
+    seen.push(lr);
+    lr * 2.0
+  });
+  let none = nn.trainLoopScheduled(0, fn(e: i32) -> f32 {
+    1.0
+  }, fn(lr: f32) -> f32 {
+    lr
+  });
+  let firstTxt = fixed7(losses.0);
+  let lastTxt = fixed7(losses.1);
+  let out = "sched sd=${d0},${d9},${d10},${d25},${dbad},${dneg} cos=${c0},${fixed7(c50)},${c100},${cbad},${cpast} warm=${w0},${fixed7(w5)},${w10},${wend},${wplain} loop=${firstTxt},${lastTxt} lrs=${joinF32(seen)} none=${none.0},${none.1}";
+  out
+}
+
 fn main() -> i32 {
   println(lossesLine());
   println(denseBLine());
@@ -1124,5 +1711,8 @@ fn main() -> i32 {
   println(fdLine());
   println(optLine());
   println(trainLine());
+  println(losses2Line());
+  println(opt2Line());
+  println(schedLine());
   0
 }

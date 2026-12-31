@@ -5,6 +5,29 @@ import "std/math";
 
 // ------------------------------------------------------------- losses --
 
+// The LOG-CLAMP LAW (the binary cross-entropy's own rule): the two log
+// terms of a cell clamp at -100.0 below — ln(0)'s -inf and any deeper
+// log saturate at exactly -100.0, the same floor PyTorch's BCE clamps
+// to — so a perfectly-wrong probability costs exactly 100.0 per cell
+// instead of an infinity, and the mean loss stays finite on every
+// validated input. The gradient's denominator carries the same floor as
+// a probability clamp (exp(-100.0), computed f64 per call): the product
+// p * (1 - p) never divides by zero, the perfect-agreement corner
+// answers a 0 gradient instead of 0/0, and the f32 gradient saturates
+// to +-inf only where the loss's own clamp already bounds the wrongness
+// at 100 per cell.
+
+// A log term under the clamp law: ln(v) in f64, values below -100.0
+// (ln(0)'s -inf included) answering exactly -100.0.
+fn lnClamped(v: f64) -> f64 {
+  let l = math.ln(v);
+  if l < -100.0 {
+    -100.0
+  } else {
+    l
+  }
+}
+
 /// The loss surface (the census): every loss asks its prediction (or logits) matrix first.
 impl Matrix {
   /// The mean squared error loss AND its gradient in one call: the loss is
@@ -106,5 +129,217 @@ impl Matrix {
       i += 1;
     }
     Ok(out)
+  }
+
+  /// The mean binary cross entropy over all rows*cols cells: the loss is
+  /// exactly -(mean over cells of t * ln(p) + (1 - t) * ln(1 - p)), the
+  /// probabilities and targets both read from the matrices (the
+  /// PROBABILITY form — a sigmoid head's output, not its logits). The
+  /// LOG-CLAMP LAW applies to both log terms: each ln clamps at -100.0
+  /// below (ln(0)'s -inf included), so a perfectly-wrong cell costs
+  /// exactly 100.0 — the endpoints pin exact: (1, 0) and (0, 1) answer
+  /// 100.0 for one cell, (1, 1) answers 0.0, and (0.5, 0.5) answers ln 2
+  /// — the same middle-of-the-range point softmaxCrossEntropy pins. Each
+  /// cell's cost is computed in f64 (the clamp constant's range has no
+  /// clean f32 form) and rounded to f32 once on store, the costs summed
+  /// left to right in f32 (the sum law), one division by the cell count.
+  /// Shapes must agree (`ShapeMismatch`); a probability or target weight
+  /// outside [0, 1] is a `BadParams` (softmaxCrossEntropy's target law,
+  /// both sides of it).
+  pub fn bceLoss(self, target: Matrix) -> Result[f32, NnErr] {
+    if !sameShape(self, target) {
+      return shapeF("shapes differ");
+    }
+    let n = self.rows * self.cols;
+    let mut i = 0;
+    while i < n {
+      if self.data[i] < 0.0 || self.data[i] > 1.0 || target.data[i] < 0.0 || target.data[i] > 1.0 {
+        return paramsF("probabilities and targets must lie in [0, 1]");
+      }
+      i += 1;
+    }
+    let mut total: f32 = 0.0;
+    i = 0;
+    while i < n {
+      let p = self.data[i] as f64;
+      let t = target.data[i] as f64;
+      let cost = -(t * lnClamped(p) + (1.0 - t) * lnClamped(1.0 - p));
+      total += cost as f32;
+      i += 1;
+    }
+    Ok(total / n as f32)
+  }
+
+  /// The gradient of bceLoss with respect to the probabilities, one cell
+  /// at a time: (p - t) / (p * (1 - p)) — the derivative of the clamped
+  /// loss in its quotient form — divided by the cell count through the
+  /// f32 scale 1.0 / n (rounded once per call, mseGrad's own scale law).
+  /// The denominator carries the clamp floor: the f64 product p * (1-p)
+  /// clamps at exp(-100.0) before the division, so the
+  /// perfect-agreement corner (p == t at an extreme) answers 0 instead
+  /// of 0/0, and a perfectly-wrong extreme saturates the f32 gradient to
+  /// +-inf exactly where the loss's clamp bounds the cost at 100. The
+  /// per-cell term is computed in f64 and rounded to f32 once, then
+  /// multiplied by the f32 scale. Shapes must agree (`ShapeMismatch`);
+  /// the [0, 1] law is bceLoss's own.
+  pub fn bceGrad(self, target: Matrix) -> Result[Matrix, NnErr] {
+    if !sameShape(self, target) {
+      return shapeM("shapes differ");
+    }
+    let n = self.rows * self.cols;
+    let mut i = 0;
+    while i < n {
+      if self.data[i] < 0.0 || self.data[i] > 1.0 || target.data[i] < 0.0 || target.data[i] > 1.0 {
+        return paramsM("probabilities and targets must lie in [0, 1]");
+      }
+      i += 1;
+    }
+    let scale: f32 = 1.0 / n as f32;
+    let floor = math.exp(-100.0);
+    let mut grad = built(self.rows, self.cols);
+    i = 0;
+    while i < n {
+      let p = self.data[i] as f64;
+      let t = target.data[i] as f64;
+      let denom = p * (1.0 - p);
+      let guarded = if denom < floor {
+        floor
+      } else {
+        denom
+      };
+      grad.data[i] = ((p - t) / guarded) as f32 * scale;
+      i += 1;
+    }
+    Ok(grad)
+  }
+
+  /// The mean absolute error over all rows*cols cells: the loss is
+  /// exactly `mean(|self - target|)` — each difference's absolute value
+  /// (the f32 negation exact), the magnitudes summed left to right in
+  /// f32 (the sum law), one division by the cell count. Pure f32
+  /// arithmetic — no transcendental, so a naive reference looping in the
+  /// same order reproduces the loss bit for bit. Shapes must agree
+  /// (`ShapeMismatch`); every f32 value is a valid input.
+  pub fn l1Loss(self, target: Matrix) -> Result[f32, NnErr] {
+    if !sameShape(self, target) {
+      return shapeF("shapes differ");
+    }
+    let n = self.rows * self.cols;
+    let mut acc: f32 = 0.0;
+    let mut i = 0;
+    while i < n {
+      let d = self.data[i] - target.data[i];
+      acc += if d >= 0.0 {
+        d
+      } else {
+        0.0 - d
+      };
+      i += 1;
+    }
+    Ok(acc / n as f32)
+  }
+
+  /// The gradient of l1Loss with respect to the predictions: sign(p -
+  /// t) times the f32 scale 1.0 / n (rounded once per call) — +1 where
+  /// the prediction is above its target, -1 below, and exactly 0 at an
+  /// exact tie (the subgradient the kink answers). Pure f32 arithmetic,
+  /// bit for bit restatable. Shapes must agree (`ShapeMismatch`).
+  pub fn l1Grad(self, target: Matrix) -> Result[Matrix, NnErr] {
+    if !sameShape(self, target) {
+      return shapeM("shapes differ");
+    }
+    let n = self.rows * self.cols;
+    let scale: f32 = 1.0 / n as f32;
+    let mut grad = built(self.rows, self.cols);
+    let mut i = 0;
+    while i < n {
+      let d = self.data[i] - target.data[i];
+      let s: f32 = if d > 0.0 {
+        1.0
+      } else if d < 0.0 {
+        -1.0
+      } else {
+        0.0
+      };
+      grad.data[i] = s * scale;
+      i += 1;
+    }
+    Ok(grad)
+  }
+
+  /// The Huber loss over all rows*cols cells (the delta parameter): per
+  /// cell, a difference d = p - t with |d| <= delta costs 0.5 * d * d
+  /// (the squared branch, `<=` — the boundary belongs to it, where both
+  /// branches agree exactly), and a larger magnitude costs delta * (|d|
+  /// - 0.5 * delta) (the linear branch); the costs sum left to right in
+  /// f32 (the sum law) and one division by the cell count closes. Pure
+  /// f32 arithmetic — a naive reference looping in the same order
+  /// reproduces the loss bit for bit. Shapes must agree
+  /// (`ShapeMismatch`); a delta at or below zero is a `BadParams`.
+  pub fn huberLoss(self, target: Matrix, delta: f32) -> Result[f32, NnErr] {
+    if !sameShape(self, target) {
+      return shapeF("shapes differ");
+    }
+    if delta <= 0.0 {
+      return paramsF("delta must be positive");
+    }
+    let n = self.rows * self.cols;
+    let mut acc: f32 = 0.0;
+    let mut i = 0;
+    while i < n {
+      let d = self.data[i] - target.data[i];
+      let ad: f32 = if d >= 0.0 {
+        d
+      } else {
+        0.0 - d
+      };
+      acc += if ad <= delta {
+        0.5 * d * d
+      } else {
+        delta * (ad - 0.5 * delta)
+      };
+      i += 1;
+    }
+    Ok(acc / n as f32)
+  }
+
+  /// The gradient of huberLoss with respect to the predictions: d times
+  /// the f32 scale 1.0 / n inside the squared branch (|d| <= delta, the
+  /// boundary included), and sign(d) * delta times the scale outside —
+  /// the derivative of delta * (|d| - 0.5 * delta). The exact tie (d ==
+  /// 0) rides the squared branch and answers 0. Pure f32 arithmetic,
+  /// bit for bit restatable. Shapes must agree (`ShapeMismatch`); the
+  /// delta law is huberLoss's own.
+  pub fn huberGrad(self, target: Matrix, delta: f32) -> Result[Matrix, NnErr] {
+    if !sameShape(self, target) {
+      return shapeM("shapes differ");
+    }
+    if delta <= 0.0 {
+      return paramsM("delta must be positive");
+    }
+    let n = self.rows * self.cols;
+    let scale: f32 = 1.0 / n as f32;
+    let mut grad = built(self.rows, self.cols);
+    let mut i = 0;
+    while i < n {
+      let d = self.data[i] - target.data[i];
+      let ad: f32 = if d >= 0.0 {
+        d
+      } else {
+        0.0 - d
+      };
+      grad.data[i] = if ad <= delta {
+        d * scale
+      } else {
+        let dir: f32 = if d > 0.0 {
+          delta
+        } else {
+          0.0 - delta
+        };
+        dir * scale
+      };
+      i += 1;
+    }
+    Ok(grad)
   }
 }
