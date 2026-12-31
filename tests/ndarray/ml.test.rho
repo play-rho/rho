@@ -556,7 +556,8 @@ fn main() -> i32 {
         }
       },
     }
-    // The refusals: the empty axis and the out-of-range axis.
+    // The refusals: the empty axis, the out-of-range axis, and the
+    // rank-0 handle (no axes at all).
     match numeric.softmax(array.zeros[f64]([2, 0]).unwrapOr(failCell[f64]()), 1) {
       Ok(_) => s.isTrue("softmax empty axis answered", false),
       Err(e) => s.eq("softmax empty axis", 11, storage.errCode(e)),
@@ -564,6 +565,10 @@ fn main() -> i32 {
     match numeric.softmax(logits64, 2) {
       Ok(_) => s.isTrue("softmax bad axis answered", false),
       Err(e) => s.eq("softmax bad axis", 12, storage.errCode(e)),
+    }
+    match numeric.softmax(array.scalar[f64](1.0), 0) {
+      Ok(_) => s.isTrue("softmax rank 0 answered", false),
+      Err(e) => s.eq("softmax rank 0", 12, storage.errCode(e)),
     }
 
     // ------------------------------------------------------- the one-hot --

@@ -10,7 +10,8 @@
 // `q·(n−1)`, lower and higher at the floor and ceiling, nearest choosing
 // the lower index on the exact half, midpoint the neighbors' mean — with
 // `medianAxis` the 0.5 percentile, `keepdims` holding the axis at length
-// 1, `BadQuantile` outside 0..1 and `EmptyAxis` on an empty axis; the
+// 1, `BadQuantile` outside 0..1, `EmptyAxis` on an empty axis, and the
+// rank-0 handle (no axes at all) refused by name; the
 // nan twins (var/std the population forms, product with the empty
 // product's one, argmin/argmax with the all-NaN row's `EmptyAxis`); and
 // the i64 row instantiates the exact methods beside the f64 row.
@@ -312,6 +313,16 @@ fn main() -> i32 {
     Err(storage.NdError.BadAxis(ba)) => s.eq("statistics bad axis", 9, ba),
     _ => s.isTrue("statistics bad axis: wrong variant", false),
   }
+  // Rank 0 has no axes: the sort family and the statistics axis names
+  // refuse the only spelling there is, carrying the caller's axis.
+  match numeric.sortAxis(array.scalar[f64](2.5), 0) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("sortAxis over rank 0 names axis 0", 0, ba),
+    _ => s.isTrue("sortAxis over rank 0: wrong variant", false),
+  }
+  match numeric.medianAxis(array.scalar[f64](2.5), 0, false) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("medianAxis over rank 0 names axis 0", 0, ba),
+    _ => s.isTrue("medianAxis over rank 0: wrong variant", false),
+  }
   // A rank-1 axis answer without keepdims squeezes to rank 0.
   match numeric.medianAxis(flat5, 0, false) {
     Ok(m) => s.eq("medianAxis rank-1 answer squeezes", 0, array.rank(m)),
@@ -361,6 +372,12 @@ fn main() -> i32 {
   match numeric.nanProduct(wi) {
     Ok(v) => s.eq("i64 nanProduct", 6, v),
     Err(_) => s.isTrue("i64 nanProduct answered Ok", false),
+  }
+  // The nan twin's axis form rides the same rank-0 refusal: no axes, no
+  // window, the caller's axis named.
+  match numeric.nanMedianAxis(array.scalar[f64](2.5), 0, false) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("nanMedianAxis over rank 0 names axis 0", 0, ba),
+    _ => s.isTrue("nanMedianAxis over rank 0: wrong variant", false),
   }
 
   // ------------------------------------------------- the order law at scale --

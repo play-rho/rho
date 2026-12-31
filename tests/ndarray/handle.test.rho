@@ -226,6 +226,18 @@ fn main() -> i32 {
       Ok(_) => s.isTrue("col over rank 0 refuses", false),
     },
   }
+  // The axis-taking views ride the same law: flip has no position to
+  // normalize against, so the caller's own spelling — negative included —
+  // is what the text carries.
+  let scalar = array.scalar[f64](2.5);
+  match array.flip(scalar, 0) {
+    Err(e) => s.eq("flip over rank 0 names axis 0", "ndarray: axis 0 is outside the axes", storage.errText(e)),
+    Ok(_) => s.isTrue("flip over rank 0 refuses", false),
+  }
+  match array.flip(scalar, -1) {
+    Err(e) => s.eq("flip over rank 0 names the negative spelling", "ndarray: axis -1 is outside the axes", storage.errText(e)),
+    Ok(_) => s.isTrue("flip over rank 0 negative refuses", false),
+  }
 
   // permuteAxes / swapAxes / squeeze / expandDims / window / flip.
   match array.permuteAxes(m, [1, 0]) {

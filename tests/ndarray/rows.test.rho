@@ -727,6 +727,12 @@ fn main() -> i32 {
     },
     Err(e) => s.isTrue("the offset cumsumAxis answered Ok (${e})", false),
   }
+  // Rank 0 has no axes: the running-prefix family refuses the only
+  // spelling there is, carrying the caller's axis.
+  match numeric.cumsumAxis(array.scalar[f64](2.5), 0) {
+    Err(storage.NdError.BadAxis(ba)) => s.eq("cumsumAxis over rank 0 names axis 0", 0, ba),
+    _ => s.isTrue("cumsumAxis over rank 0: wrong variant", false),
+  }
   match numeric.cumprodAxis(a, -1) {
     Ok(c) => {
       let f = match array.toArray(c) {
