@@ -1024,10 +1024,10 @@ export function forceBoxedIfGuarded(name: string): boolean {
  * spine cannot spell as a flat group of wasm locals — so the enum keeps the
  * boxed layout, whose slot holds a pointer to the spine's heap record
  * instead of the spine's own words. The qualification's self-payload
- * re-entry used to hide behind the member walk's in-progress stub (the
- * cyclic walk answered [] and the slot under-counted its words), so a
- * recursive enum rode the inline layout with a slot one word short and the
- * deep payload's storage vanished. The walk recurses through value groups
+ * re-entry hides behind the member walk's in-progress stub without this
+ * check (the cyclic walk answers [] and the slot under-counts its words),
+ * so a recursive enum would ride the inline layout with a slot one word
+ * short and the deep payload's storage would vanish. The walk recurses through value groups
  * only (a heap group's slot is one pointer word — terminal), keeps the
  * active path for cycle detection, and a shared visited set so a diamond
  * payload (the same non-recursive group under two slots) stays legal.
