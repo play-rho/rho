@@ -457,6 +457,16 @@ describe("leaf-borrow: the plain-site leaf's A/B (the generic-leaf tax)", () => 
     assert.match(out.trim(), /^\d+$/, "the wrapper chain's run prints one number");
   });
 
+  it("the wrapper chain with only the borrowed-binding lever off still balances and answers exactly", async () => {
+    // The A/B's other face, run end to end: the wrapper-chain cure's own
+    // lever off (the leaf borrow's strict hand-off admission on) — the
+    // chain rides the region path again, and the build must still verify,
+    // run, answer the exact sum (4096 cells at 4096 + i) and leak nothing.
+    const { out, live } = await runMain(WRAPPER_CHAIN, { borrowBindingsInlineOpt: false });
+    assert.equal(live, 0);
+    assert.match(out.trim(), /^25163776$/, "4096 calls at 4096 + i sum to 25163776");
+  });
+
   it("a summaries-vouched leaf (a mut-method receiver chain) folds flat with no retain or release", async () => {
     const factsProbe = lowerAndFacts(VOUCHED_LEAF);
     const m = factsProbe.names.get("readOne__f32") ?? factsProbe.names.get("readOne");
