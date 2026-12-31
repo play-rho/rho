@@ -172,9 +172,39 @@ fn main() -> i32 {
   line("sum-empty", "${iter.sum(empties)}");
   let wide: Array[i64] = [1i64, 2i64, 3000000000i64];
   let chars: Array[char] = ['m', 'a', 'z', 'k'];
-  line("sum64", "${iter.sumI64(wide)}");
+  line("sum64", "${iter.sum(wide)}");
   let fs: Array[f64] = [0.5, 0.25, 2.0];
-  line("sumf", "${iter.sumF64(fs)}");
+  line("sumf", "${iter.sum(fs)}");
+  // The generic sum's coverage table, executable form: one row per width
+  // the operator table's Add row names beyond the three the width twins
+  // used to spell, plus string (whose zero is ""), each answering the
+  // same left-to-right walk — and the empty law per width, the type's
+  // zero out. The former sumI64/sumF64 spellings are retired; the same
+  // generic answers every row here.
+  let fs32: Array[f32] = [0.5f32, 0.25f32];
+  line("sumf32", "${iter.sum(fs32)}");
+  line("sumf32-empty", "${iter.sum(Array.new[f32]())}");
+  let is8: Array[i8] = [1i8, 2i8];
+  line("sumi8", "${iter.sum(is8)}");
+  line("sumi8-empty", "${iter.sum(Array.new[i8]())}");
+  let is16: Array[i16] = [1i16, 2i16];
+  line("sumi16", "${iter.sum(is16)}");
+  line("sumi16-empty", "${iter.sum(Array.new[i16]())}");
+  let us16: Array[u16] = [1u16, 2u16];
+  line("sumu16", "${iter.sum(us16)}");
+  line("sumu16-empty", "${iter.sum(Array.new[u16]())}");
+  let us32: Array[u32] = [1u32, 2u32];
+  line("sumu32", "${iter.sum(us32)}");
+  line("sumu32-empty", "${iter.sum(Array.new[u32]())}");
+  let us64: Array[u64] = [1u64, 2u64];
+  line("sumu64", "${iter.sum(us64)}");
+  line("sumu64-empty", "${iter.sum(Array.new[u64]())}");
+  let bs: Array[byte] = [1byte, 2byte];
+  line("sumbyte", "${iter.sum(bs)}");
+  line("sumbyte-empty", "${iter.sum(Array.new[byte]())}");
+  let parts: Array[string] = ["ab", "cd", "ef"];
+  line("sumstr", "${iter.sum(parts)}");
+  line("sumstr-empty", "${iter.sum(Array.new[string]())}");
 
   // min/max under a caller ordering; ties keep the first element, and the
   // answer is None on empty.

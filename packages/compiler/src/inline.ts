@@ -106,11 +106,14 @@
  * under the engine limit by the named post-inline headroom, so the bounded
  * local additions of the later passes (unroll, vectorize, strength-reduction
  * — their own instruction-budgeted rewrites) and the group-typed locals'
- * member flattening can never bridge the gap. What the gate does not cover
- * is the frame the LOWERER hands it from the source's own spelling: a
- * program whose own fan-out needs more than the engine's slots per function
- * built them one temp at a time, and no graceful cure exists there — every
- * temp is load-bearing.
+ * member flattening can never bridge the gap. What the splice gates do not
+ * cover is the frame the LOWERER hands them from the source's own spelling
+ * — but that frame is no longer uncovered: the lowering refuses a function
+ * whose own spelling demands more than this same ceiling with the named
+ * E0400 diagnostic (`FrameBudgetAbort`, checked in lowerFunction at the
+ * IrFunc assembly; the checker's E0219 width law names the single
+ * fixed-array face first), so a frame this pass hands on is always at or
+ * under the ceiling and the headroom law holds end to end.
  *
  * Dead callees: the pass never removes functions. A callee whose every caller
  * was inlined loses its last reference and the emitter's existing

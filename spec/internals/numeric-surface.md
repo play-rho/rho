@@ -798,19 +798,20 @@ the protocol:
 trait Integer: Real, Rem, BitAnd, BitOr, BitXor, Shl, Shr {
   fn divChecked(a: Self, b: Self) -> Result[Self, DivErr];
   fn remChecked(a: Self, b: Self) -> Result[Self, DivErr];
-  fn saturatingAdd(a: Self, b: Self) -> Self;   // default bodies computing in Acc, saturating back
-  fn saturatingSub(a: Self, b: Self) -> Self;
-  fn saturatingMul(a: Self, b: Self) -> Self;
+  fn addSaturating(a: Self, b: Self) -> Self;   // default bodies clamping through the row's cast-law bounds
+  fn subSaturating(a: Self, b: Self) -> Self;
+  fn mulSaturating(a: Self, b: Self) -> Self;
   fn saturatingFromF64(x: f64) -> Self;
 }
 ```
 
 `DivErr` is the protocol's own error enum with the single member `DivZero`
 at publication (the zero divisor; members append). The checked and
-saturating families are written against the trait, never per width; the
-concrete-width free functions of `std`'s checked unit keep their spellings
-beside it — same-named by design, one per width and one generic, never in
-one type's impl set.
+saturating families are written against the trait, never per width;
+`std/checked`'s trait family carries the receiver spellings
+(`saturatingAdd(self, other)` on the widths it impls) and the protocol's
+defaults keep the generic receiverless face under the operation-first
+names — disjoint member names per the name law below.
 
 **`Dtype`** — the storage-and-compute protocol, `Cell` with the compute
 type and the window forms, one impl per row of the table:
@@ -843,8 +844,8 @@ or builtin's method name. The check, name by name, against the tree:
   match none of: `load`, `store`, `zero`, `one`, `widen`, `truncate`,
   `fromReal`, `splat`, `loadVec`, `storeVec`, `sumVec`, `loadWindow`,
   `storeWindow`, `minimum`, `maximum`, `absolute`, `toF64`, `fromF64`,
-  `divChecked`, `remChecked`, `saturatingAdd`, `saturatingSub`,
-  `saturatingMul`, `saturatingFromF64`, `next`.
+  `divChecked`, `remChecked`, `addSaturating`, `subSaturating`,
+  `mulSaturating`, `saturatingFromF64`, `next`.
 - The builtin method table (the reference's typed surface: the integer
   `checked_*`/`rotl`/`rotr`/`clz`/`ctz`/`popcount`/`byteswap` family, the
   float `sqrt`/`abs`/`floor`/`ceil`/`trunc`/`nearest`/`min`/`max`/
@@ -852,11 +853,13 @@ or builtin's method name. The check, name by name, against the tree:
   the string, collection, `Option`/`Result`, `Weak` and `Show` families)
   matches none of them either: `truncate` is not `trunc`; `divChecked`/
   `remChecked` are the reversed shape of the `checked_div`/`checked_rem`
-  the integers already own; `saturatingAdd`/`saturatingSub`/
-  `saturatingMul` are the concrete-width free functions of std's checked
-  unit (module-qualified free functions, never members of a type the
-  protocol is implemented for — the echo is deliberate and the E0230 law
-  is per type, so nothing collides); `toF64` beside decimal's
+  the integers already own; `addSaturating`/`subSaturating`/
+  `mulSaturating` keep the protocol's defaults clear of std/checked's
+  receiver members `saturatingAdd`/`saturatingSub`/`saturatingMul` — the
+  checked unit's traits own those names for the widths they impl, and the
+  disjointness law is per type, so nothing collides (the generic
+  receiverless face is the protocol's; the receiver spelling is checked's);
+  `toF64` beside decimal's
   `Decimal.toF64` is a different type's member; `zero` beside std/time's
   free function and `load`/`store` beside `std/atomic`'s cell wrappers are
   likewise free functions and other types' members, not protocol

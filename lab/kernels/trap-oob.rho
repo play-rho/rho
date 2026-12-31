@@ -1,4 +1,4 @@
-// Lab kernel (lane-rcalloc): the bounds-check trap-record differential leg.
+// Lab kernel (rcalloc): the bounds-check trap-record differential leg.
 // The out-of-bounds read fires the bounds pass's checked trap — the harness
 // compares the record's words, the rendered location and the post-trap live
 // count verbatim between the baseline and the cure build. The heap objects

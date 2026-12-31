@@ -3,7 +3,8 @@
  * promise floor's miss into the gap-catalog classes its own arm deltas
  * name, and the two laws that police the mapping.
  *
- * The law (the item-169/173 design): the mapping from gaps to contract
+ * The law (the numerical floors' design record,
+ * `spec/internals/numeric-surface.md`): the mapping from gaps to contract
  * rows lives in the census record, is GENERATED from the measurements —
  * never hand-annotated — and is drift-checked like every generated
  * table, so re-classifying a gap is a change to a record and not a

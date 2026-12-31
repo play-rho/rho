@@ -194,6 +194,8 @@ fn main() -> i32 {
     assert.ok(view.getUint32(TRAP_RECORD_ADDR + 8, true) > 0 && view.getUint32(TRAP_RECORD_ADDR + 8, true) <= 524288, "the charged bytes fit the budget");
     assert.equal(stdout, "", "the trap fires before any byte reaches fd_write");
     const live = instance.exports["__rho_live_objects"] as () => number;
-    assert.equal(live(), 2, "the cycle's two boxes stay stranded — the leak check is the detector");
+    // The Some wrapper never allocates (the nullable-pointer repr): the
+    // cycle strands exactly the one N.
+    assert.equal(live(), 1, "the cycle's box stays stranded — the leak check is the detector");
   });
 });

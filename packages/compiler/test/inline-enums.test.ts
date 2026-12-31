@@ -190,7 +190,7 @@ describe("inline enums: the two-layout law", () => {
     await runMain(src, 0);
   });
 
-  it("Option[string] keeps the boxed layout, byte for byte", async () => {
+  it("Option[string] rides the niche repr, byte for byte", async () => {
     const src = `
       fn find(xs: Array[string], t: string) -> Option[string] {
         for x in xs {
@@ -208,7 +208,26 @@ describe("inline enums: the two-layout law", () => {
     const result = compile(src);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(result.ir !== undefined);
-    assert.ok(heapAllocations(result.ir, "find") >= 1, "a heap-payload option still allocates its box");
+    // The nullable-pointer repr: Option[string] takes the niche, so find's
+    // Some hands back the element's own pointer — the box is gone. The two
+    // allocEnum IR instructions remain (Some and None) but neither reaches
+    // rho_alloc: the function's heap-allocating sites are zero.
+    let allocCalls = 0;
+    {
+      const walk = (instrs: { k: string }[]): void => {
+        for (const ins of instrs) {
+          if (ins.k === "call" && (ins as { func?: string }).func === "rho_alloc") allocCalls++;
+          for (const key of ["then", "else", "body", "condInstrs"] as const) {
+            const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+            if (sub !== undefined) walk(sub);
+          }
+        }
+      };
+      for (const fn of result.ir!.funcs) {
+        if (fn.name === "find") walk(fn.body);
+      }
+    }
+    assert.equal(allocCalls, 0, "a niche option allocates no box");
     // The boxed-layout byte law: this program compiles to exactly the bytes
     // the pre-inline compiler emits — the recorded length is the current
     // master's own pre-inline output for the same source (4021), +1 for
@@ -265,8 +284,13 @@ describe("inline enums: the two-layout law", () => {
     // hand-off rides the escape carrier chain (the redcompiler cures —
     // for-in strength registers keep their carriers, the hoist
     // rebound-source dup-before-init cure), whose copy-then-zero moves
-    // are the +1081 of WAT main grew.
-    assert.equal(result.wasm!.length, 6294);
+    // are the +1081 of WAT main grew. The nullable-pointer Option repr
+    // (EnumDef.niche) is the current mover: this module's Option[string]
+    // takes the niche, so find's Some loses its rho_alloc call and the
+    // niche def's drop-walk arm skips the br_table (6294 -> 6225,
+    // re-measured on this composite with the run answering 4 and zero live
+    // objects).
+    assert.equal(result.wasm!.length, 6225);
 
     await runMain(src, 4);
   });

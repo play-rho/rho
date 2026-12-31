@@ -76,7 +76,10 @@ export const traits = [
   // The alloc-log side table (the leak report's data): a leaking mutual
   // cycle's live entries carry exactly the allocation sites the struct
   // literals sit at — the offsets the report resolves to main.rho:lines.
-  ["alloclog/cycle-leak-shape", 'struct Node { next: Option[Node] }\nfn main() -> i32 {\n  let mut a = Node { next: None };\n  let mut b = Node { next: None };\n  a.next = Some(b);\n  b.next = Some(a);\n  0\n}\n', "ALLOCLOG", { want: 0, live: 4, sites: [68, 103, 135, 155] }],
+  // The nullable-pointer Option repr (the niche) allocates no Some wrapper,
+  // so the cycle strands the two Nodes alone (live 2, two struct sites; the
+  // pre-niche record was live 4 with the two Some sites 135/155).
+  ["alloclog/cycle-leak-shape", 'struct Node { next: Option[Node] }\nfn main() -> i32 {\n  let mut a = Node { next: None };\n  let mut b = Node { next: None };\n  a.next = Some(b);\n  b.next = Some(a);\n  0\n}\n', "ALLOCLOG", { want: 0, live: 2, sites: [68, 103] }],
   // A clean run files and removes its entries: zero live, zero table entries,
   // and the zero-cost-when-off law — a build without the flag is
   // byte-identical to the default and leaves the state cells zeroed. The
@@ -362,7 +365,7 @@ fn main() -> i32 {
   ["drop/question-early-return", 'struct Log {\n  lines: Array[string],\n}\nimpl Log {\n  fn record(mut self, line: string) {\n    self.lines.push(line);\n  }\n  fn joined(self) -> string {\n    let mut s = "";\n    let mut i = 0;\n    while i < self.lines.len() {\n      if i > 0 {\n        s += ",";\n      }\n      s += self.lines[i];\n      i += 1;\n    }\n    s\n  }\n}\nstruct Gate {\n  name: string,\n  log: Log,\n}\nimpl Drop for Gate {\n  fn drop(mut self) {\n    self.log.record("drop " + self.name);\n  }\n}\nfn inner(log: Log) -> Result[i32, string] {\n  let t1 = Gate { name: "t1", log: log };\n  let t2 = Gate { name: "t2", log: log };\n  let boom: Result[i32, string] = Err("boom");\n  let _ = boom?;\n  Ok(0)\n}\nfn main() -> i32 {\n  let log = Log { lines: Array.new() };\n  let outer = Gate { name: "outer", log: log };\n  match inner(log) {\n    Ok(_) => {\n      println("ok");\n    },\n    Err(e) => {\n      println("err=" + e);\n    },\n  }\n  println(log.joined());\n  0\n}\n', "err=boom\ndrop t2,drop t1\n", 0],
   ["drop/break-loop", 'struct Log {\n  lines: Array[string],\n}\nimpl Log {\n  fn record(mut self, line: string) {\n    self.lines.push(line);\n  }\n  fn joined(self) -> string {\n    let mut s = "";\n    let mut i = 0;\n    while i < self.lines.len() {\n      if i > 0 {\n        s += ",";\n      }\n      s += self.lines[i];\n      i += 1;\n    }\n    s\n  }\n}\nstruct Gate {\n  name: string,\n  log: Log,\n}\nimpl Drop for Gate {\n  fn drop(mut self) {\n    self.log.record("drop " + self.name);\n  }\n}\nfn main() -> i32 {\n  let log = Log { lines: Array.new() };\n  let mut i = 0;\n  while i < 5 {\n    let g = Gate { name: "${i}", log: log };\n    if i >= 1 {\n      break;\n    }\n    i += 1;\n  }\n  println(log.joined());\n  0\n}\n', "drop 0,drop 1\n", 0],
   ["drop/deep-20k-hook-chain", 'struct Ledger {\n  total: i32,\n}\nimpl Ledger {\n  fn bump(mut self, d: i32) {\n    self.total = self.total + d;\n  }\n}\nstruct Node {\n  next: Option[Node],\n  ledger: Ledger,\n}\nimpl Drop for Node {\n  fn drop(mut self) {\n    self.ledger.bump(1);\n  }\n}\nfn main() -> i32 {\n  let ledger = Ledger { total: 0 };\n  let mut node: Option[Node] = None;\n  let mut i = 0;\n  while i < 20000 {\n    node = Some(Node { next: node, ledger: ledger });\n    i += 1;\n  }\n  node = None;\n  if ledger.total != 20000 {\n    return 1;\n  }\n  0\n}\n', "", 0],
-  ["drop/cycle-stranded", 'struct Node {\n  peer: Option[Node],\n  name: string,\n}\nimpl Drop for Node {\n  fn drop(mut self) {\n    println("never");\n  }\n}\nfn main() -> i32 {\n  let mut a = Node { peer: None, name: "a" };\n  let mut b = Node { peer: None, name: "b" };\n  a.peer = Some(b);\n  b.peer = Some(a);\n  0\n}\n', "ALLOCLOG", { want: 0, out: "", live: 4, sites: [158, 204, 247, 267] }],
+  ["drop/cycle-stranded", 'struct Node {\n  peer: Option[Node],\n  name: string,\n}\nimpl Drop for Node {\n  fn drop(mut self) {\n    println("never");\n  }\n}\nfn main() -> i32 {\n  let mut a = Node { peer: None, name: "a" };\n  let mut b = Node { peer: None, name: "b" };\n  a.peer = Some(b);\n  b.peer = Some(a);\n  0\n}\n', "ALLOCLOG", { want: 0, out: "", live: 2, sites: [158, 204] }],
 
   // The E0232 refusals: the hook's header law, one probe per pointed carrier.
   ["drop/value-struct-refused", 'value struct P { x: i32 }\nimpl Drop for P {\n  fn drop(mut self) {\n    println("gone");\n  }\n}\nfn main() -> i32 {\n  0\n}\n', "DIAG", { message: "cannot impl 'Drop' for value struct 'P': a value struct is an inline group of scalars — it is never on the heap, so its strong count never reaches zero and no hook can run" }],
@@ -462,6 +465,34 @@ fn main() -> i32 {
   ["op/generic-trait-impl", 'struct Box[T] {\n  v: T\n}\nimpl Add for Box[T] {\n  fn add(self, other: Box[T]) -> Box[T] {\n    return Box { v: self.v + other.v };\n  }\n}\nfn main() -> i32 {\n  let a: Box[i32] = Box { v: 20 };\n  let b: Box[i32] = Box { v: 22 };\n  return (a + b).v;\n}\n', "", 42],
   ["op/string-result-no-leak", 'struct Name {\n  first: string,\n  last: string\n}\nimpl Add for Name {\n  fn add(self, other: Name) -> Name {\n    return Name {\n      first: self.first + other.first,\n      last: self.last + other.last\n    };\n  }\n}\nfn main() -> i32 {\n  let c = Name {\n    first: "ada",\n    last: "lovelace"\n  } + Name {\n    first: "grace",\n    last: "hopper"\n  };\n  return c.first.len() * 100 + c.last.len();\n}\n', "", 814],
   ["op/primitive-reject", 'impl Add for i32 {\n  fn add(self, other: i32) -> i32 {\n    return self + other;\n  }\n}\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+
+  // ---- the checked trait family (std/checked): the wrap/saturate bounds' ----
+  // ---- exactness law. Satisfaction is impl-keyed, so the builtin machine ----
+  // ---- ops never answer a checked bound; the bound-driven dispatch is    ----
+  // ---- bit-exact two's complement; the refusal laws stay intact beside   ----
+  // ---- the family (the E0230/E0207/E0235 refusals pin in the runner's    ----
+  // ---- inline probes, which carry the diagnostic codes).                 ----
+  // The bound-driven wrap accumulator: one generic body, dispatched through
+  // std/checked's registered impl, answering the exact two's-complement wrap
+  // of 2147483647 + 5 + 5 — the bound means the wrap law and delivers it.
+  ["checked/trait-satisfaction-run", `STDDEP import "std/checked";
+
+fn sumWrap[T: checked.WrappingAdd](xs: Array[T]) -> T {
+  let mut acc = xs.get(0);
+  let mut i = 1;
+  while i < xs.len() {
+    acc = acc.wrappingAdd(xs.get(i));
+    i += 1;
+  }
+  acc
+}
+
+fn main() -> i32 {
+  let xs: Array[i32] = [2147483647, 5, 5];
+  println(sumWrap(xs));
+  0
+}
+`, "-2147483639\n", 0],
 
   // ---- Cmp: ordering operators through impl Cmp (cmp returns i32; the ----
   // ---- operators read only its sign), plus the rejections of the law. ----

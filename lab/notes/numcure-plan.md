@@ -1,9 +1,14 @@
 # The numerical floors' cure-prep lane: the 52 misses classified, and the cures
 
-The release gate's numerical verdict reads RED by design: 170 promise rows,
-118 pass, 52 miss, every miss gap-filed, findings=0
-(`lab/results/numerics-census.json`, taken before the taxes' cures landed on
-master). This note carries the lane's own classification of those 52 rows —
+At this lane's take the release gate's numerical verdict read RED by
+design: 170 promise rows, 118 pass, 52 miss, every miss gap-filed,
+findings=0 (`lab/results/numerics-census.json` as taken 2026-12-29, before
+the taxes' cures landed on master). The record has since moved under the
+landed cures and the reference-join corrections (175 rows; the
+interleave/deinterleave twin rows now read promise-holds at their declared
+copy baselines), and the matrix re-take replaces it whole on the settled
+tree — the release's own numerical gate row. This note carries the lane's
+own classification of those 52 rows —
 which the landed cures already answer, which the libraries can honestly cure,
 and which are compiler-side findings the lane does not own — plus the cure
 records (`lab/results/numcure-*.json`) as they land.

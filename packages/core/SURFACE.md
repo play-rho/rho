@@ -192,6 +192,7 @@ drop-stack, trace-stack and alloc-log reservations — reports through
 | 115 | `__rho_array_alloc_new` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | 116 | `__rho_array_alloc_new8` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
 | 117 | `__rho_array_alloc_new1` | (i32, i32) -> i32 | `rho_alloc`, `rho_raw_alloc` |
+| 118 | `rho_weak_upgrade_niche` | (i32) -> i32 | `rho_dup`, `rho_weak_drop` |
 
 ### The demand-included families
 

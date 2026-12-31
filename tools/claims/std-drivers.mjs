@@ -261,10 +261,13 @@ const REGEX_OUT = [
   "repEmptyText=-",
   "repEmptyLoop=true",
   // The scratch-reuse pin: the same rows the battery appends, asserted
-  // here because the probes re-run the whole driver.
+  // here because the probes re-run the whole driver. The find20 count rides
+  // the repr: Option[Match] takes the nullable-pointer niche, so one find
+  // allocates three objects where the boxed repr allocated four
+  // (find20 80 -> 60; the group count is unchanged).
   "reuse snapshot=1",
   "reuse isMatch20=20 hits=20",
-  "reuse find20=80 groups=40",
+  "reuse find20=60 groups=40",
   "reuse findAll20=160 pieces=60",
   "reuse repFirstNone20=40 same=20",
   "reuse liveFlat=true snapLen=1",

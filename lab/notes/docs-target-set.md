@@ -3,8 +3,9 @@
 > **Maintainer documentation.** The redesigned tree's document list: one
 > line per surviving document, the redundancy pairs the cut resolves,
 > the four-surface layout, and every deletion that moves a pin test
-> (named). Derived from the complete 130-file markdown inventory in
-> `docsinv-2026-12-31.md`, re-verified on `master` @ `479dd457a`
+> (named). Derived from the complete 130-file markdown inventory taken
+> 2026-12-31 (the survey retired with the planning-note class), re-verified
+> on `master` @ `479dd457a`
 > (2026-12-31); the deletions re-checked by existence and grep today.
 > This note dies with the planning-note class in the cut-day wave.
 
@@ -89,12 +90,14 @@ resolution below.
   perf-survey, perf3-findings, rc-unswitch-sibling-homing, relaxsimd,
   std-iter-lazy, std-string-append-sites, stdalg-census, strhash-map,
   suggest-quadratic, tailcall, threads, tierbudget, toolchain-findings,
-  typed-funcrefs, typed-vectors, vec, wasmopt, fuzz-campaign if the
-  owner keeps it as evidence).
-- Deleted with the cut: the planning and process class
+  typed-funcrefs, typed-vectors, vec, wasmopt).
+- Already retired, the 2026-12-31 wave-1 cleanup: the superseded
+  surveys and process notes (`docsinv-2026-12-31.md`,
+  `docs-redesign-map.md`, `ready-cut-remaining.md`, `covgaps-2026-12-31.md`,
+  `release-gates-dryrun-2026-12-31.md`, `fuzz-campaign-2026-12-31.md`,
+  `fuzz-findings-2026-12-31.md`).
+- Deleted with the cut: the remaining planning and process class
   (`owner-decisions-2026-12-27.md`, `release-prep-2026-12.md`,
-  `docs-redesign-map.md`, `ready-cut-remaining.md`,
-  `docsinv-2026-12-31.md`, `release-gates-dryrun-2026-12-31.md`,
   `matrix-retake-runbook-2026-12-31.md` once its take lands,
   `changelog-unreleased-sweep-parking.md` at the fold,
   `walls-retake-2026-12-26-partial.md` with its quiet take, and this
@@ -150,7 +153,7 @@ This is the checkable list (all verified present today):
 | `docs/RELEASE-READINESS.md` | `tools/census.test.mjs` (the skip list, `:97`); `tools/doc-drift.test.mjs` (the maintainer list at `:135`, the header comment at `:31`); `tools/release-gates.test.mjs` (the file-lockstep leg names the pair); `docs/release-gates.md:175` (the pointer); `CONTRIBUTING.md:75,92` |
 | `lab/notes/owner-decisions-2026-12-27.md` | `tools/census.test.mjs:102` (the skip list) |
 | `todo.md` | `tools/prose-audit.mjs` (the scope comment, `:24`); `tools/census.test.mjs` (the header comments, `:26,:82`); `README.md:309`; `CONTRIBUTING.md:41-42` |
-| the planning-note class (`docs-redesign-map.md`, `ready-cut-remaining.md`, `docsinv-2026-12-31.md`, this note and its companion) | none — grep-verified zero live consumers; the census's exempt-by-name rows do not name them |
+| this note and its companion (`cut-plan-0.1.0.md`, `ecode-renumber-map.md` at the cut-day wave; the superseded surveys — the inventory, the redesign playbook, the step survey, the dry run, the coverage-gap and fuzz process notes — already left in the 2026-12-31 wave-1 cleanup) | none — grep-verified zero live consumers; the census's exempt-by-name rows do not name them |
 | `CHANGELOG.md`'s `[Unreleased]` (the fold, not a deletion) | `packages/site/test/site.test.mjs:4212-4287` (the changelog shape pins re-key) |
 | the superseded measurement records (conditional on the optimizer record's fold-forward choice) | `tools/walls-retake.test.mjs` (the walls-ledger coverage law — deleted records' rows go too); `tools/lab.test.mjs`; `spec/internals/optimization-ir.md`'s decision history (the citations die with the re-voice) |
 | `lab/numerics/README.md`'s transitional marker paragraph + the table files' marker fields | `tools/numerics.test.mjs` (the stale-marker guard, `:391-404`) — rides the matrix take's landing, not the cut |

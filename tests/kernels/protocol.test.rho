@@ -19,10 +19,16 @@
 // minimum's corners, and the saturating chain clamps at every integer
 // row's own bounds. The arithmetic set never instantiates over the mask
 // row: bool implements Cell and nothing else, and that absence is the
-// tools leg's negative pin.
+// tools leg's negative pin. THE BOTH-UNITS PIN: the suite imports
+// std/checked beside the protocol — the widths carry the checked unit's
+// receiver members (`saturatingAdd` on i32/i64) beside the protocol's
+// generic defaults under the defaults' own `addSaturating`/`subSaturating`/
+// `mulSaturating` names, the member-name law's one-name-per-type
+// disjointness held while both units are in the module set.
 
 import "kernels/markers";
 import "kernels/protocol";
+import "std/checked";
 import "std/complex";
 import "std/test";
 
@@ -63,9 +69,9 @@ fn loadCellT[T: protocol.Cell](buf: Array[T.Store], i: i32) -> T {
 /// row cannot produce it (255 + 1 wrapping to 0 lands the chain at 254,
 /// never 253), so the answer pins the clamp law itself.
 fn satChainT[T: protocol.Integer](max: T, one: T, three: T) -> T {
-  let bumped = T.saturatingAdd(max, one);
-  let floored = T.saturatingSub(T.saturatingSub(bumped, three), three);
-  return T.saturatingAdd(T.saturatingAdd(floored, three), one);
+  let bumped = T.addSaturating(max, one);
+  let floored = T.subSaturating(T.subSaturating(bumped, three), three);
+  return T.addSaturating(T.addSaturating(floored, three), one);
 }
 
 /// The checked pair at the row's corner: the signed rows pass MIN and
@@ -113,7 +119,7 @@ fn checkedCornerT[T: protocol.Integer](minV: T, negOne: T, one: T) -> i32 {
 /// One saturating mul through the protocol face, one generic spelling
 /// for the concrete rows' corner checks.
 fn satMulT[T: protocol.Integer](a: T, b: T) -> T {
-  return T.saturatingMul(a, b);
+  return T.mulSaturating(a, b);
 }
 
 /// The saturating mul at the signed minimum: the minimum's magnitude is
@@ -273,6 +279,16 @@ fn scalarChecks(mut s: test.Suite) {
     "u64's checked corner (no overflow corner, the divisor law scores)",
     14,
     checkedCornerT[u64](0, 18446744073709551615u64, 1),
+  );
+
+  // The both-units pin: std/checked's receiver face answers beside the
+  // protocol's generic defaults in this very module — the receiver name
+  // is checked's, the defaults' names the protocol's, one member name
+  // per type across the user traits.
+  s.eq(
+    "the checked receiver face answers beside the protocol's defaults",
+    2147483647,
+    2147483647.saturatingAdd(1),
   );
 
   // The saturating mul's MIN corners at the two signed rows (the narrow

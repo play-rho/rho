@@ -260,12 +260,15 @@ and every heap lever below is prospective.
   here: 99p boxed → 66p inline, **-33% pages against the -25% gate**, the
   ~65-66p prediction paid exactly; the one 32 B-stride buffer fills the
   4 MiB class (the in-block waste is 1 MiB — class sizes are landed law).
-- **20-option-struct-100k** (105p, live 0, unchanged by the landing) —
-  the measured basis the nullable-pointer `Option` design note lacks:
-  100k live `Option[S3]` = Some still boxes. Effective cost 44 B/element
-  (16 B wrapper + 24 B pointee + 4 B slot; law column 40 B for the two
-  objects). The wrapper is 36% of the element's bytes — this row is the
-  ranked lever still open.
+- **20-option-struct-100k** (74p, live 0 — was 105p before the
+  nullable-pointer landing) — 100k live `Option[S3]` = Some. The
+  nullable-pointer repr deletes the wrapper (0 is None, the payload
+  pointer is Some), so the element is the pointee alone: 24 B pointee +
+  4 B slot = 28 B/element (law column 24 B, one object per element — the
+  pre-niche law read 44 B across two objects). **-29.5% pages against
+  the -25% gate**, two consecutive clean runs (74p/74p, live 0, ret 0;
+  the record rides `lab/results/option-niche-gate.json`). The wrapper
+  was 36% of the element's bytes — this lever is LANDED.
 
 ## Standing lever verdicts
 
@@ -329,20 +332,37 @@ says so at E0217.
 The non-pow2-straddle answer rides with the enabler below (the array
 grow-to-class cap fill); the landing scoped its claim without it.
 
-### Design note first: nullable-pointer `Option[heapT]` (niche optimization)
+### Landed: nullable-pointer `Option[heapT]` (the niche repr)
 
-`Option[String]`/`Option[SomeStruct]` could be the bare pointer (None = 0):
-it deletes the entire wrapper (probe 20 measures the wrapper at 16 of the
-element's 44 B, 36%; deleting it gives 44 -> 28 B/element, **-36% law
-bytes**; predicted pages on 20 ~-25-30%, to be re-measured at landing).
-But it splits the Option ABI by payload heapness (locals, params,
-returns, struct fields, map values all need two shapes), interacts with RC
-(None needs no drop — simpler; Some is the pointer itself), and cannot help
-`Option[i32]` (0 is a valid payload) or `Result` (Err needs a carrier). The
-biggest Option win available; also the biggest design. The gate: design
-note first, then land behind probe 20's re-measurement. Packed tags and
-this lever compose (the niche only fires when the payload is heap — the
-tag word's variant half stays for scalar-payload enums).
+The design note (`lab/notes/option-niche-design.md`) is the spec, landed
+behind its own gate: probe 20 re-measured **105p -> 74p, -29.5% pages
+against the -25% gate** (74p/74p on two consecutive clean runs, live 0,
+ret 0 — the record names the commands and the differential's
+classification: `lab/results/option-niche-gate.json`). The repr is a
+semantic split at three IR-op emit cases, not a signature split: every
+position keeps its word width and `isHeap` stays true, so the RC
+machinery needs no correctness change and a None word costs zero RC
+work. The stamp fires on the compiler-provided `Option[heapT]`
+instantiations whose payload domain excludes 0 — `Option[i32]` was
+already inline (nothing allocates), `Result` refuses structurally, user
+generic enums never stamp, and the two refusals the landing added to the
+note's own list: **`Option[weak[T]]` keeps the boxed wrapper** (the
+disposal walk dispatches strong-vs-weak per slot type, and the boxed
+form's second hop is what carried the payload's weak flag to the walk —
+the niche would erase it), and **every instantiation a runtime
+helper-built Option reaches declines** (the table lookups' `rho_map_get`
+family, `rho_read_line`, the strict `rho_str_from_bytes` bake the boxed
+shell — the declension's boundary walk covers them). The boundary
+declension keeps every host-readable surface byte-identical: the
+`rho_abi` option record, the `.d.ts` text and `RHO_ABI_MINOR` hold, and
+an exported `Option[S3]` compiles with the boxed repr its record spells.
+Law bytes: -36%/element (44 -> 28); module bytes move a few hundred
+bytes down (the Some sites lose their `rho_alloc` calls). The
+incremental reuse layer's fingerprint folds the toolchain version, so a
+cross-version cache cannot serve stale boxed bytes. The adversarial
+probe net lives in `packages/compiler/test/option-niche-probes.test.ts`
+and `mem/opt-niche-struct-100k` / `mem/opt-niche-nested-somenone` in
+claimcheck.
 
 ### Enabler: array-buffer grow-to-class cap fill (the string lever's law, generalized)
 

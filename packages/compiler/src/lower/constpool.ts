@@ -287,6 +287,21 @@ class ConstPoolBuilder {
 
   private emitEnum(parent: ConstPoolObject, value: Extract<ConstValue, { k: "enum" }>): number {
     const def = value.type.def;
+    // A NICHE Some folds to the PAYLOAD object only — the wrapper's 16 B
+    // never enter the pool, and the mention's constAddr answers the
+    // pointee's own address (the same immortal-object law: the pointee
+    // carries the rc/tag header, dup/drop through the mention are no-ops,
+    // and the pruning walk roots it by the same mention). A niche None never
+    // reaches the builder — the mention site answers 0 before any pool
+    // record exists — so a nullary value here is error recovery; refuse it
+    // loudly rather than lay a wrapper object the repr deletes.
+    if (def.niche === true) {
+      const nicheVariant = def.variants[value.variantIndex]!;
+      if (nicheVariant.slots.length === 0 || value.payloads[0] === undefined) {
+        throw new Error("internal: niche-Option None constant reached the pool builder");
+      }
+      return this.addrOfValue(parent, value.payloads[0]!);
+    }
     const variant = def.variants[value.variantIndex]!;
     const { addr, offset } = this.place(8, def.size);
     const self: ConstPoolObject = { offset, deps: [], bytes: [] };
