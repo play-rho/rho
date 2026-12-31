@@ -458,7 +458,11 @@ stays rejected.
 "Truncate, saturate" means the float is cut toward zero and clamped at the target's
 bounds instead of wrapping: `3.9 as i32` is `3`, `1.5e20 as i32` is `2147483647`, and
 NaN becomes `0`. Float-to-byte saturates first and then clamps, so `300.9 as byte` is
-`255`, never a wrapped `44`. Every other pair — including anything that is not a numeric
+`255`, never a wrapped `44`. Where the float cells saturate, the `low 8 bits` cells
+truncate silently: the high bits drop with no diagnostic — `256 as byte` is `0`, and the
+astral char keeps only the scalar's low 8 bits, so `'𝄞' as byte` (U+1D11E) is `30`,
+neither the code point nor the UTF-8 encoding's first byte. A cast that must not
+wrap this way range-checks before it casts. Every other pair — including anything that is not a numeric
 type, `byte` or `char` on either side, and function types — is rejected by the checker,
 with the conversion impls named as the escape hatch (below).
 

@@ -657,6 +657,45 @@ fn main() -> i32 { D }`;
   });
 });
 
+describe("comptime: the step budget's honest default", () => {
+  // A six-statement while body: each pass costs a handful of steps, so the
+  // pass count brackets the shipped number directly.
+  const spin = (n: number): string => `fn spin() -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < ${n} {
+    s += i;
+    i += 1;
+  }
+  s
+}
+const T: i32 = comptime spin();
+fn main() -> i32 { T }`;
+
+  it("the shipped 4,000,000-step default bites without explicit options, naming the number", () => {
+    // No [build.comptime] section anywhere: the checker's own default is
+    // the wall. 600,000 passes ride past 4,000,000 steps and the refusal
+    // carries the shipped number in its text.
+    expectDiags(spin(600000), [{ code: "E0211", fragment: "exceeded the step budget (4000000 steps" }]);
+  });
+
+  it("half a million passes stay under the same default and answer", async () => {
+    // The boundary sits where the shipped number says it does: the same
+    // shape at 500,000 passes folds under the default and main answers the
+    // wrapped i32 sum.
+    assert.equal(check(spin(500000), {}).ok, true);
+    const total = (500000n * 499999n) / 2n;
+    await expectMain(spin(500000), Number(BigInt.asIntN(32, total)));
+  });
+
+  it("an operator-raised ceiling lifts the same source past the default", async () => {
+    // The [build.comptime] max-steps law on the exact program the shipped
+    // default refused: 20,000,000 steps fold it, leak-free.
+    const total = (600000n * 599999n) / 2n;
+    await expectMain(spin(600000), Number(BigInt.asIntN(32, total)), { maxSteps: 20_000_000 });
+  });
+});
+
 describe("comptime: the callee and the constants of other modules", () => {
   it("a comptime callee defined in another module reads its own constants", async () => {
     const { value, live } = await runProject(

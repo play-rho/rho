@@ -968,6 +968,28 @@ describe("collections: iteration rejections", () => {
     );
   });
 
+  it("the Set surface is spelling-locked: the 'insert' near-miss refuses by the no-method voice", () => {
+    // `insert` is the name the neighboring languages write first; the
+    // surface carries `add`. The refusal is the plain no-method line with
+    // the instantiation named — no suggestion clause rides it, so the row
+    // holds the exact voice a newcomer meets.
+    const result = check(
+      `
+      fn main() -> i32 {
+        let mut s: Set[i32] = Set.new();
+        s.insert(3);
+        0
+      }
+    `,
+    );
+    assert.equal(result.ok, false, "expected the program to be rejected");
+    const hits = result.diagnostics.filter(
+      (d) => d.severity === "error" && d.message === "type 'Set[i32]' has no method 'insert'",
+    );
+    assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
+    assert.equal(hits[0]!.code, "E0230");
+  });
+
   it("rejects map_keys over a non-map", () => {
     // The gated vocabulary's free-call law: the bare primitive refuses with
     // the twin named (the surface voice for `s.keys()` on a Set is the

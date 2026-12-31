@@ -211,6 +211,30 @@ describe("traps: integer division fault (kind 3)", () => {
     assert.equal(value, 0);
   });
 
+  it("i64 MIN / -1 faults through the same overflow check, wide divisor and all", async () => {
+    const rec = await trapRecord(`fn main() -> i64 {
+  let m: i64 = -9223372036854775807i64 - 1;
+  let d: i64 = 0 - 1;
+  m / d
+}`);
+    assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+    assert.equal(rec.index, -1, "the divisor");
+    // The record's length word is the dividend's LOW 32 bits: i64 MIN's low
+    // word reads back 0 — the fault record stays a 32-bit window on a wide
+    // dividend, so only the divisor and the site identify this corner.
+    assert.equal(rec.length, 0, "the dividend's low 32 bits (i64 MIN's low word)");
+    assert.ok(rec.offset > 0);
+  });
+
+  it("i64 MIN % -1 runs clean: the remainder law holds wide", async () => {
+    const value = await runMain(`fn main() -> i64 {
+  let m: i64 = -9223372036854775807i64 - 1;
+  let d: i64 = 0 - 1;
+  m % d
+}`);
+    assert.equal(value, 0n);
+  });
+
   it("a byte division by zero faults through the same kind", async () => {
     const rec = await trapRecord(`fn main() -> i32 {
   let b: byte = 200;
