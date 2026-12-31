@@ -873,16 +873,13 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
-  `lab/results/oir-baseline-2026-12-31.json`, re-taken after the
-  counting cures moved the none-level RC spelling, the day's backend
-  cures and the facts-precision change moved the recorded module
-  hashes, the lowering cures re-spelled every compilable module's
-  bytes, and the corpus grew the fft-spectrum example and its test —
-  then re-recorded once more when the first re-take's hash column
-  turned out to ride a stale dist of a tree the lane does not contain
-  while every observable column agreed; the predecessor files carry
-  the supersededBy headers, and a face whose hash column predates the
-  normalized law migrates once through
+  `lab/results/oir-baseline-2027-01-01.json`, re-taken after the
+  guarded-inline-enum wave's byte-moving commits re-spelled every
+  compilable module's bytes and the construction walk learned the
+  wave's guarded release shapes (the loop-fresh rows' maybe-unwritten
+  releases and the tag-guarded bump kinds); the predecessor files
+  carry the supersededBy headers, and a face whose hash column
+  predates the normalized law migrates once through
   `tools/oir-parity-hashmigrate.mjs`). The census
   is a gate of its own: the sweep's `census-red`
   verdict fails the gate on a decline of any spelling over the whole

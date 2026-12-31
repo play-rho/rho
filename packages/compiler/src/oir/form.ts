@@ -1662,7 +1662,51 @@ class Builder {
         // keeps its read-before-write refusal, and a `dropField` still
         // refuses on the consumed state too (it dereferences the object to
         // reach the field — a null object has no field to release).
+        //
+        // A never-written row's release keeps the drop the original body
+        // spells: the pre-RC release law's maybe-unwritten rows (the
+        // loop-fresh fn-frame slots' per-iteration release, spelled on the
+        // body ends and brk/continue exits their first assignment does not
+        // reach) ride paths where the row still holds its wasm zero — and
+        // the RC op range-checks the address it reads (the string-literal
+        // pool's law: every address below the heap start is a no-op), so
+        // the emitted code releases nothing. The operand names the row (the
+        // legalize spells the drop from it); the env stays untouched — a
+        // consumed mark on a row with no definition would misdescribe the
+        // later reads there are none of. A row-cell join mark keeps the
+        // existing re-derive path below; a plain scalar row keeps the
+        // zero-init read path below too.
+        const row = this.slotTypes.get(raw.local);
+        const isRow = row !== undefined && (row.heap || groupTypeMembers(row.type) !== undefined);
+        if (isRow && this.envRead(raw.local) === undefined && this.envMark(raw.local) === undefined) {
+          push([this.deadValue(raw.local, true)], null);
+          return;
+        }
         const v = this.releaseRead(raw.local);
+        push([v], null);
+        this.envConsume(raw.local);
+        return;
+      }
+      case "dropGuarded": {
+        // The guarded twin of `drop`, and the NULL-SAFE release form by
+        // design: the op expands `rho_drop` under the variant tag's guard
+        // — `(mask >> tag) & 1` — then zeroes the word, so every env
+        // state reads the row's own cell and releases nothing stale. A
+        // live value rides the real release; a consumed row's zeroed cell
+        // (the move-out law's zero behind the delete marker) and a row
+        // the path never wrote (the wasm zero — the guard expands over
+        // tag zero and releases null) both spell the same null face.
+        // `rho_drop(null)` is the runtime's documented no-op. The plain
+        // `drop` keeps its stricter laws (the decision-1 net: a
+        // never-defined heap row's read is a bug, not a cell) — the
+        // guarded form's guard IS its own init check. The never-written
+        // face keeps the env untouched for the same reason the plain
+        // drop's does.
+        if (this.envRead(raw.local) === undefined && this.envMark(raw.local) === undefined) {
+          push([this.deadValue(raw.local, true)], null);
+          return;
+        }
+        const v = this.envRead(raw.local) ?? this.deadValue(raw.local, true);
         push([v], null);
         this.envConsume(raw.local);
         return;
@@ -1686,24 +1730,6 @@ class Builder {
         } else {
           push([], null);
         }
-        return;
-      }
-      case "dropGuarded": {
-        // The guarded twin of `drop`, and the NULL-SAFE release form by
-        // design: the op expands `rho_drop` under the variant tag's guard
-        // — `(mask >> tag) & 1` — then zeroes the word, so every env
-        // state reads the row's own cell and releases nothing stale. A
-        // live value rides the real release; a consumed row's zeroed cell
-        // (the move-out law's zero behind the delete marker) and a row
-        // the path never wrote (the wasm zero — the guard expands over
-        // tag zero and releases null) both spell the same null face.
-        // `rho_drop(null)` is the runtime's documented no-op. The plain
-        // `drop` keeps its stricter laws (the decision-1 net: a
-        // never-defined heap row's read is a bug, not a cell) — the
-        // guarded form's guard IS its own init check.
-        const v = this.envRead(raw.local) ?? this.deadValue(raw.local, true);
-        push([v], null);
-        this.envConsume(raw.local);
         return;
       }
       case "dropFieldGuarded": {
@@ -2017,10 +2043,12 @@ class Builder {
         return;
       }
       case "dropFieldGuarded": {
-        // The tag-guarded field release (the guarded enum's field
-        // overwrite site): the field's word releases under the variant
-        // guard while the group row lives on — the dropField twin, the
-        // row stays defined and unconsumed exactly as there.
+        // The tag-guarded twin of `dropField` (rc-insert's release of a
+        // struct field's embedded guarded enum before an overwriting
+        // storeField): a real read of the receiver's row, nothing consumed
+        // — the storeField's own case carries the row's state forward. It
+        // is only ever spelled where the receiver is allocated, so the
+        // never-written refusal readSlot throws is the standing law here.
         const operands = [this.readSlot(raw.local)];
         push(operands, null);
         return;
@@ -2038,11 +2066,13 @@ class Builder {
         // The tag-guarded word bump (rc-insert's guarded copy law): the
         // slot's own word gains a count under the element tag's variant
         // guard. No slot traffic in the value model — the count lives in
-        // the emitted code, never in the dataflow — so the spelling is
-        // verbatim like the dupReg bump. The member form reads the
-        // source group's row for the def-use edge (the expansion loads
+        // the emitted code, never in the dataflow — so the spelling rides
+        // the spelling verbatim like the dupReg bump. The member form reads
+        // the source group's row for the def-use edge (the expansion loads
         // the member word from src's memory); src stays owned — a member
-        // read never consumes the group.
+        // read never consumes the group. A never-written row's bump is the
+        // range check's no-op; the guard word is the slot's hidden state,
+        // never a tracked value.
         if (raw.src !== undefined) {
           const src = this.readSlot(raw.src);
           push([src], null);
