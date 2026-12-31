@@ -102,6 +102,24 @@ fn main() -> i32 {
   s.eq("i8 division truncates toward zero", -3, -7i8 / 2i8);
   s.eq("i8 remainder keeps the dividend's sign", -1, -7i8 % 2i8);
 
+  // The wide signed words carry the same truncation law, stated where the
+  // wrap rows live: the quotient rounds toward zero on both sign mixes,
+  // the remainder follows the dividend, and MIN % -1 stays 0 — the
+  // remainder never overflows. MIN / -1 is the one corner this file
+  // cannot run (it faults), and the compiler suite's fault records hold it.
+  s.eq("i32 -7 / 2 truncates toward zero to -3", -3, -7 / 2);
+  s.eq("i32 -7 % 2 keeps the dividend's sign", -1, -7 % 2);
+  s.eq("i32 7 / -2 truncates toward zero to -3", -3, 7 / -2);
+  s.eq("i32 7 % -2 keeps the dividend's sign", 1, 7 % -2);
+  let min32 = -2147483647 - 1;
+  s.eq("i32 MIN % -1 stays 0, never a fault", 0, min32 % -1);
+  s.eq("i64 -7 / 2 truncates toward zero to -3", -3i64, -7i64 / 2i64);
+  s.eq("i64 -7 % 2 keeps the dividend's sign", -1i64, -7i64 % 2i64);
+  s.eq("i64 7 / -2 truncates toward zero to -3", -3i64, 7i64 / -2i64);
+  s.eq("i64 7 % -2 keeps the dividend's sign", 1i64, 7i64 % -2i64);
+  let min64: i64 = -9223372036854775807i64 - 1;
+  s.eq("i64 MIN % -1 stays 0, never a fault", 0i64, min64 % -1);
+
   // Conversions: the signed narrow sign-extends into i64 and float, the
   // unsigned narrow zero-extends; the bit-pattern wraps are explicit — a
   // narrowing `as` reinterprets the two's-complement bits (wrap, never
