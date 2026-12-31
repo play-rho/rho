@@ -3477,6 +3477,20 @@
    "engines": "rho on V8 over the cured std tree, the JS twin beside",
    "reason": "the json kernel's post-cure phase attribution on the lane's tree; the residual's shares are the gap filing's evidence (loadavg 6.62 at start, walls carry weather)",
    "note": "full 22.99 ms with gen 7.1 and parse 13.08 split scan 3.85 / materialize 2.02 / member close 0.14 / node arrays and allocation 7.07 \u2014 the ~129k Json nodes' per-node allocation is the family's residual floor, the compiler lever the gap filing names"
+  },
+  {
+   "record": "oir-parity-optniche.json",
+   "kind": "dated-copy",
+   "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2026-12-31-corpuswiden.json --record (the differential gate's own run; the niche gate's take rode the --no-wasmtime spelling, wasmtime absent)",
+   "reason": "the Option niche repr's differential face, committed with the landing gate: the single pipeline over the whole 1110-program corpus at every opt level, SIMD on and off, every observable output held to the recorded oracle face -- re-taken by the one command in the record's runner field; parity is bytes, so the only walls inside are the compile A/B's and the sweep's seconds, load-labeled by the record's machine block",
+   "note": "RED at this take, by the era's construction: 280 divergences, every one kind none-level-bytes -- the recorded oracle's module hashes predate the repr and std's Option-bearing sources lower differently under the niche -- while every output face is clean (zero stdout, stderr, exit-status, trap or live-object divergence, zero compile errors, zero census reds); the none-level hash re-record is the batch gate owner's call (the gate record's differential.baseline names it), the output-face law the oir-flip pins hold"
+  },
+  {
+   "record": "option-niche-gate.json",
+   "kind": "dated-copy",
+   "harness": "lab/mem/run.mjs (the probe suite) under python3 tools/memwatch.py run, two consecutive full-suite runs plus the --only option and --only 15-result faces beside -- the record's commands block names each exact bounded command",
+   "reason": "the nullable-pointer Option repr's landing gate: probe 20 measured twice consecutively against the design note's <=78-page law (the audit's -25% floor on the 105p basis), the Option/Result family faces beside, the suites and claimcheck tallies and the differential face committed with the verdict -- a dated gate record, its wall ms context only (the page/live columns are load-independent), no re-take of its own",
+   "note": "verdict PASS: probe 20 reads 74 pages on both runs, live 0, ret 0 (-29.5% against the 105p basis, over the -25% floor), lawBytes 40 -> 24 per element with the wrapper's 16 B never allocating; the compiler fast suite 7842 tests 0 fail (the first run's one red a load-window wall pin, clean on the re-run), claimcheck GREEN=1091 RED=0, and the differential's 280 none-level-bytes divergences ride the oir-parity-optniche.json row beside"
   }
  ]
 }
