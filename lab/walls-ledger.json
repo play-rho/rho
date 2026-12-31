@@ -3389,6 +3389,38 @@
    "engines": "compile-and-run grid under two dists of one tree in one load window (the census's own row drivers, arms and rep counts)",
    "reason": "the inline body budget's re-measure curve: the budget that stops the wrapper-chain splices re-measured across the corpus's row drivers, the curve the cure's budget shape cites",
    "note": "the companion of wrapperchain-cure.json (the cure's own judgment row); the curve is the budget's measured basis, not a new default"
+  },
+  {
+   "record": "kernresid-probes.json",
+   "kind": "ab-eras",
+   "harness": "lab/kernresid-interleave-probe/ and lab/kernresid-magnitude-probe/ (V8, std/clock) with their -wt twins (wasmtime, the WASI clock seam) through `rho run`, one interleaved round set per probe, every candidate arm identity-gated against the scalar walk before any timing",
+   "engines": "rho on V8 and wasmtime on the cured tree, min-of-9-rounds rotated per round, one calibration reading at every round boundary",
+   "reason": "the record is the kernresid lane's residual probes' verdict committed with the cure \u2014 the interleave3 local-table walk and the magnitude seam spelling each proven byte-identical against the scalar walk (14 and 18 sizes, the float arms under two fills) before any timing, with the same-bytes copy control riding the interleave probe; the census's take on the final tree is where the rows' floors are judged",
+   "note": "the local tables land the interleave walk at the copy's own bandwidth in-probe (1.06x V8 / 1.19x wasmtime against the v128 window copy control; the committed struct arm 1.49x / 1.56x) and the two directions read equal in isolation; the seam spelling lifts the C64 modulus speedups past the 2.5 bar (3.04x / 3.05x); the V8 and wasmtime legs answered the same integers"
+  },
+  {
+   "record": "kernresid-ab-interleave.json",
+   "kind": "ab-eras",
+   "harness": "lab/numcure-ab.mjs \u2014 both kernels states (the --old tree beside the tree as it stands) riding the census's own row drivers, arms, rep counts, interleaved rotated rounds and min estimator in one load window",
+   "engines": "rho on V8 and wasmtime, the pre-cure master 88979c4f3 snapshot against the cured tree, calibration readings before every round",
+   "reason": "the record is the interleave cure's A/B verdict committed with the cure (the struct-carried tables against the local-table walk, the deinterleave and copy controls in the same windows); the census's take on the final tree is where the row's floors are judged",
+   "note": "interleave3Into kernels 0.2814 -> 0.1790 ms V8 and 5.586 -> 4.480 wasmtime with the scalar twins unchanged; the memoryBound multiples move 2.5535 -> 1.5869 V8 and 1.8095 -> 1.4839 wasmtime against the n-byte copy reference the join then read"
+  },
+  {
+   "record": "kernresid-ab-magnitude.json",
+   "kind": "ab-eras",
+   "harness": "lab/numcure-ab.mjs \u2014 both kernels states riding the census's own row drivers, arms, rep counts, interleaved rotated rounds and min estimator in one load window",
+   "engines": "rho on V8 and wasmtime, the pre-cure master 88979c4f3 snapshot against the cured tree, calibration readings before every round",
+   "reason": "the record is the magnitude seam cure's A/B verdict committed with the cure (the splat/withLane promote/transcribe/demote seam against the shuffle-vocabulary seam on all four magnitude rows); the census's take on the final tree is where the rows' floors are judged",
+   "note": "magnitudeC64 3.7503 -> 2.5189 ms V8 and 3.539 -> 2.824 wasmtime; magnitudeIntoC64 2.7639 -> 1.893 and 2.917 -> 2.385; the C128 rows' retake windows named where the walk already held"
+  },
+  {
+   "record": "resid3into-copyref.json",
+   "kind": "absolute",
+   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/numerics/numerics-run.mjs --records census --only kernels/bytes.interleave3Into --out-dir lab/results/resid3into-after --skip-rust --skip-consumers (the harness's --only subset, its exit law green: 0 unfiled findings, every wall a positive finite number; 3 healthy calibrated V8 rounds, 2 clocked wasmtime rounds)",
+   "engines": "rho on V8 and wasmtime 52.0.1, the walk and its same-bytes 3n copy reference in one take, the row's own rep counts (400 V8 / 16000 wasmtime), calibrations 0.978-0.993 healthy, load 3.38 4.45 5.43 at start",
+   "reason": "the bytes family's filed residual closed at the reference join: the interleave3Into row's memoryBound floor joined the n-byte copy (a third of the row's bytes each way) where its law names the memory copy of the same bytes \u2014 3n; the take measures the family copy op at 3n through the harness's new copyAt declaration and the row re-judges against the corrected baseline; the evidence take the lane's record cites, not a supersession of the census (the splice is surgical: one row's sizes block, the widened reference, the row's contract entry, the mappings)",
+   "note": "the row HOLDS the copy floor on both engines with the corrected baseline: memoryBound 0.6044 V8 / 0.5806 wasmtime against the 1.5 bar (the committed readings were 1.6995 / 1.6152 miss against the n-byte key), verdict promise-miss -> promise-holds, the committed tally 132 -> 133 pass and 43 -> 42 miss with the finding count unchanged; the widened reference scales per-byte linearly from the n-byte copy (15.7-15.8 GB/s V8, 20.9-21.4 GB/s wasmtime), ck=1566720 byte-identical across every arm, build, engine and every prior take of the row"
   }
  ]
 }
