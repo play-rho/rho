@@ -714,9 +714,14 @@ export type IrInstr =
    * yields a NON-OWNING copy of the field (a mut call's receiver step):
    * rc-insert keeps `heap: false` in the output but skips the `dupReg` and
    * never homes the destination — the reference the copy holds belongs to
-   * the caller's field slot, not to this frame.
+   * the caller's field slot, not to this frame. With `envBits` set, the read
+   * copies a GROUP's words out of a span whose owning count lives OUTSIDE
+   * this frame's slots (a closure env's capture span, a mut-capture cell):
+   * the destination is an untracked bit copy, and rc-insert marks it so the
+   * guarded group read out of it takes its own count (the embedded copy
+   * bump) instead of consuming the owner's reference.
    */
-  | { k: "loadField"; dst: number; local: number; offset: number; wasm: WasmVal; heap: boolean; borrowed?: boolean }
+  | { k: "loadField"; dst: number; local: number; offset: number; wasm: WasmVal; heap: boolean; borrowed?: boolean; envBits?: boolean }
   /** Load an enum payload slot from a borrowed local. */
   | { k: "loadPayload"; dst: number; local: number; slot: number; offset: number; wasm: WasmVal; heap: boolean; borrowed?: boolean }
   /** Store into a struct field of a borrowed local; src consumed. */

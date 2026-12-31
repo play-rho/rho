@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import { check, compile, instantiateRho } from "../src/index.js";
 import type { IrModule } from "../src/ir.js";
 
 /**
@@ -528,5 +528,230 @@ describe("inline enums: the two-layout law", () => {
     assert.equal(heapAllocations(result.ir, "mid"), 0);
     assert.equal(heapAllocations(result.ir, "outer"), 0);
     await runMain(src, 2);
+  });
+
+  // The self-reference refusal: an enum whose payload closure reaches the
+  // enum's own def (`Json.Cell(Json)`, a cycle through value structs) has no
+  // finite flat member list, so the INLINE lever refuses it and the whole
+  // family keeps the boxed layout, whose slots measure payload pointers.
+  // The stamp sites are order-independent — the collection re-layout and the
+  // final sweep both refuse, whichever member laid out first.
+  it("keeps a self-referential family boxed and correct", async () => {
+    await runMain(
+      `
+      enum Json { Null, Int(i32), Cell(Json) }
+      fn depth(j: Json) -> i32 {
+        return match j {
+          Json.Null => 1,
+          Json.Int(_) => 1,
+          Json.Cell(inner) => 1 + depth(inner),
+        };
+      }
+      fn main() -> i32 {
+        let j = Json.Cell(Json.Cell(Json.Int(5)));
+        return depth(j);
+      }
+    `,
+      3,
+    );
+    // A cycle THROUGH a value struct refuses the same way: A's payload is a
+    // value struct whose field is A again — the flat list would never end.
+    await runMain(
+      `
+      enum A { X(B), Stop }
+      struct B { a: A }
+      fn sum(a: A) -> i32 {
+        return match a {
+          A.X(b) => 1 + sum(b.a),
+          A.Stop => 0,
+        };
+      }
+      fn main() -> i32 {
+        let v = A.X(B { a: A.X(B { a: A.Stop }) });
+        return sum(v);
+      }
+    `,
+      2,
+    );
+  });
+
+  // An ACYLCIC payload enum with a heap-payload variant beside scalar
+  // variants keeps the guarded inline layout: the boxed payload rides the
+  // guarded handle word, the refusal answers only for true cycles.
+  it("keeps an acyclic guarded family inline", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      fn get(h: Hold) -> i64 {
+        return match h {
+          Hold.Some(n) => n.v as i64,
+          Hold.None => 0 - 1,
+          Hold.Pair(w) => w,
+        };
+      }
+      fn main() -> i32 {
+        let h = Hold.Some(Node { v: 21 });
+        let p = Hold.Pair(9 as i64);
+        let n = Hold.None;
+        let mut acc = 0;
+        acc += get(h) as i32;
+        acc += get(p) as i32;
+        acc += get(n) as i32;
+        return acc;
+      }
+    `,
+      21 + 9 - 1,
+    );
+  });
+});
+
+describe("inline enums: the embedded guarded capture", () => {
+  // The shapes the type law allows: a value struct (through any finite
+  // depth of value-struct members) over a guarded inline enum, captured
+  // whole by an ordinary closure. The env span owns the group's words, so
+  // the closure drop arm releases every embedded handle word depth-first
+  // under its own group's tag — the uncured tree leaked the Node here
+  // (live == 1 after main) whenever the closure read no enum member, and
+  // dropped it early (before a second read) when it did. `runMain`'s
+  // zero-live pin plus the RC balance are the leak law.
+
+  it("releases a captured struct's embedded payload the closure never reads", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let cap = Cap { e: Hold.Some(Node { v: 7 }), n: 3 };
+        let f = fn() -> i32 { return cap.n; };
+        return f() + f();
+      }
+    `,
+      6,
+    );
+  });
+
+  it("releases a nested capture's embedded payload depth-first", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      value struct Outer { cap: Cap, m: i32 }
+      fn main() -> i32 {
+        let o = Outer { cap: Cap { e: Hold.Some(Node { v: 11 }), n: 3 }, m: 1 };
+        let f = fn() -> i32 { return o.cap.n + o.m; };
+        return f();
+      }
+    `,
+      4,
+    );
+  });
+
+  it("releases a mut capture's cell-held embedded payload", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let mut cap = Cap { e: Hold.Some(Node { v: 7 }), n: 3 };
+        let f = fn() -> i32 { return cap.n; };
+        let a = f();
+        let b = f();
+        return a * 100 + b;
+      }
+    `,
+      303,
+    );
+  });
+
+  it("keeps the loop's per-iteration reads balanced", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let cap = Cap { e: Hold.Some(Node { v: 3 }), n: 3 };
+        let f = fn() -> i32 {
+          return match cap.e {
+            Hold.Some(node) => node.v,
+            Hold.None => 0,
+            Hold.Pair(w) => w as i32,
+          };
+        };
+        let mut acc = 0;
+        for mut i in 0..5 {
+          acc += f();
+        }
+        return acc;
+      }
+    `,
+      15,
+    );
+  });
+
+  // The positive-value pin with the drop count: two reads of the captured
+  // enum through the closure — each read's copy takes its own count (the
+  // embedded copy bump), the copy's release consumes it, and the env's
+  // death releases the env's own — so the values stay exact, the handle
+  // dies exactly once (one NODE-DROP, at the env's death), and a second
+  // read answers the still-live payload.
+  it("reads the captured enum exactly twice and drops the payload once", async () => {
+    const src = `
+      struct Node { v: i32 }
+      impl Drop for Node {
+        fn drop(mut self) { print("NODE-DROP"); }
+      }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let cap = Cap { e: Hold.Some(Node { v: 7 }), n: 3 };
+        let f = fn() -> i32 {
+          return match cap.e {
+            Hold.Some(node) => node.v,
+            Hold.None => 0,
+            Hold.Pair(w) => w as i32,
+          };
+        };
+        let a = f();
+        let b = f();
+        return a * 100 + b;
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+    let stdout = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      stdout += t;
+    });
+    assert.equal((instance.exports["main"] as () => number)(), 707);
+    assert.equal(stdout, "NODE-DROP", `the payload drops exactly once, got: ${stdout}`);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  // The boundary the cure states: a value struct whose members reach a
+  // guarded enum cannot ride a fixed array or a growable array slot — the
+  // type law refuses both spellings (E0219), so the walk never meets one.
+  it("refuses the array shapes the walk need not handle", () => {
+    const prefix = `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+    `;
+    for (const src of [
+      `${prefix}\n fn main() -> i32 { let xs = [Cap { e: Hold.None, n: 1 }; 2]; return xs[0].n; }`,
+      `${prefix}\n fn main() -> i32 { let xs: Array[Cap] = Array.new(); return 0; }`,
+    ]) {
+      const res = check(src);
+      assert.equal(res.ok, false, `expected a compile error: ${src}`);
+      assert.ok(
+        res.diagnostics.some((d) => d.severity === "error" && d.code === "E0219"),
+        `expected E0219, got: ${JSON.stringify(res.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
+      );
+    }
   });
 });

@@ -41,6 +41,7 @@ import {
   enumVariantIndex,
   isFormattable,
   isHeap,
+  isInlineEnum,
   isVecValue,
   isValueStruct,
   typeName,
@@ -124,11 +125,16 @@ return class extends Base {
    * type except function values (which have their own object convention) and
    * weak references (not an impl receiver). Primitives qualify only when they
    * are heap-allocated (string); numbers and bool stay out — their impl
-   * methods expect a pointer receiver the box does not have.
+   * methods expect a pointer receiver the box does not have. An ENUM
+   * qualifies on either layout: the box-at-the-cast lever spells an inline
+   * enum's group into the carrier's capture span member-wise (the method
+   * value env's own law), so the vtable carrier needs no heap identity from
+   * the value itself — the dyn box IS the identity.
    */
   dynUpcastable(type: RhoType): boolean {
+    if (type.kind === "enum") return true;
     if (!isHeap(type)) return false;
-    return type.kind === "struct" || type.kind === "enum" || type.kind === "prim";
+    return type.kind === "struct" || type.kind === "prim";
   }
 
   /**
@@ -157,6 +163,25 @@ return class extends Base {
       if (mismatch) {
         this.error(
           `method '${req.name}' of the impl '${traitName} for ${typeName(concreteType)}' does not match the trait's parameter types; the trait object's vtable would forward the wrong types`,
+          span,
+          "E0231",
+        );
+        return undefined;
+      }
+      // A mut requirement's dyn dispatch is the borrowed view: the impl
+      // method mutates through the receiver the box hands it, and for a HEAP
+      // payload that view is the shared object — the write lands in the box's
+      // payload. An INLINE enum's box stores the VALUE member-wise (the
+      // capture-span lever), and a group crosses the call ABI by value —
+      // there is no place the borrowed dispatch could write the mutation
+      // back to, so a requirement spelling 'mut self' would silently lose
+      // every write. The same law refuses a mut method value over a group
+      // receiver (E0217, no cell to capture). The box refuses; taking the
+      // requirement by value or boxing a heap type (a struct wrapping the
+      // enum) are the named cures.
+      if ((req.params[0]?.mutSelf === true || sig.mutSelf === true) && isInlineEnum(concreteType)) {
+        this.error(
+          `cannot use '${typeName(concreteType)}' as 'dyn ${traitName}': trait '${traitName}' requires '${req.name}' to take 'mut self', and an inline enum's trait-object box stores the value member-wise — the borrowed dispatch has no place to write the mutation back to, so the requirement's writes would be lost. Take the requirement by 'self', or hold the enum in a heap struct and box that`,
           span,
           "E0231",
         );

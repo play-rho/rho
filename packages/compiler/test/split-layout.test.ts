@@ -239,8 +239,14 @@ describe("the split packages' layout law", () => {
           // dependencies registered at their own collection) grew mono.ts's
           // collectFnSignatures by the rank sort and its law comment; the
           // rank helper itself lives in impls.ts.
-          lines <= 2925,
-          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2925; the monolith is reforming`,
+          // +20 more (2925 → 2945): the dyn-box lever moved the inline
+          // enum's "dyn box" carrier from the refusal sets to the lawful
+          // side — refuseInlineEnumPlacement gained the lawful case with its
+          // law comment and both refusal-set doc blocks name the box lever
+          // and the mut requirement's own refusal (2940 lines measured on
+          // this union).
+          lines <= 2945,
+          `${join(dir, f)} is ${lines} lines — the split's ceiling is 2945; the monolith is reforming`,
         );
       }
     }

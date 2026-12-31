@@ -1,7 +1,7 @@
 // The disposal walk: rho_drop's iterative type-tag-driven drop and its child walker.
 
-import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, EnumType, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, UnboxedArrayShape, groupReachesGuardedEnum, inlineEnumGuardSlots, type GuardedGroupArrayShape } from "../../types.js";
-import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_LOAD, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_HALF_TYPE_TAG, ARRAY_HEAP_TYPE_TAG, ARRAY_TYPE_TAG, ARRAY_WIDE_TYPE_TAG, BYTES_TYPE_TAG, EnumType, MAP_KHEAP_TYPE_TAG, MAP_KVHEAP_TYPE_TAG, MAP_TYPE_TAG, MAP_VHEAP_TYPE_TAG, SET_HEAP_TYPE_TAG, SET_TYPE_TAG, STRING_TYPE_TAG, TYPE_TAG_LOW_MASK, TYPE_TAG_OFFSET, UnboxedArrayShape, groupReachesGuardedEnum, groupTypeMembers, inlineEnumGuardSlots, valueStructFieldSpan, type GuardedGroupArrayShape, type RhoType } from "../../types.js";
+import { BLOCK_VOID, OP_BLOCK, OP_BR, OP_BR_IF, OP_BR_TABLE, OP_CALL, OP_ELSE, OP_END, OP_GLOBAL_GET, OP_GLOBAL_SET, OP_I32_ADD, OP_I32_AND, OP_I32_CONST, OP_I32_EQ, OP_I32_EQZ, OP_I32_GE_S, OP_I32_LOAD, OP_I32_LT_U, OP_I32_MUL, OP_I32_NE, OP_I32_OR, OP_I32_SHL, OP_I32_SHR_U, OP_I32_STORE, OP_I32_SUB, OP_I32_WRAP_I64, OP_I64_CONST, OP_I64_LOAD, OP_I64_STORE, OP_IF, OP_LOCAL_GET, OP_LOCAL_SET, OP_LOCAL_TEE, OP_LOOP, OP_RETURN } from "./ops.js";
 import { ByteWriter, encodeLocals, ValType } from "../encoder.js";
 import { DROP_STACK_BASE, DROP_STACK_TOP, GC_REG_BYTES, GC_STATE_DEAD, GLOBAL_LIVE_OBJECTS, HT_OBJ_SIZE, STR_CAP, STR_CAP_MASK, STR_DATA } from "./layout.js";
 import { FN_RHO_CLASS_INDEX, FN_RHO_CLASS_SIZE, FN_RHO_DROP_CHILD, FN_RHO_DROP_PUSH, FN_RHO_WEAK_DROP } from "./ordinals.js";
@@ -9,6 +9,89 @@ import { IrModule } from "../../ir.js";
 import { dropHookIndices, gcEmit, rt } from "./state.js";
 import { emitAllocLogRemoveCall, emitDropBufferPush, emitDropCtrlPush, emitDropHashTableSlots, emitFreeListPush, emitNotHeapObject, emitStatsFreeCall } from "./alloc.js";
 import { emitFreeStrIndex } from "./strings.js";
+
+/**
+ * One embedded guarded handle word a non-heap group span carries, resolved
+ * to absolute offsets within that span: the release reads the embedded
+ * enum's tag word at `tagOffset` (member 0 of the embedded group's own
+ * span), tests the variant bit, releases the handle word at `offset` (the
+ * tag plus the guard's member offset; the wide slot's pointer rides its low
+ * word) and zeroes it.
+ */
+interface GuardedSpillSite {
+  tagOffset: number;
+  mask: number;
+  offset: number;
+  wide: boolean;
+}
+
+/**
+ * The guarded spill sites of a non-heap group type, depth-first over the
+ * shapes the type law allows: the type is itself a guarded inline enum (its
+ * guards at `base`), or a value struct whose members reach one (each
+ * embedding guarded member recurses at its own span offset — struct in
+ * struct to any finite depth; the eligibility law's cycle refusal bounds
+ * the walk). Fixed arrays never appear: a fixed array whose element reaches
+ * a guarded enum is refused at the spelling (E0219, the type expression and
+ * both element carriers), so no lawful type names one here — the walk
+ * answers no sites for one. Guard-free types answer [] and cost nothing:
+ * the sites are computed once per arm at emission, and an empty plan emits
+ * no code, byte-identical to the pre-closure shape.
+ */
+function guardedGroupSpillSites(type: RhoType, base: number, seen: Set<RhoType>): GuardedSpillSite[] {
+  if (seen.has(type)) return [];
+  seen.add(type);
+  if (type.kind === "enum") {
+    if (type.def.inline !== true) return [];
+    return inlineEnumGuardSlots(type.def).map((g) => ({ tagOffset: base, mask: g.mask, offset: base + g.offset, wide: g.wide }));
+  }
+  if (type.kind !== "struct" || type.def.value !== true) return [];
+  const members = groupTypeMembers(type);
+  if (members === undefined) return [];
+  const out: GuardedSpillSite[] = [];
+  for (const field of type.def.fields) {
+    if (!groupReachesGuardedEnum(field.type, new Set())) continue;
+    const span = valueStructFieldSpan(type.def, field.name);
+    const fieldBase = span !== undefined ? members[span.start]?.offset : undefined;
+    if (fieldBase === undefined) continue;
+    out.push(...guardedGroupSpillSites(field.type, base + fieldBase, seen));
+  }
+  return out;
+}
+
+/** The spill sites' shared emission shape: guard test, release, zero. */
+function emitGuardedSpillSites(w: ByteWriter, curLocal: number, sites: GuardedSpillSite[]): void {
+  for (const site of sites) {
+    // (if ((mask >> tag) & 1) ... end) — the mask pushes first (i32.shr_u's
+    // shift count is the stack top), then the tag word.
+    w.byte(OP_I32_CONST).s32(site.mask);
+    w.byte(OP_LOCAL_GET).u32(curLocal);
+    w.byte(OP_I32_LOAD).u32(2).u32(site.tagOffset >>> 0);
+    w.byte(OP_I32_SHR_U);
+    w.byte(OP_I32_CONST).s32(1);
+    w.byte(OP_I32_AND);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_LOCAL_GET).u32(curLocal);
+    if (site.wide) {
+      w.byte(OP_I64_LOAD).u32(3).u32(site.offset >>> 0);
+      w.byte(OP_I32_WRAP_I64);
+    } else {
+      w.byte(OP_I32_LOAD).u32(2).u32(site.offset >>> 0);
+    }
+    w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+    // The released word zeroes (its own width) so a stale handle cannot
+    // survive in the dying object.
+    w.byte(OP_LOCAL_GET).u32(curLocal);
+    if (site.wide) {
+      w.byte(OP_I64_CONST).s64(0n);
+      w.byte(OP_I64_STORE).u32(3).u32(site.offset >>> 0);
+    } else {
+      w.byte(OP_I32_CONST).s32(0);
+      w.byte(OP_I32_STORE).u32(2).u32(site.offset >>> 0);
+    }
+    w.byte(OP_END);
+  }
+}
 
 export function emitRhoDropChildBody(hasDropHooks: boolean): Uint8Array {
   // param: 0 = ptr; local: 1 = rc
@@ -512,7 +595,7 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
   // dying Drop structs stays as flat as the walk itself — depth is bounded
   // by the drop stack, never by recursion. A hook whose struct is only ever
   // constructed in dead code was not kept: its arm carries no call.
-  for (const s of [...module.structs, ...(module.cells ?? [])]) {
+  for (const s of module.structs) {
     const heapFields = s.fields.filter((f) => f.heap);
     // The GUARDED enum fields: an embedded guarded inline enum's handle
     // word releases under the field's own tag word ((mask >> tag) & 1 —
@@ -556,6 +639,65 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
             w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
             w.byte(OP_END);
           }
+        }
+      },
+    });
+  }
+
+  // The mutably-captured variables' CELLS (one-field heap structs, same
+  // layout shape as a struct — but a different ownership law): boxBinding
+  // MOVED the variable's value into the cell at the declaration (the
+  // frame's own rows consumed), so the cell's field owns its words and the
+  // cell's death releases them. A direct guarded enum field releases under
+  // its own tag (the struct law above), and a field whose VALUE STRUCT
+  // members embed a guarded enum releases depth-first under each
+  // embedding's tag — the closure env's capture-span law, one header
+  // deeper. Ordinary heap structs stay out: their value-struct fields carry
+  // bit copies whose owning count lives in the constructing frame's slots
+  // (the construction's member temps), so the struct arm must not release
+  // what it does not own.
+  for (const c of module.cells ?? []) {
+    const heapFields = c.fields.filter((f) => f.heap);
+    const guardedFields: { f: (typeof c.fields)[number]; slots: ReturnType<typeof inlineEnumGuardSlots> }[] = [];
+    for (const f of c.fields) {
+      if (f.heap || f.type.kind !== "enum" || f.type.def.inline !== true) continue;
+      const slots = inlineEnumGuardSlots((f.type as EnumType).def);
+      if (slots.length > 0) guardedFields.push({ f, slots });
+    }
+    const embeddedFields = c.fields
+      .map((f) => ({ offset: f.offset, sites: f.type.kind === "struct" ? guardedGroupSpillSites(f.type, f.offset, new Set()) : [] }))
+      .filter((s) => s.sites.length > 0);
+    arms.push({
+      tag: c.typeId,
+      emit: () => {
+        w.byte(OP_I32_CONST).s32(c.size).byte(OP_LOCAL_SET).u32(8);
+        for (const f of heapFields) {
+          w.byte(OP_LOCAL_GET).u32(10);
+          w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
+          w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+        }
+        for (const { f, slots } of guardedFields) {
+          for (const g of slots) {
+            w.byte(OP_I32_CONST).s32(g.mask);
+            w.byte(OP_LOCAL_GET).u32(10);
+            w.byte(OP_I32_LOAD).u32(2).u32(f.offset >>> 0);
+            w.byte(OP_I32_SHR_U);
+            w.byte(OP_I32_CONST).s32(1);
+            w.byte(OP_I32_AND);
+            w.byte(OP_IF).byte(BLOCK_VOID);
+            w.byte(OP_LOCAL_GET).u32(10);
+            if (g.wide) {
+              w.byte(OP_I64_LOAD).u32(3).u32((f.offset + g.offset) >>> 0);
+              w.byte(OP_I32_WRAP_I64);
+            } else {
+              w.byte(OP_I32_LOAD).u32(2).u32((f.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+            w.byte(OP_END);
+          }
+        }
+        for (const { sites } of embeddedFields) {
+          emitGuardedSpillSites(w, 10, sites);
         }
       },
     });
@@ -658,9 +800,30 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
 
   // Closure objects with heap captures: their type tag is the capture
   // layout's id (see ClosureDef), and the capture slots are packed like
-  // struct fields, so the same load-and-drop scheme applies.
+  // struct fields, so the same load-and-drop scheme applies. A GUARDED
+  // group capture (a method value's inline-enum receiver) releases its
+  // handle words under the captured group's own tag word — the env span's
+  // memory slot at the capture offset, the dropFieldGuarded law's twin:
+  // `(mask >> tag) & 1` gates the release (a non-handle variant's word is
+  // raw scalar bits), the wide slot's pointer rides its low word, and the
+  // released word zeroes so a stale handle cannot survive in the dying
+  // object.
   for (const c of module.closures ?? []) {
     const heapCaptures = c.captures.filter((f) => f.heap);
+    const guardedCaptures = c.captures
+      .map((f) => ({ f, guards: f.type.kind === "enum" && f.type.def.inline === true ? inlineEnumGuardSlots((f.type as EnumType).def) : [] }))
+      .filter((g) => g.guards.length > 0);
+    // An EMBEDDED guarded capture: a capture whose type is a VALUE STRUCT
+    // holding (through any finite depth of value-struct members) a guarded
+    // inline enum. The capture span owns the group's words outright — the
+    // capture moved them in (the frame's rows consumed at allocClosure) and
+    // no other slot carries the count — so the env's death releases every
+    // embedded handle word under its own group's tag, depth-first, exactly
+    // once (the direct guarded capture above is the one-level face of the
+    // same law).
+    const embeddedCaptures = c.captures
+      .map((f) => ({ offset: f.offset, sites: f.type.kind === "struct" ? guardedGroupSpillSites(f.type, f.offset, new Set()) : [] }))
+      .filter((s) => s.sites.length > 0);
     arms.push({
       tag: c.typeId,
       emit: () => {
@@ -669,6 +832,40 @@ export function emitRhoDropBody(module: IrModule, handleReleaseIndex: (name: str
           w.byte(OP_LOCAL_GET).u32(10);
           w.byte(OP_I32_LOAD).u32(2).u32(f.offset);
           w.byte(OP_CALL).u32(rt(f.weak ? FN_RHO_WEAK_DROP : FN_RHO_DROP_CHILD));
+        }
+        for (const { sites } of embeddedCaptures) {
+          emitGuardedSpillSites(w, 10, sites);
+        }
+        for (const { f, guards } of guardedCaptures) {
+          for (const g of guards) {
+            // (if ((mask >> capture tag) & 1) ... end) — the tag word sits
+            // at the capture span's start, the handle word at the guard's
+            // member offset within the span.
+            w.byte(OP_I32_CONST).s32(g.mask);
+            w.byte(OP_LOCAL_GET).u32(10);
+            w.byte(OP_I32_LOAD).u32(2).u32(f.offset >>> 0);
+            w.byte(OP_I32_SHR_U);
+            w.byte(OP_I32_CONST).s32(1);
+            w.byte(OP_I32_AND);
+            w.byte(OP_IF).byte(BLOCK_VOID);
+            w.byte(OP_LOCAL_GET).u32(10);
+            if (g.wide) {
+              w.byte(OP_I64_LOAD).u32(3).u32((f.offset + g.offset) >>> 0);
+              w.byte(OP_I32_WRAP_I64);
+            } else {
+              w.byte(OP_I32_LOAD).u32(2).u32((f.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_CALL).u32(rt(FN_RHO_DROP_CHILD));
+            w.byte(OP_LOCAL_GET).u32(10);
+            if (g.wide) {
+              w.byte(OP_I64_CONST).s64(0n);
+              w.byte(OP_I64_STORE).u32(3).u32((f.offset + g.offset) >>> 0);
+            } else {
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_STORE).u32(2).u32((f.offset + g.offset) >>> 0);
+            }
+            w.byte(OP_END);
+          }
         }
       },
     });
