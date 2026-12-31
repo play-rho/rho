@@ -30,6 +30,17 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const RUNNER = join(ROOT, "tools", "release-gate.mjs");
 const DOC = join(ROOT, "docs", "release-gates.md");
 
+/** This checkout's HEAD commit — the freshness law's judged tree. Full
+ * history exists in every checkout the release law runs in; a shallow
+ * fetch carries HEAD alone and the ancestry legs skip by name. */
+const HEAD = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).stdout.trim();
+
+/** A fresh verdict's stamp line: the record taken on this tree (or the
+ * named one), judged under HEAD. */
+function stampLine(tree = HEAD) {
+  return `record-stamp date=2026-12-29 tree=${tree} head=${HEAD}\n`;
+}
+
 /** The runner's gate table, as `--list` prints it: id, class, command, title. */
 function listGates() {
   const run = spawnSync(process.execPath, [RUNNER, "--list"], { encoding: "utf8" });
@@ -331,6 +342,11 @@ describe("release gate: the numerical gate's planted breach", () => {
     );
     assert.match(run.stdout, /PROMISE rows=\d+ pass=\d+ miss=\d+ unmeasured=\d+ findings=\d+/,
       "the tally line is present");
+    assert.match(
+      run.stdout,
+      /record-stamp date=\S+ tree=\S+ head=\S+/,
+      "the verdict cites the record's stamp (the freshness law's citation) even on a /1 record that predates the tree slot",
+    );
     const problem = verifyNumericalVerdict(run.stdout);
     assert.ok(problem !== undefined, "the gate's verify returns the failure on the planted record");
     assert.match(problem, /promise row\(s\) missed a promise floor/, "the failure states the cut law");
@@ -344,9 +360,9 @@ describe("release gate: the numerical gate's planted breach", () => {
 
   it("the verdict laws: a clean tally passes, a missing tally is red, an unmeasured row is never a skip, an empty record judges nothing", () => {
     assert.equal(
-      verifyNumericalVerdict("verdict: record\nPROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n"),
+      verifyNumericalVerdict(`verdict: record\n${stampLine()}PROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n`),
       undefined,
-      "a clean tally is the clean answer",
+      "a clean tally on a fresh record is the clean answer",
     );
     assert.match(
       verifyNumericalVerdict("some output without a tally\n"),
@@ -354,19 +370,118 @@ describe("release gate: the numerical gate's planted breach", () => {
       "a gate that could not run is red, never green",
     );
     const unmeasured = verifyNumericalVerdict(
-      "promise-unmeasured a/b bulk n=8: parity has no reading\nPROMISE rows=5 pass=4 miss=0 unmeasured=1 findings=0\n",
+      `promise-unmeasured a/b bulk n=8: parity has no reading\n${stampLine()}PROMISE rows=5 pass=4 miss=0 unmeasured=1 findings=0\n`,
     );
     assert.match(unmeasured, /never skips a row/, "an unmeasured promise row fails the gate");
     assert.match(unmeasured, /a\/b bulk n=8/, "the failure names the unmeasured row");
     assert.match(
-      verifyNumericalVerdict("PROMISE rows=0 pass=0 miss=0 unmeasured=0 findings=0\n"),
+      verifyNumericalVerdict(`${stampLine()}PROMISE rows=0 pass=0 miss=0 unmeasured=0 findings=0\n`),
       /judged nothing/,
       "a gate that judged nothing is red, never green",
     );
     const misses = verifyNumericalVerdict(
-      "promise-miss a/b bulk n=8: parity 1.4x against the 1.1x bar — miss\npromise-miss c/d bulk n=8: parity 1.2x against the 1.1x bar — miss\nPROMISE rows=5 pass=3 miss=2 unmeasured=0 findings=0\n",
+      `promise-miss a/b bulk n=8: parity 1.4x against the 1.1x bar — miss\npromise-miss c/d bulk n=8: parity 1.2x against the 1.1x bar — miss\n${stampLine()}PROMISE rows=5 pass=3 miss=2 unmeasured=0 findings=0\n`,
     );
     assert.match(misses, /2 promise row\(s\) missed a promise floor/, "the failure names the miss count");
     assert.match(misses, /a\/b bulk n=8/, "the failure enumerates the miss lines");
+  });
+});
+
+describe("release gate: the numerical gate's findings and freshness laws", () => {
+  // Two hardenings over the same tally, both fail-closed:
+  //
+  // - THE FINDINGS LAW: `findings` counts the judged record's own
+  //   defects — a wall that is not a positive finite number (broken
+  //   reading), a promise miss with no gap filed (unfiled miss). The
+  //   judge mode counts them into the tally without reding its own
+  //   exit (the tally is the truth); the gate's verify is the red, and
+  //   before this law it read `findings` and ignored it — a judged
+  //   record with broken walls and zero misses would have verified
+  //   green. A record that did not judge clean does not verify green.
+  //
+  // - THE FRESHNESS LAW: the verdict's `record-stamp` line cites the
+  //   record's date and tree beside the tree judged under; the gate
+  //   holds the record's tree against HEAD's history (itself or an
+  //   ancestor — the records commit after the take, so equality is the
+  //   ideal, ancestry the lawful landing shape). A record taken on a
+  //   different tree, a record that names no tree, a verdict that names
+  //   no judged tree, and a missing citation all read red as stale —
+  //   green only ever reads from a fresh record (item 173's acceptance:
+  //   "the release ledger marks the numerical group green only from a
+  //   fresh record"). The lawful cure is the re-take
+  //   (lab/notes/matrix-retake-runbook-2026-12-31.md), never a stamp
+  //   edit.
+  const NOT_IN_HISTORY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // git's empty tree — no commit's ancestor
+
+  it("a judged record with findings and zero misses reds (the tally's findings are never ignored)", () => {
+    const problem = verifyNumericalVerdict(
+      `broken-reading kernels/vector.zipMap-f64/kernels:wasmtime:n=4096: minMs -1661.25 — the clocked timestamp's sign seam\n${stampLine()}PROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=1\n`,
+    );
+    assert.ok(problem !== undefined, "a judged record with findings does not verify green");
+    assert.match(problem, /1 finding\(s\) in the judged record/, "the failure names the finding count");
+    assert.match(problem, /does not verify green even when every promise floor held/, "the failure states the law");
+    assert.match(problem, /broken-reading kernels\/vector\.zipMap-f64/, "the failure enumerates the finding line");
+    assert.doesNotMatch(problem, /missed a promise floor/, "the miss law stays out of a zero-miss record's failure");
+  });
+
+  it("an unfiled promise miss is a finding; a filed miss and the plant's own miss are not", () => {
+    const unfiled = verifyNumericalVerdict(
+      `promise-miss a/b parity:v8:n=4096: 1.4x against the 1.1x bar — miss\n${stampLine()}PROMISE rows=5 pass=4 miss=1 unmeasured=0 findings=1\n`,
+    );
+    assert.match(unfiled, /1 finding\(s\) in the judged record/, "an unfiled miss is a finding");
+    assert.match(unfiled, /promise-miss a\/b parity:v8:n=4096/, "the finding line is named");
+    const filed = verifyNumericalVerdict(
+      `promise-miss a/b parity:v8:n=4096: 1.4x against the 1.1x bar — miss (gaps: wrapper-chain)\n${stampLine()}PROMISE rows=5 pass=4 miss=1 unmeasured=0 findings=0\n`,
+    );
+    assert.match(filed, /missed a promise floor/, "a filed miss reds through the miss law");
+    assert.doesNotMatch(filed, /finding\(s\) in the judged record/, "a filed miss is not a finding");
+    const planted = verifyNumericalVerdict(
+      `promise-miss a/b parity:v8:n=4096 (planted): 1.4x against the 1.1x bar — miss\n${stampLine()}PROMISE rows=5 pass=4 miss=1 unmeasured=0 findings=0\n`,
+    );
+    assert.doesNotMatch(planted, /finding\(s\) in the judged record/, "the plant's own miss is the gate's self-test, not the record's finding");
+  });
+
+  it("the freshness laws: no citation, no tree slot, no judged tree, a foreign tree — each red as stale", () => {
+    const noCitation = verifyNumericalVerdict("verdict: record\nPROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n");
+    assert.match(noCitation, /cites no record stamp/, "a verdict that names nothing is red, never green");
+    const noTree = verifyNumericalVerdict(
+      `record-stamp date=2026-12-29 tree=none head=${HEAD}\nPROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n`,
+    );
+    assert.match(noTree, /names no tree stamp/, "a record without the tree slot cannot prove freshness");
+    assert.match(noTree, /reads red as stale/, "the unattributable record reads stale");
+    const noHead = verifyNumericalVerdict(
+      "record-stamp date=2026-12-29 tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904 head=none\nPROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n",
+    );
+    assert.match(noHead, /names no tree of its own/, "a gate that cannot name the tree it judged on is red");
+    const stale = verifyNumericalVerdict(
+      `record-stamp date=2026-12-29 tree=${NOT_IN_HISTORY} head=${HEAD}\nPROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n`,
+    );
+    assert.match(stale, /not in the judged tree's history/, "a foreign tree is named");
+    assert.match(stale, /reads red as stale/, "a record taken on a different tree reads stale");
+    assert.match(stale, /never a stamp edit/, "the lawful cure is the re-take, not an edit");
+  });
+
+  it("a fresh record passes the freshness leg: the judged tree itself, and an ancestor of it", (t) => {
+    assert.equal(
+      verifyNumericalVerdict(`${stampLine()}PROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n`),
+      undefined,
+      "a record taken on the judged tree is fresh",
+    );
+    // The landing shape: the take rides the settled tree and the records
+    // commit after it, so the record's tree sits one-plus commits behind
+    // HEAD — ancestry, not equality, is the law's landing answer. Needs
+    // history: a shallow fetch (CI's default checkout) carries HEAD
+    // alone and this leg skips by name.
+    const parent = spawnSync("git", ["rev-parse", "HEAD~1"], { cwd: ROOT, encoding: "utf8" });
+    if (parent.status !== 0) {
+      t.skip(`the checkout carries no parent commit (${(parent.stderr ?? "").trim().split("\n")[0]}) — the ancestry leg needs history; the equality leg above is the live green check`);
+      return;
+    }
+    const parentTree = parent.stdout.trim();
+    assert.equal(
+      verifyNumericalVerdict(`${stampLine(parentTree)}PROMISE rows=5 pass=5 miss=0 unmeasured=0 findings=0\n`),
+      undefined,
+      "a record taken on an ancestor of the judged tree is fresh — the landing shape",
+    );
   });
 });

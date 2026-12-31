@@ -60,6 +60,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { execFileSync } from "node:child_process";
 
 import { ROWS } from "./table.mjs";
 import { contractVerdict, copyRefKeyFor, FLOORS, floorBarFor, SCHEMAS } from "./schema.mjs";
@@ -99,7 +100,26 @@ const args = parseArgs({
 // 0 whenever the record judged (a miss is the tally's truth; the
 // release gate's verify reds on it) and 1 when the record cannot be
 // read — an unrun verdict is red at the spawn, never green.
+//
+// The freshness citation: before the tally the verdict prints one
+// `record-stamp` line naming the record's own date and tree stamp (the
+// header's `tree` slot) beside the tree this verdict ran under. The
+// citation is the verdict's duty; the judgment is the release gate's —
+// its verify holds the record's tree against the judged tree's history
+// and reds on a record taken outside it (stale), so green can only be
+// read from a record this tree's history actually carries.
 // --------------------------------------------------------------------- //
+
+/** The tree this verdict runs under, for the stamp line. Null when git
+ * is unavailable — the stamp line prints "none" and the gate's verify
+ * reds on it (fail closed), never guesses. */
+function currentHead() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
+}
 
 function verdictMode() {
   const path = resolve(args.values.verdict);
@@ -114,6 +134,12 @@ function verdictMode() {
     process.stderr.write(`VERDICT-UNREADABLE: the record at ${path} is not a rho-numerics census (${SCHEMAS.join(" / ")}) — an unrun gate is red, never green\n`);
     process.exit(1);
   }
+  // The freshness citation (the verdict's own duty — see the header):
+  // the record's date and tree stamp beside the tree this run judged
+  // under. The release gate's verify reads the line and holds the pair.
+  process.stdout.write(
+    `record-stamp date=${record.date ?? "none"} tree=${record.tree ?? "none"} head=${currentHead() ?? "none"}\n`,
+  );
   const plant = args.values.plant;
   const plantedRows = new Set();
   if (plant) {

@@ -50,19 +50,6 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { performance } from "node:perf_hooks";
-import { execFileSync } from "node:child_process";
-
-/** The tree the take rode: the working tree's commit, named in the
- * census record's method note (the schema carries no dedicated commit
- * slot). The harness never fails the take over it — a tree without git
- * states that instead of guessing a hash. */
-function treeCommit() {
-  try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  } catch {
-    return "unknown (git unavailable)";
-  }
-}
 
 import { ROWS } from "./table.mjs";
 import { CONSUMERS } from "./consumers.mjs";
@@ -73,6 +60,7 @@ import {
   rowId,
   ratioOf,
   copyRefKeyFor,
+  treeCommit,
   FLOORS,
 } from "./schema.mjs";
 import {
@@ -301,7 +289,7 @@ async function takeCensus(rows) {
     methodNote:
       "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved; a memory-bound row whose one pass moves a declared multiple of the size's bytes each way — the RGB plane pair's copyAt: 3, n pixels read and 3n bytes written — joins the copy measured at that width, the same take and protocols, so the baseline moves what the row moves); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree " +
       treeCommit() +
-      " (the structured-SSA final pipeline — the schema carries no commit slot, so the method note names the tree; the harness's own header strings are the only edits beside it, none of them pipeline source)",
+      " (the structured-SSA final pipeline — the record header's tree slot names the same commit mechanically and the release gate's freshness law reads it; the harness's own header strings are the only edits beside it, none of them pipeline source)",
   });
   stampBaselines(record, {
     compilerVersion,

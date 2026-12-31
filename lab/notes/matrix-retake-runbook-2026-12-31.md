@@ -8,6 +8,17 @@ to master `44e716516`) with scratch output paths — nothing under
 `lab/results/` was touched by the dry run. The proof appendix at the
 bottom carries the measured evidence; this page is the procedure.
 
+Refreshed 2027-01-01 (lane `numgate`, ahead of the take): the release
+gate's numerical verify now reds on any finding in the judged record and
+carries the freshness law — the verdict cites the record's own date and
+tree stamp, and a record taken outside the judged tree's history reads
+red as stale. Fresh takes stamp the tree mechanically (the record
+header's `tree` slot, `lab/numerics/schema.mjs`'s `makeRecord`), so the
+steps below verify the stamp line and land the shipped-surface review
+verdict (the release ledger's I10 row) from the take's judge output; the
+reported-only floors' misses are restated with their fresh numbers and
+the optimization-room rows in todo.md in the same landing.
+
 ## 0. Preconditions
 
 1. **The settled tree.** The take must ride the final compiler and
@@ -81,7 +92,12 @@ unmeasured=0 findings=6` (the 6 findings are the committed census's
 broken walls — five negative wasmtime scalar arms on the magnitude/pack
 rows and one negative `vector.zipMap-f64` kernels arm, the clocked
 timestamp's sign seam the committed `/1` record predates the cure of).
-Measured on this lane: exit 0, peak 64.5 MiB, 0.31 s.
+The output opens with the freshness citation
+`record-stamp date=2026-12-29 tree=none head=<this tree's commit>` —
+`tree=none` because the committed `/1` record predates the header's tree
+slot, and the release gate's verify reds it as stale by design (green
+only ever reads from a fresh record). Measured on this lane: exit 0,
+peak 64.5 MiB, 0.31 s.
 
 ### Step 2 — THE take (the one command)
 
@@ -132,10 +148,17 @@ python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300 -
 
 Required in the tally line: `unmeasured=0` and `findings=0`. `miss` is
 the honest residual (see the expected states — single digits, each
-with its filed gaps named on its own line). The verdict path is the
+with its filed gaps named on its own line). The output must open with
+`record-stamp date=<take date> tree=<the settled tree's commit>
+head=<this tree's commit>` — the record's own stamp, which the release
+gate's verify holds against the judged tree's history (itself or an
+ancestor; the landing commit follows the take, so ancestry is the
+landing shape, and the equality form is green too). A `tree=none` or a
+foreign tree here is the freshness law reding — re-fire on the settled
+tree, never a stamp edit. The verdict path is the
 release gate's consumption: it exits 0 whenever the record judged; the
 tally is the truth and the release gate's verify reds on
-`miss > 0` or `unmeasured > 0`.
+`miss > 0`, `unmeasured > 0`, `findings > 0` or a stale stamp.
 
 ### Step 4 — the gate's full judge (all three records)
 
@@ -230,22 +253,90 @@ Measured on this lane against the committed records: 67 tests, 0 fail,
 9.9 s, peak 415.6 MiB process / 640.9 MiB tree. After the take this
 batch judges the fresh `/2` records: the census guard re-derives the
 contract, the filings and the surface keys; the readme-tables guard
-re-checks the blocks; zero failures is the landing condition. (The
-`tools/release-gates.test.mjs` verdict-plant proof rides the fast
-suite as usual; the numerical gate's own `--plant` proof needs no
-re-run at the take — it scales a row in memory and does not read the
-fresh record's bytes.)
+re-checks the blocks; the shipped-surface review pin holds the release
+ledger's I10 row; zero failures is the landing condition. (The
+`tools/release-gates.test.mjs` verdict-plant and findings/freshness-law
+proofs ride the fast suite as usual; the numerical gate's own `--plant`
+proof scales a row in memory and does not read the fresh record's
+bytes.)
 
-### Step 9 — the commit
+### Step 9 — the reported-only floors, restated with their fresh numbers
+
+The floors that do not hold the cut are worked to and reported, by the
+group's rule — "each other floor missed is a row stated with its
+measured number in the owning package's README comparison and named as
+optimization room in this file" (todo.md's 173). The committed record's
+reported-only misses, restated at the take with the fresh readings:
+
+- **mixedFraction** (floor 5, the mixed-precision gemm band,
+  `kernels/mixed.*`): the f16/bf16/f8 rows read ~1.7–2.0x the same-shape
+  f32 kernel's time against the 0.75/0.6 fractions, and the narrow
+  integer band (gemmI8 9.8x / 14.3x, gemmI16 8.0x / 13.6x) reads an
+  order above — the dequantize-to-f32 fallthrough is the class. Restate
+  each row's fresh number in `@rho-libs/kernels`' README comparison
+  (the regen of Step 5 writes it) and carry the class as an
+  optimization-room row in todo.md.
+- **storageConversion** (floor 6, the convert family,
+  `kernels/convert.*ToF32`/`*To*`): the production Into forms read
+  ~2.0–2.7x on V8 against the 2.0x copy band (the f16ToF32 pair the
+  mission names among them), the wasmtime legs filing wrapper-chain.
+  The design record holds the lane-arm spellings to 1.5x — the band
+  that closes the gap is the conversion lane's, so the fresh numbers
+  land as the optimization-room row's evidence.
+- **rustBand** (floor 3, reported not held-on): `lab/kernels.fft-f64`
+  reads ~2.0x of the Rust-wasm reference at both point counts and
+  `ndarray/numeric.matmul-f32` reads ~2.8x at 64³ — both above the 1.5x
+  band. Restate the fresh ratios beside the rows and name the two in
+  the same optimization-room rows.
+
+Every one of these stays a *reported* miss: it never reds the verdict
+(the tally counts promise floors only), it appears in the README
+comparison with its measured number, and each unmet one names its
+optimization-room row in todo.md in the take's commit — a floor not
+measured, or an unmet one with neither a number nor a row, is the
+acceptance's failure, never an excuse.
+
+### Step 10 — the ledger re-read and the shipped-surface verdict fill
+
+1. `lab/walls-ledger.json`'s `numerics-census.json` row (the
+   numerical gate's record row; kind `dated-copy`) and the
+   reference/boundary rows: update to the fresh facts — the note
+   carries the new tally, peak and wall, the reason's row count moves
+   with the table — then `node --test tools/walls-retake.test.mjs`
+   (Step 7 already ran it; re-run after the note edits).
+2. `docs/RELEASE-READINESS.md` row G15 (the numerical gate): re-enter
+   the status cell from the verdict's own output — the tally, the
+   `record-stamp` line's tree (the take rode the settled tree; the
+   landing commit follows it and the gate's freshness leg reads the
+   ancestry green), the honest `miss` residual named. The row turns
+   green only when the gate's verify passes whole: zero misses beyond
+   the cut's honest statement, `unmeasured=0 findings=0`, a fresh
+   stamp.
+3. The shipped-surface review (row I10): walk the fresh `/2` records'
+   surface against the design record's per-section Testable forms
+   (section 18's coverage law and floor table, 19's reduction order,
+   20's threads thresholds), then fill the status cell green with the
+   census record's date and tree stamp named — the same stamp the
+   freshness law cites. The review pin in `tools/numerics.test.mjs`
+   holds the fill: it loads the committed census record, requires the
+   cited tree to equal the record's own `tree` slot, and requires the
+   record judge-clean (zero broken readings, zero unfiled misses) — a
+   green verdict over anything else reds the guard batch.
+
+### Step 11 — the commit
 
 One commit carries: the three records, the four README blocks, the
-pendingTake removals (Step 6's four files), and the walls-ledger row.
+pendingTake removals (Step 6's four files), the walls-ledger row, the
+ledger re-read (G15), the shipped-surface verdict fill (I10) and the
+optimization-room rows in todo.md (Step 9).
 The guard-checked surfaces can never split from the records — a commit
-of records without regenerated blocks reds `tables.mjs --check`, and a
+of records without regenerated blocks reds `tables.mjs --check`, a
 removal of the marker fields without the carrying record reds the
-retired-surface pin. The ledger row may follow as a second commit if
-preferred (nothing machine-checks its note's currency), but one commit
-is cleaner. Explicit paths in the commit; message in English; no push.
+retired-surface pin, and a green I10 fill without its judge-clean
+record reds the review pin. The ledger rows may follow as a second
+commit if preferred (nothing machine-checks their notes' currency), but
+one commit is cleaner. Explicit paths in the commit; message in
+English; no push.
 
 ```
 git add lab/results/numerics-census.json lab/results/numerics-reference.json \
@@ -253,8 +344,9 @@ git add lab/results/numerics-census.json lab/results/numerics-reference.json \
   packages/rho-libs/kernels/README.md packages/rho-libs/ndarray/README.md \
   packages/rho-libs/tensors/README.md packages/std/README.md \
   lab/numerics/table-cmath.mjs lab/numerics/table-reduce.mjs \
-  tools/numerics.test.mjs lab/numerics/README.md lab/walls-ledger.json
-git commit   # English message; the body names the take, the tally and the retirement
+  tools/numerics.test.mjs lab/numerics/README.md lab/walls-ledger.json \
+  docs/RELEASE-READINESS.md todo.md
+git commit   # English message; the body names the take, the tally, the retirement and the verdict fill
 ```
 
 `git status` must be clean of everything else afterwards — scratch
@@ -358,6 +450,10 @@ no-promise** (4 phase + 5 threads), 0 pendingArms.
   with `miss` equal to the honest residual (expected: single digits —
   the magnitude trio, the interleave row, and any razor a loaded
   window kept; on a calm take the razors hold).
+- The verdict's `record-stamp` line names the settled tree: `tree=<the
+  settled tree's commit>` beside `head=<this tree's commit>` — the
+  freshness law's citation, which the release gate's verify holds
+  (green only from a record this tree's history carries).
 - The full judge reads `GATE GREEN` over all three records regardless
   of the honest misses — the drift, filing, coverage and wall laws are
   what it judges.
@@ -369,6 +465,14 @@ no-promise** (4 phase + 5 threads), 0 pendingArms.
   (`verifyNumericalVerdict`) — that red is the cut's truthful
   statement, and loosening a floor is a reviewed record change that
   says why, never a take-time edit.
+- Every **reported-only** floor miss (the mixed fractions, the storage
+  conversions, the Rust band) appears with its fresh number in the
+  owning README comparison and names its optimization-room row in
+  todo.md (Step 9).
+- The release ledger's **I10** verdict is filled green from the take's
+  judge output — the census record's date and tree stamp named, the
+  review pin holding the fill against the judge-clean record (Step
+  10) — and G15's cell is re-entered from the same verdict.
 
 ## 3. The failure paths
 
@@ -406,9 +510,11 @@ no-promise** (4 phase + 5 threads), 0 pendingArms.
   retirement, no commit off a poisoned take. The census floors may
   ride load by design; the verdict quality on the razors does not.
 - **Master moves under the take** (a lane lands mid-sequence):
-  re-merge, rebuild, restart from Step 2. The record's method note
-  names the tree commit — a take whose tree is not the settled tree is
-  a scratch take regardless of where it wrote.
+  re-merge, rebuild, restart from Step 2. The record header's `tree`
+  slot names the tree commit (and the verdict's `record-stamp` line
+  reads it back) — a take whose tree is not the settled tree is a
+  scratch take regardless of where it wrote, and the freshness law
+  reds it at the gate.
 - **The Rust reference or wasmtime is absent**: the record stamps the
   absence and the arms skip. At the cut that is a failed precondition,
   not an acceptable record shape — install/repair and re-fire.

@@ -130,7 +130,9 @@ is reserved for a row whose arms have not landed. The one rule is
 `spec/internals/numeric-surface.md` section 18's testable form.
 
 Every record carries: the schema name, the record kind, the date and
-machine, the load average at start, the `baselines` block naming every
+machine, the tree commit the take rode (the header's `tree` slot, `makeRecord`
+stamping it beside the date — the freshness law's mechanical stamp), the
+load average at start, the `baselines` block naming every
 baseline's version (the compiler build, the JS engine and flags, the
 wasmtime version and invocation flags, the Rust toolchain, targets and
 cargo flags — a missing toolchain records its absence and the record
@@ -422,7 +424,10 @@ floor reds on the whole-call rows.
 
 The release gate's verdict path (`--verdict <record>`) recomputes the
 promise verdicts from the record's own readings — no measurement, no
-compiler build — and prints one line per promise miss and one tally
+compiler build — and prints the freshness citation (a `record-stamp`
+line: the record's own date and `tree` slot beside the tree the verdict
+ran under), one line per promise miss, one per broken reading, and one
+tally
 line (`PROMISE rows=... pass=... miss=... unmeasured=... findings=...`,
 the findings count carrying the broken wall readings beside the gapless
 misses, each broken reading named in its own line); it exits 0 whenever
@@ -431,6 +436,16 @@ verify reds on it) and 1 when the record cannot be read.
 `--plant <needle>` scales the named row's `features=[]` arm 1.5x in
 memory first and the planted miss names itself `(planted)`; the proof
 rides in `tools/release-gates.test.mjs`.
+
+The freshness law lives at the release gate's verify
+(`tools/release-gate.mjs`'s `verifyNumericalVerdict`, the laws pinned
+in `tools/release-gates.test.mjs`): the citation's record tree must be
+the judged tree itself or an ancestor of it, so green only ever reads
+from a record the judged tree's history carries — a record taken on a
+different tree reads red as stale, as does a record with no tree slot
+(the committed /1 records predate it) or a verdict with no citation.
+The lawful cure of a stale red is the re-take
+(`lab/notes/matrix-retake-runbook-2026-12-31.md`), never a stamp edit.
 
 ## The README comparison blocks
 

@@ -70,10 +70,29 @@ export function verifyNoSkippedLegs(out) {
  * means the harness could not judge, and a gate that could not run is
  * red, never green; a record with no rows is a red; any promise miss is
  * a red (floors 1 and 2 hold the cut — the group's rule); any
- * unmeasured promise row is a red, because the gate never skips a row.
- * The failure text enumerates the harness's own miss lines — planted
- * rows first, so a planted breach names itself at the top of the
- * gate's failure — capped, with the gate log carrying the rest.
+ * unmeasured promise row is a red, because the gate never skips a row;
+ * and any finding is a red — a broken wall, an unfiled miss or a broken
+ * reading in the judged record means the record did not judge clean,
+ * and a record that did not judge clean does not verify green (a judged
+ * record with findings and zero misses is still a red record).
+ *
+ * The freshness law: the verdict opens with a `record-stamp` line
+ * naming the record's own date and tree stamp beside the tree the
+ * verdict ran under. The gate holds the pair: a record that names no
+ * tree, or whose tree is not the judged tree itself nor an ancestor of
+ * it (`git merge-base --is-ancestor`), was taken on a different tree —
+ * its numbers describe code HEAD may not contain — and reads red as
+ * stale. Green can only be read from a record this tree's history
+ * actually carries ("the release ledger marks the numerical group green
+ * only from a fresh record", item 173's acceptance). The lawful cure of
+ * a stale red is the re-take (lab/notes/matrix-retake-runbook-2026-12-31.md
+ * spells the landing sequence), never a stamp edit; a shallow checkout
+ * cannot pass the freshness leg for the same reason the freeze leg's
+ * changelog history cannot — the release run fetches full history.
+ *
+ * The failure text enumerates the harness's own miss and finding lines
+ * — planted rows first, so a planted breach names itself at the top of
+ * the gate's failure — capped, with the gate log carrying the rest.
  */
 export function verifyNumericalVerdict(out) {
   const tally = /PROMISE rows=(\d+) pass=(\d+) miss=(\d+) unmeasured=(\d+) findings=(\d+)/.exec(out);
@@ -83,6 +102,7 @@ export function verifyNumericalVerdict(out) {
   const rows = Number(tally[1]);
   const miss = Number(tally[3]);
   const unmeasured = Number(tally[4]);
+  const findings = Number(tally[5]);
   const problems = [];
   if (rows === 0) problems.push("the record carries no contract rows — a gate that judged nothing is red, never green");
   if (miss > 0 || unmeasured > 0) {
@@ -111,8 +131,65 @@ export function verifyNumericalVerdict(out) {
       );
     }
   }
+  if (findings > 0) {
+    const findingLines = [
+      ...out.split("\n").filter((l) => l.startsWith("broken-reading")),
+      // An unfiled promise miss is a finding: the verdict prints it as a
+      // miss line with no `(gaps: ...)` filed against it. The plant's own
+      // miss is excluded — the plant is the gate's self-test, not the
+      // record's finding.
+      ...out
+        .split("\n")
+        .filter((l) => l.startsWith("promise-miss") && !l.includes("(gaps:") && !l.includes("(planted)")),
+    ];
+    const cap = 20;
+    problems.push(
+      `${findings} finding(s) in the judged record — a broken wall reading or an unfiled promise miss is a finding, and a record that did not judge clean does not verify green even when every promise floor held` +
+        (findingLines.length > cap ? ` (first ${cap} of ${findingLines.length} finding lines; the gate log carries the rest)` : "") +
+        ":\n" +
+        findingLines.slice(0, cap).join("\n"),
+    );
+  }
+  const freshness = freshnessProblem(out);
+  if (freshness) problems.push(freshness);
   if (problems.length > 0) return problems.join("\n\n");
   return undefined;
+}
+
+/**
+ * The freshness law over the verdict's `record-stamp` line: the record
+ * must name its tree, and that tree must be the judged tree itself or
+ * an ancestor of it. A verdict with no stamp line, a record with no
+ * tree slot (the committed /1 records predate it), or a tree outside
+ * HEAD's history all read red — fail closed, never green.
+ */
+const FULL_HEX = /^[0-9a-f]{40}$/;
+
+function freshnessProblem(out) {
+  const stamp = /record-stamp date=(\S+) tree=(\S+) head=(\S+)/.exec(out);
+  if (!stamp) {
+    return "the verdict cites no record stamp (record-stamp date=... tree=... head=...) — a verdict that cannot name what it judged, and from which tree, is red, never green";
+  }
+  const [, date, tree, head] = stamp;
+  if (!FULL_HEX.test(tree)) {
+    return `the record names no tree stamp (date=${date}, tree=${tree}) — a record that cannot attribute itself to a tree cannot prove freshness and reads red as stale; the lawful cure is the re-take (lab/notes/matrix-retake-runbook-2026-12-31.md), never a stamp edit`;
+  }
+  if (!FULL_HEX.test(head)) {
+    return `the verdict names no tree of its own (head=${head}) — a gate that cannot name the tree it judged on is red, never green`;
+  }
+  if (tree === head) return undefined;
+  // Not the same commit: the take may legitimately ride the settled
+  // tree while the landing commit follows it (the records commit after
+  // the take), so the law asks ancestry, not equality — the record's
+  // tree must be part of the judged tree's history. A commit outside it
+  // (a lane that never merged, a discarded rebase) or a shallow
+  // checkout that cannot prove the walk both read stale.
+  const ancestor = spawnSync("git", ["merge-base", "--is-ancestor", tree, head], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  if (ancestor.status === 0) return undefined;
+  return `the record was taken on tree ${tree} (dated ${date}), which is not in the judged tree's history (head ${head}) — a record taken on a different tree reads red as stale: its numbers describe code HEAD may not contain. The lawful cure is the re-take (lab/notes/matrix-retake-runbook-2026-12-31.md), never a stamp edit; a shallow checkout cannot pass this leg, exactly as the freeze leg's changelog history cannot`;
 }
 
 /**
@@ -239,17 +316,23 @@ const GATES = [
   },
   {
     id: "numerical",
-    title: "the numerical contract's promise floors hold on the current census record: scalar parity 1.10x of the JS TypedArray twin, an accelerated row 2.5x over its SIMD-off twin or within the memory-bound copy floor; every promise row judged, none skipped",
+    title: "the numerical contract's promise floors hold on the current census record: scalar parity 1.10x of the JS TypedArray twin, an accelerated row 2.5x over its SIMD-off twin or within the memory-bound copy floor; every promise row judged, none skipped; every finding a red; green only from a record this tree's history carries",
     cmd: "node lab/numerics/gate.mjs --verdict lab/results/numerics-census.json",
     slow: false,
     record: false,
     // The verdict is on the measurement: any promise miss fails the
     // gate, an unmeasured promise row fails it (the gate never skips a
-    // row), and a record that cannot be read fails it at the spawn — an
-    // unrun gate is red, never green. The verdict recomputes the
-    // promise verdicts from the record's own readings through the same
-    // bar resolution the contract generator used (schema.mjs's
-    // floorBarFor), so a stale table cannot masquerade. The
+    // row), any finding in the judged record — a broken wall, an
+    // unfiled miss — fails it even when every floor held, and a record
+    // that cannot be read fails it at the spawn — an unrun gate is
+    // red, never green. The verdict recomputes the promise verdicts
+    // from the record's own readings through the same bar resolution
+    // the contract generator used (schema.mjs's floorBarFor), so a
+    // stale table cannot masquerade. The freshness law: the verdict
+    // cites the record's own date and tree stamp beside the tree it
+    // judged under, and the verify holds the record's tree against
+    // HEAD's history — a record taken on a different tree reads red as
+    // stale, so green only ever reads from a fresh record. The
     // planted-breach proof (the verdict's --plant scaling one named
     // row's scalar arm 1.5x in memory, the gate's verify reading the
     // planted miss) rides in tools/release-gates.test.mjs; the fast

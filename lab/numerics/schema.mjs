@@ -20,6 +20,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import * as osMod from "node:os";
 
 /** The schema name fresh takes carry; bump on a breaking shape change.
@@ -250,15 +251,32 @@ export const GAP_CATALOG = {
   },
 };
 
+/** The tree the take rode: the working tree's commit, stamped in the
+ * record header's `tree` slot. The release gate's freshness law reads
+ * it — the verdict cites the stamp and the gate's verify holds the tree
+ * against the judged HEAD's history, so a record taken on a tree
+ * outside it reads red as stale. A tree without git states that instead
+ * of guessing a hash; an unstamped record (the committed /1 records
+ * predate the slot) cannot prove freshness and reads stale at the gate. */
+export function treeCommit() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return "unknown (git unavailable)";
+  }
+}
+
 /** The record header every record carries. `kind` names the record
  * ("census", "reference", "boundary"); `supersedes` names the older
- * records whose questions this record now answers. */
+ * records whose questions this record now answers; `tree` names the
+ * commit the take rode (the freshness law's slot). */
 export function makeRecord(kind, { supersedes = [], method, methodNote } = {}) {
   return {
     schema: SCHEMA,
     record: kind,
     supersedes: [...supersedes],
     date: new Date().toISOString().slice(0, 10),
+    tree: treeCommit(),
     machine: machineBlock(),
     loadAverageAtStart: loadavgString(),
     method,
