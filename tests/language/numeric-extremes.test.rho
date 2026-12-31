@@ -4,8 +4,9 @@
 // edges of their widths: std/math's abs/min/max/clamp family at i32::MIN
 // and the i64 extremes (the documented wrap of abs at MIN, the extreme
 // arguments answering the other extreme, the clamp bounds firing at the
-// width's own edges), std/iter's concrete extremes and sums at the same
-// bounds (maxI64/minI64 answering MIN and MAX, sumF64 propagating NaN and
+// width's own edges), std/iter's generic extremes (the one T: Cmp walk)
+// and sums at the same bounds (max/min answering MIN and MAX over i64,
+// sumF64 propagating NaN and
 // +Inf through the fold, sumI64 riding the language's release-wrap law
 // past MAX), and std/fmt's digit walks at the most negative values every
 // radix answers (the accumulator that negates nothing at i64::MIN), plus
@@ -47,14 +48,15 @@ fn main() -> i32 {
   );
   s.eq("clampI64 at the wide bounds answers the value", iMin, math.clampI64(iMin, iMin, iMax));
 
-  // ---- std/iter's concrete extremes and sums at the same bounds.
+  // ---- std/iter's generic extremes (one T: Cmp walk) and sums at the
+  // same bounds: the walk answers the concrete spellings' exact values.
   let pair: Array[i64] = [iMin, iMax];
-  s.eq("maxI64 answers i64::MAX", iMax, iter.maxI64(pair).unwrapOr(0i64));
-  s.eq("minI64 answers i64::MIN", iMin, iter.minI64(pair).unwrapOr(0i64));
+  s.eq("max over the wide extremes answers i64::MAX", iMax, iter.max(pair).unwrapOr(0i64));
+  s.eq("min over the wide extremes answers i64::MIN", iMin, iter.min(pair).unwrapOr(0i64));
   let minOnly: Array[i64] = [iMin];
-  s.eq("maxI64 over the lone MIN answers MIN", iMin, iter.maxI64(minOnly).unwrapOr(0i64));
+  s.eq("max over the lone MIN answers MIN", iMin, iter.max(minOnly).unwrapOr(0i64));
   let emptyWide: Array[i64] = Array.new();
-  s.isTrue("maxI64 over the empty answers None", iter.maxI64(emptyWide).isNone());
+  s.isTrue("max over the empty answers None", iter.max(emptyWide).isNone());
   let withNan: Array[f64] = [1.5, nan, 2.5];
   s.isTrue("sumF64 propagates a NaN payload", iter.sumF64(withNan) != iter.sumF64(withNan));
   s.eq("sumF64 propagates +Inf", 1.0 / 0.0, iter.sumF64([1.5, 1.0 / 0.0, 2.5]));

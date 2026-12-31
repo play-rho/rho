@@ -46,6 +46,14 @@ fn optF64(v: Option[f64]) -> string {
   }
 }
 
+// The char spelling's shower: the element spells itself, None spells none.
+fn optChar(v: Option[char]) -> string {
+  match v {
+    Some(c) => "${c}",
+    None => "none",
+  }
+}
+
 fn double(x: i32) -> i32 {
   x * 2
 }
@@ -163,6 +171,7 @@ fn main() -> i32 {
   line("sum", "${iter.sum(xs)}");
   line("sum-empty", "${iter.sum(empties)}");
   let wide: Array[i64] = [1i64, 2i64, 3000000000i64];
+  let chars: Array[char] = ['m', 'a', 'z', 'k'];
   line("sum64", "${iter.sumI64(wide)}");
   let fs: Array[f64] = [0.5, 0.25, 2.0];
   line("sumf", "${iter.sumF64(fs)}");
@@ -191,27 +200,31 @@ fn main() -> i32 {
     None => line("min-empty", "none"),
   }
 
-  // The concrete extremes, the sums' precedent: plain numeric extremes
-  // need no caller ordering, so the unit ships one spelling per numeric
-  // type. Empty in, None out; a later NaN never takes the seat while a
-  // NaN at index 0 poisons the answer — both builtin-comparison answers
-  // maxBy(xs, fn(a, b) => a < b) gives, pinned so the spellings cannot
-  // drift apart.
+  // The generic extremes: one `T: Cmp` walk over every ordered width and
+  // char — plain numeric extremes need no caller ordering. Empty in, None
+  // out; a later NaN never takes the seat while a NaN at index 0 poisons
+  // the answer — both builtin-comparison answers maxBy(xs, fn(a, b) => a
+  // < b) gives, pinned so the spellings cannot drift apart.
   line("maxc", optI32(iter.max(xs)));
   line("minc", optI32(iter.min(xs)));
   line("maxc-empty", optI32(iter.max(empties)));
   line("minc-empty", optI32(iter.min(empties)));
-  line("maxc64", optI64(iter.maxI64(wide)));
-  line("minc64", optI64(iter.minI64(wide)));
-  line("maxc64-empty", optI64(iter.maxI64(Array.new[i64]())));
+  line("maxc64", optI64(iter.max(wide)));
+  line("minc64", optI64(iter.min(wide)));
+  line("maxc64-empty", optI64(iter.max(Array.new[i64]())));
+  line("maxc64-tie", optI64(iter.max([7i64, 7i64, 3i64])));
+  line("minc64-tie", optI64(iter.min([3i64, 7i64, 3i64])));
   let fs2: Array[f64] = [0.5, 2.25, -1.0];
-  line("maxf", optF64(iter.maxF64(fs2)));
-  line("minf", optF64(iter.minF64(fs2)));
+  line("maxf", optF64(iter.max(fs2)));
+  line("minf", optF64(iter.min(fs2)));
   let nans: Array[f64] = [3.5, 0.0 / 0.0, 1.5];
-  line("maxf-nan-late", optF64(iter.maxF64(nans)));
-  line("minf-nan-late", optF64(iter.minF64(nans)));
+  line("maxf-nan-late", optF64(iter.max(nans)));
+  line("minf-nan-late", optF64(iter.min(nans)));
   let nanFirst: Array[f64] = [0.0 / 0.0, 7.5];
-  line("maxf-nan-first", optF64(iter.maxF64(nanFirst)));
+  line("maxf-nan-first", optF64(iter.max(nanFirst)));
+  line("maxch", optChar(iter.max(chars)));
+  line("minch", optChar(iter.min(chars)));
+  line("minch-empty", optChar(iter.min(Array.new[char]())));
 
   // count/any/all/position: predicate walks with the documented short
   // circuits and the vacuous all.
