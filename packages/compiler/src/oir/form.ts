@@ -514,11 +514,11 @@ class PEnv {
     return this.get(key) !== undefined;
   }
 
-  /** The raw mark this environment carries for `key`: ENV_ROWCELL when the
-   * nearest entry is the row-cell mark, undefined for a value, a delete
-   * marker or an absent slot. Only the row-cell mark is observable — the
-   * read path consults it to re-derive the row instead of refusing. */
-  markOf(key: number): typeof ENV_ROWCELL | undefined {
+  /** The raw mark this environment carries for `key`: ENV_ROWCELL or
+   * ENV_DELETED when the nearest entry is that mark, undefined for a value
+   * or an absent slot. Both marks are observable — the read path consults
+   * them to re-derive the row instead of refusing. */
+  markOf(key: number): typeof ENV_ROWCELL | typeof ENV_DELETED | undefined {
     let n: PEnv | null = this;
     while (n !== null) {
       const chunks = n.chunks;
@@ -526,12 +526,12 @@ class PEnv {
         const c = chunks[i]!;
         if (c.has(key)) {
           const v = c.get(key)!;
-          return v === ENV_ROWCELL ? ENV_ROWCELL : undefined;
+          return v === ENV_ROWCELL || v === ENV_DELETED ? v : undefined;
         }
       }
       if (n.trie !== null) {
         const v = trieGet(n.trie, key);
-        return v === ENV_ROWCELL ? ENV_ROWCELL : undefined;
+        return v === ENV_ROWCELL || v === ENV_DELETED ? v : undefined;
       }
       n = n.parent;
     }
@@ -877,14 +877,14 @@ class Builder {
     return this.envNode.get(slot);
   }
 
-  /** The row-cell mark for `slot` in the working environment: whether the
-   * nearest entry (overlay first, then the frozen chain) is the mark. The
-   * read path consults it when the value read came back undefined — the
-   * mark turns the read into the row's own cell read instead of the
-   * refusal. */
-  envMark(slot: number): typeof ENV_ROWCELL | undefined {
+  /** The mark for `slot` in the working environment: whether the nearest
+   * entry (overlay first, then the frozen chain) is the row-cell mark or
+   * the delete marker. The read path consults it when the value read came
+   * back undefined — either mark turns the read into the row's own cell
+   * read instead of the refusal. */
+  envMark(slot: number): ReturnType<PEnv["markOf"]> {
     const v = this.envOver.get(slot);
-    if (v !== undefined) return v === ENV_ROWCELL ? ENV_ROWCELL : undefined;
+    if (v !== undefined) return v === ENV_ROWCELL || v === ENV_DELETED ? v : undefined;
     return this.envNode.markOf(slot);
   }
 
@@ -987,35 +987,47 @@ class Builder {
     const v = this.envRead(slot);
     if (v === undefined) {
       if (this.spellDead) return this.deadValue(slot);
-      // The row-cell mark: a join whose incoming paths disagree — the row
-      // held (or written) on some, consumed or never written on the
-      // others — left the mark instead of a value. The read re-derives the
-      // row: the materialized instruction spells the row itself, which
+      // The join marks: a join whose incoming paths disagree left a mark
+      // instead of a value, and either mark makes the read re-derive the
+      // row — the materialized instruction spells the row itself, which
       // holds the writing paths' stores and nothing on the paths that
       // never wrote it — exactly the MIR semantics, the same law the
-      // scalar zero-init read carries (the post-RC bodies meet this shape
-      // on every partial-move join: the release drop of a binding one arm
-      // moved and the sibling arm kept reads the row on the keep path
-      // only). The value node is an undefined one (never folded, never
+      // scalar zero-init read carries. The row-cell mark is the partial
+      // move: the row held (or written) on some paths, consumed or never
+      // written on the others (the post-RC bodies meet it on every
+      // partial-move join: the release drop of a binding one arm moved
+      // and the sibling arm kept reads the row on the keep path only).
+      // The delete marker is the same disagreement one step later — the
+      // one-walk env resolved the row consumed on every path it saw,
+      // while the MIR still names the row (the release drop whose row the
+      // finer ownership walk held maybe at this point, a read the
+      // insert-side blessing guarantees names a live word on the paths
+      // that run it); the row's own cell is the exact spelling either
+      // way. The value node is an undefined one (never folded, never
       // commoned, unique per read), marked `zeroInit` so hand-offs spell
       // the row copy.
-      if (this.envMark(slot) === ENV_ROWCELL) return this.deadValue(slot, true);
-      // The wasm local's zero-init read. A scalar row's slot starts every
-      // execution at the wasm zero — the lowerer's labeled break/continue
-      // flag spells its `flag != 0` test before the flag's first store and
-      // relies on exactly that — so a read with no incoming definition on
-      // a plain scalar row is well-defined, not a refused shape. The value
-      // node is an undefined one (never folded, never commoned, unique per
-      // read), marked `zeroInit`: the construction proves no write
-      // precedes the read on this path, but a loop's next iteration may
-      // carry a row the one-walk env does not model, and the materialized
-      // code reads the row itself — the mark keeps the legalizer spelling
-      // the row across hand-offs too, where an unmarked undef's stores
-      // stay skipped. A heap or group row's read before any write has no
-      // defined meaning — that read still refuses the function (the
-      // record's bail law, decision 1).
+      if (this.envMark(slot) !== undefined) return this.deadValue(slot, true);
+      // The wasm local's zero-init read. A row that is not a heap slot
+      // starts every execution at the wasm zero — the lowerer's labeled
+      // break/continue flag spells its `flag != 0` test before the flag's
+      // first store and relies on exactly that — so a read with no
+      // incoming definition on a non-heap row is well-defined, not a
+      // refused shape. The scalar rows met it first; the guarded inline
+      // enum's group rows joined them when the inline layout made the
+      // group a set of plain non-heap words (a tag word beside its member
+      // words, every one a wasm local) — the row's reads under the match
+      // arms' tag guard read those words either way. The value node is an
+      // undefined one (never folded, never commoned, unique per read),
+      // marked `zeroInit`: the construction proves no write precedes the
+      // read on this path, but a loop's next iteration may carry a row
+      // the one-walk env does not model, and the materialized code reads
+      // the row itself — the mark keeps the legalizer spelling the row
+      // across hand-offs too, where an unmarked undef's stores stay
+      // skipped. A HEAP row's read before any write has no defined
+      // meaning — that read still refuses the function (the record's
+      // bail law, decision 1).
       const l = this.slotTypes.get(slot);
-      if (l !== undefined && !l.heap && groupTypeMembers(l.type) === undefined) {
+      if (l !== undefined && !l.heap) {
         return this.deadValue(slot, true);
       }
       throw new OirBail("read-undefined", `slot ${slot} read with no incoming definition`);
@@ -1025,17 +1037,18 @@ class Builder {
         this.cellSlots.add(slot);
         return v;
       }
-      // A SCALAR row's declared-uninitialized read is the zero-init read
-      // too: the wasm local starts every execution at zero and a scalar
-      // declare materializes nothing, so the row holds the zero until a
-      // store writes it — the same law a read with no env entry carries.
-      // (The twice-converted bodies reach this shape where the first
-      // legalize spells carriers the lowerer declared without an
-      // initializer.) A heap or group row's read before any write has no
-      // defined meaning — that read still refuses the function (the
-      // record's bail law, decision 1).
+      // A non-heap row's declared-uninitialized read is the zero-init
+      // read too: the wasm local starts every execution at zero and a
+      // non-heap declare materializes nothing, so the row holds the zero
+      // until a store writes it — the same law a read with no env entry
+      // carries. (The twice-converted bodies reach this shape where the
+      // first legalize spells carriers the lowerer declared without an
+      // initializer; the guarded inline enum's group rows reach it under
+      // their match arms' tag guard.) A HEAP row's read before any write
+      // has no defined meaning — that read still refuses the function
+      // (the record's bail law, decision 1).
       const l = this.slotTypes.get(slot);
-      if (l !== undefined && !l.heap && groupTypeMembers(l.type) === undefined) {
+      if (l !== undefined && !l.heap) {
         return this.deadValue(slot, true);
       }
       throw new OirBail("read-before-write", `slot ${slot} read before any write`);
@@ -1604,6 +1617,15 @@ class Builder {
         this.envConsume(raw.local);
         return;
       }
+      case "dropGuarded": {
+        // The guarded drop: the plain drop's release under the row's own
+        // tag mask, the row consumed afterward all the same — the same
+        // def-use edge and the same consumption model, one instruction.
+        const v = this.readSlot(raw.local);
+        push([v], null);
+        this.envConsume(raw.local);
+        return;
+      }
       case "const": {
         // The value carries its ROW's heapness: a heap row's const is the
         // null value the row's type names (the trampoline wrappers' $tco.seed
@@ -1626,6 +1648,15 @@ class Builder {
         const v = this.newValue(this.cur, raw.dst, width, true, "instr");
         push([src], v);
         this.envWrite(raw.dst, v);
+        return;
+      }
+      case "dupGuarded": {
+        // The guarded count bump: the row's own word gains the count and
+        // the row keeps its value — no destination slot, no move, no
+        // write. The whole-group form names the slot, the member form the
+        // read's source (`src` stays owned; the freshly loaded word gains
+        // the count), so the def-use edge reads that row either way.
+        push([this.readSlot(raw.src ?? raw.reg)], null);
         return;
       }
       case "binop":
@@ -1900,6 +1931,14 @@ class Builder {
         return;
       }
       case "dropField": {
+        const operands = [this.readSlot(raw.local)];
+        push(operands, null);
+        return;
+      }
+      case "dropFieldGuarded": {
+        // The guarded field drop: the plain dropField's release under the
+        // embedded group's own tag mask — the local stays owned (only the
+        // field's embedded words die), the same single-operand shape.
         const operands = [this.readSlot(raw.local)];
         push(operands, null);
         return;
