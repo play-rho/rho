@@ -25,9 +25,24 @@
  * - **The contiguity fact** (`accessShape`) — this access walks contiguous
  *   cells, as the third fact of the same kind on the same interface.
  *
- * Beside them live the two summaries the RC-facing passes read and the
- * range facts the elision proofs compose:
+ * Beside them live the two summaries the RC-facing passes read, the range
+ * facts the elision proofs compose, and the parameter value regions the
+ * callee-guard-summary family adds:
  *
+ * - `paramValueRegionOf` — the numeric interval a scalar parameter's value
+ *   provably rides at function ENTRY, composed once over the module's call
+ *   graph: the intersection over every static call site that reaches the
+ *   function of the argument's proven range in the caller's context (a
+ *   literal, an arithmetic composition of known ranges, or the caller's own
+ *   parameter — its region, narrowed by the guard comparisons dominating the
+ *   call site). One call site whose argument the chase cannot range, one
+ *   declined caller substrate, one indirect or extern-shaped site: no region
+ *   (undefined, the conservative direction). A function no static call site
+ *   reaches (the entry point, an export) answers undefined too. The region
+ *   is the entry value's law: rho parameters are immutable rows, and the
+ *   value graph's own flow accuracy makes a reassigned read a different
+ *   value — the leaf check refuses anything else, so the entry region
+ *   describes the parameter at every use its body spells.
  * - `paramBorrowable` — the parameter's REFERENCE never moves: every
  *   mention of the slot in the body rides a borrow position, a dup bump or
  *   one of the ABI's own releases (the classifier `paramMentionsAreBorrow`
@@ -185,6 +200,9 @@ export const __factsCorruption: {
   callFreeBetween?: () => boolean | undefined;
   /** Force `accessShape`'s answer for every (loop, receiver). */
   accessShape?: () => "contiguous" | { stride: number } | "unknown" | undefined;
+  /** Lie about every parameter's entry region: the hook's answer replaces
+   * `paramValueRegionOf`'s (undefined means "no region", never a bypass). */
+  paramValueRegion?: () => FactsInterval | undefined;
 } = {};
 
 // ---------------------------------------------------------------------------
@@ -754,6 +772,20 @@ export interface OirFacts {
    * bump or the ABI's own release, with the inner-call flag checks holding.
    */
   paramBorrowable(fn: IrFunc, position: number): "never" | "maybe";
+  /**
+   * The parameter's ENTRY value region: the numeric interval its value
+   * provably rides at every static call site that reaches `fn`, composed
+   * over the call graph (the caller's argument range — literal, arithmetic
+   * over known ranges, or the caller's own region-narrowed parameter —
+   * intersected across sites). Undefined when no region derives: a site
+   * whose argument the chase cannot range, a declined caller substrate, an
+   * indirect-only or site-less (entry) function, a heap parameter. The
+   * endpoints are exact numeric constants — the facet answers the
+   * stride-class questions (`stride >= 1` as the exact value), not
+   * inequality regions; a `>= 0`-shaped guard composes only as far as the
+   * numbers it pins.
+   */
+  paramValueRegionOf(fn: IrFunc, position: number): FactsInterval | undefined;
   /** The ABI's own releases of the parameter's slot (for drop deletion). */
   paramDropsOf(fn: IrFunc, position: number): { list: IrInstr[]; at: number }[];
   /**
@@ -1120,6 +1152,330 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (!changed) break;
     }
     writesFixed = true;
+  };
+
+  // -- paramValueRegionOf: the entry regions composed over the call graph. --
+  //
+  // The numeric interval a scalar parameter's value provably rides at
+  // function entry: the HULL over every static call site that reaches the
+  // function of the argument's proven range in the caller's context (the
+  // executed site's argument IS the entry value, so the region must contain
+  // every site's range — the hull, never an intersection). One site the
+  // chase cannot range, one declined caller substrate, one indirect-only or
+  // site-less function: no region (undefined). The composition is the same
+  // fixpoint shape the through-write summary runs: each round recomputes
+  // every row from the CURRENT states (a caller's own parameter region
+  // feeds its call sites' ranges), the hulls only shrink, and a round that
+  // changes nothing is the answer. A round cap freezes a sound
+  // over-approximation — every refinement was sound, so the frozen row is.
+  //
+  // The caller-side guard comparisons narrow each site's range: the
+  // dominating `if (ld < 0) return Err` on the call site's idom chain,
+  // evaluated edge-exactly (the child block descends one edge, and the
+  // fact holds on that edge's side) — the `ld >= 0` region the family's
+  // survey names, composed where it actually reaches a consumer. Only
+  // exact-numeric comparisons compose (`eq` and the four ordered compares
+  // against one exact number); `ne` and compound conditions contribute
+  // nothing (a disjunction is not an interval).
+
+  type RegionState = { kind: "unresolved" } | { kind: "poisoned" } | { kind: "interval"; lo: number; hi: number };
+  type ArgRange = { kind: "range"; lo: number; hi: number } | { kind: "poison" } | { kind: "defer" };
+
+  const regionStates = new Map<IrFunc, RegionState[]>();
+  const regionStateOf = (fn: IrFunc): RegionState[] => {
+    let st = regionStates.get(fn);
+    if (st === undefined) {
+      st = fn.params.map(() => ({ kind: "unresolved" as const }));
+      regionStates.set(fn, st);
+    }
+    return st;
+  };
+
+  /** The function-parameter value the OIR value graph names: the entry
+   * block's pre-seeded rows (kind "instr" with no def — the construction
+   * seeds each parameter before the body runs). The value IS the entry
+   * value everywhere it appears: a reassigned row's later reads are
+   * different values, so this identity check needs no immutability walk. */
+  const fnParamPosOf = (sub: FnSubstrate, fn: IrFunc, v: OirValue): number | undefined => {
+    if (v.kind !== "instr" || v.instr !== undefined) return undefined;
+    if (v.block !== sub.form.entry) return undefined;
+    for (let i = 0; i < fn.params.length; i++) {
+      if (fn.params[i]!.index === v.slot) return i;
+    }
+    return undefined;
+  };
+
+  /** The i32 width's own interval, the guard facts' implicit bounds. */
+  const guardRangeOf = (effOp: string, k: number): { lo: number; hi: number } | undefined => {
+    // `param effOp k`'s true-side interval.
+    switch (effOp) {
+      case "eq":
+        return { lo: k, hi: k };
+      case "lt":
+        return k <= I32_MIN ? undefined : { lo: I32_MIN, hi: k - 1 };
+      case "le":
+        return { lo: I32_MIN, hi: k };
+      case "gt":
+        return k >= I32_MAX ? undefined : { lo: k + 1, hi: I32_MAX };
+      case "ge":
+        return { lo: k, hi: I32_MAX };
+      default:
+        return undefined; // ne and everything else: not an interval
+    }
+  };
+
+  /** The guard comparison's true-side fact when one side IS `paramValue`
+   * and the other an exact numeric. */
+  const cmpTrueFactOf = (sub: FnSubstrate, cond: OirValue, paramValue: OirValue): { lo: number; hi: number } | undefined => {
+    const condDef = cond.kind === "instr" ? cond.instr : undefined;
+    if (condDef === undefined || condDef.raw.k !== "binop") return undefined;
+    const cmp = condDef.raw;
+    if (cmp.wasm !== "i32") return undefined; // the guard walk is i32-bounded
+    const l = condDef.operands[0];
+    const r = condDef.operands[1];
+    if (l === undefined || r === undefined) return undefined;
+    let flipped: boolean;
+    let numSide: OirValue;
+    if (l === paramValue) {
+      flipped = false;
+      numSide = r;
+    } else if (r === paramValue) {
+      flipped = true;
+      numSide = l;
+    } else {
+      return undefined;
+    }
+    const k = numericValue(sub, numSide, 2);
+    if (k === undefined || k < I32_MIN || k > I32_MAX) return undefined;
+    // `k op param` spells the mirrored predicate (`k < param` is
+    // `param > k`); eq mirrors to itself.
+    const effOp = flipped
+      ? cmp.op === "lt" ? "gt" : cmp.op === "gt" ? "lt" : cmp.op === "le" ? "ge" : cmp.op === "ge" ? "le" : cmp.op
+      : cmp.op;
+    return guardRangeOf(effOp, k);
+  };
+
+  /** The guard comparisons dominating `from`, evaluated edge-exactly along
+   * the idom chain: each step's child block descends one edge of the
+   * parent's branch, and the comparison's fact holds on that edge's side.
+   * i32 parameters only (the walk's implicit bounds are the i32 range). */
+  const guardRegionAt = (sub: FnSubstrate, from: OirBlock, paramValue: OirValue): { lo: number; hi: number } => {
+    let lo = I32_MIN;
+    let hi = I32_MAX;
+    let cur: OirBlock | undefined = from;
+    let guard = 0;
+    while (cur !== undefined && cur !== sub.form.entry && guard++ < 4096) {
+      const parent = sub.form.idom.get(cur.id);
+      if (parent === undefined || parent === cur) break;
+      const term = parent.term;
+      if (term !== null && term.k === "branch" && term.shape !== "switch") {
+        const onTrue = term.t.succ === cur;
+        const onFalse = term.f.succ === cur;
+        if (onTrue !== onFalse) {
+          const fact = cmpTrueFactOf(sub, term.cond, paramValue);
+          if (fact !== undefined) {
+            const eff = onTrue ? fact : negateFactOf(fact);
+            if (eff !== undefined) {
+              lo = Math.max(lo, eff.lo);
+              hi = Math.min(hi, eff.hi);
+            }
+          }
+        }
+      }
+      cur = parent;
+    }
+    return { lo, hi };
+  };
+
+  /** The comparison's false-edge interval (the negation, when it is one). */
+  const negateFactOf = (fact: { lo: number; hi: number }): { lo: number; hi: number } | undefined => {
+    if (fact.lo === fact.hi) return undefined; // eq's negation is a hole
+    if (fact.lo === I32_MIN) return { lo: fact.hi + 1, hi: I32_MAX };
+    if (fact.hi === I32_MAX) return { lo: I32_MIN, hi: fact.lo - 1 };
+    return undefined; // a bounded-both-ends interval's negation is a union
+  };
+
+  /** The argument value's proven numeric range in the caller's context:
+   * constants, the arithmetic the interval algebra composes, and the
+   * caller's own parameter (its region, narrowed by the call site's
+   * dominating guards). A leaf the chase cannot range is a poison; a leaf
+   * whose region the fixpoint has not resolved yet defers to the next
+   * round. */
+  const chaseArgRange = (sub: FnSubstrate, fn: IrFunc, v: OirValue, depth: number, callBlock: OirBlock, state: RegionState[]): ArgRange => {
+    if (depth > 8) return { kind: "poison" };
+    if (v.instr === undefined) {
+      const pos = fnParamPosOf(sub, fn, v);
+      if (pos === undefined) return { kind: "poison" };
+      const st = state[pos]!;
+      if (st.kind === "poisoned") return { kind: "poison" };
+      if (st.kind === "unresolved") return { kind: "defer" };
+      const gr = guardRegionAt(sub, callBlock, v);
+      return { kind: "range", lo: Math.max(st.lo, gr.lo), hi: Math.min(st.hi, gr.hi) };
+    }
+    const raw = v.instr.raw;
+    if (raw.k === "const") {
+      if (raw.wasm !== "i32" && raw.wasm !== "i64") return { kind: "poison" };
+      const n = Number(raw.value);
+      if (!Number.isSafeInteger(n)) return { kind: "poison" };
+      return { kind: "range", lo: n, hi: n };
+    }
+    if (raw.k === "loadLocal" || raw.k === "dup") {
+      const src = v.instr.operands[0];
+      return src !== undefined ? chaseArgRange(sub, fn, src, depth + 1, callBlock, state) : { kind: "poison" };
+    }
+    if (raw.k === "binop" && !v.heap && (raw.wasm === "i32" || raw.wasm === "i64")) {
+      const a = v.instr.operands[0];
+      const b = v.instr.operands[1];
+      if (a === undefined || b === undefined) return { kind: "poison" };
+      const ra = chaseArgRange(sub, fn, a, depth + 1, callBlock, state);
+      const rb = chaseArgRange(sub, fn, b, depth + 1, callBlock, state);
+      if (ra.kind === "poison" || rb.kind === "poison") return { kind: "poison" };
+      if (ra.kind === "defer" || rb.kind === "defer") return { kind: "defer" };
+      const wide = raw.wasm === "i64" ? 0x4000000000000000 : I32_MAX + 1;
+      const clamp = (n: number): number | undefined => (Number.isSafeInteger(n) && n > -wide && n < wide ? n : undefined);
+      switch (raw.op) {
+        case "add": {
+          const lo = clamp(ra.lo + rb.lo);
+          const hi = clamp(ra.hi + rb.hi);
+          return lo !== undefined && hi !== undefined ? { kind: "range", lo, hi } : { kind: "poison" };
+        }
+        case "sub": {
+          const lo = clamp(ra.lo - rb.hi);
+          const hi = clamp(ra.hi - rb.lo);
+          return lo !== undefined && hi !== undefined ? { kind: "range", lo, hi } : { kind: "poison" };
+        }
+        case "mul": {
+          // Multiplication by an exact side only (the interval algebra's
+          // own law; a product of intervals wraps where the algebra
+          // cannot follow).
+          const ca = ra.lo === ra.hi ? ra.lo : undefined;
+          const cb = rb.lo === rb.hi ? rb.lo : undefined;
+          const k = ca ?? cb;
+          const t = ca !== undefined ? rb : ra;
+          if (k === undefined) return { kind: "poison" };
+          const lo = clamp(t.lo * k);
+          const hi = clamp(t.hi * k);
+          if (lo === undefined || hi === undefined) return { kind: "poison" };
+          return { kind: "range", lo: Math.min(lo, hi), hi: Math.max(lo, hi) };
+        }
+        default:
+          return { kind: "poison" };
+      }
+    }
+    return { kind: "poison" };
+  };
+
+  /** One round: recompute every row from the call sites' CURRENT states.
+   * Each site constrains the CALLEE's position (the hull over the sites
+   * that reach it), so the sweep writes through to the callees' states,
+   * immediately and monotonically — every refinement narrows a row from
+   * above, and a round that changes nothing is the fixpoint. */
+  const regionRound = (): boolean => {
+    let changed = false;
+    for (const fn of module.funcs) {
+      if (fn.extern !== undefined) continue;
+      const state = regionStateOf(fn);
+      const sub = cachedSubstrate(fn);
+      const bodies = allListsOf(fn);
+      // The per-callee accumulation for this caller's sites.
+      const acc = new Map<IrFunc, RegionState[]>();
+      const accOf = (callee: IrFunc): RegionState[] => {
+        let rows = acc.get(callee);
+        if (rows === undefined) {
+          rows = callee.params.map(() => ({ kind: "unresolved" as const }));
+          acc.set(callee, rows);
+        }
+        return rows;
+      };
+      for (const list of bodies) {
+        for (const instr of list) {
+          if (instr.k !== "call") continue;
+          const callee = fnByName.get(instr.func);
+          if (callee === undefined || callee.extern !== undefined) continue;
+          const rows = accOf(callee);
+          for (let a = 0; a < callee.params.length; a++) {
+            if (a >= instr.args.length) break;
+            const cp = callee.params[a]!;
+            if (cp.heap) continue; // numeric regions are scalar-only
+            const argSlot = instr.args[a]!;
+            let arg: ArgRange;
+            if (sub !== undefined) {
+              const oirCall = sub.byRaw.get(instr);
+              // A site the substrate proves unreachable never executes: it
+              // contributes no constraint (its range would only widen the
+              // hull, but its unrangeable arguments must not poison).
+              if (oirCall !== undefined && !oirCall.block.reachable) continue;
+              const operand = oirCall !== undefined ? oirCall.operands[a] : undefined;
+              arg = operand !== undefined ? chaseArgRange(sub, fn, operand, 0, oirCall!.block, state) : { kind: "poison" };
+            } else {
+              // A declined caller substrate: the MIR lists still spell the
+              // sites, but neither liveness nor value ranges derive there —
+              // a plain parameter slot defers to the caller's own region,
+              // everything else is unknown.
+              const pos = fn.params.findIndex((p) => p.index === argSlot);
+              if (pos < 0) {
+                arg = { kind: "poison" };
+              } else {
+                const st = state[pos]!;
+                arg = st.kind === "poisoned" ? { kind: "poison" } : st.kind === "unresolved" ? { kind: "defer" } : { kind: "range", lo: st.lo, hi: st.hi };
+              }
+            }
+            const cur = rows[a]!;
+            if (arg.kind === "defer") continue;
+            if (arg.kind === "poison") {
+              if (cur.kind !== "poisoned") rows[a] = { kind: "poisoned" };
+              continue;
+            }
+            if (cur.kind === "unresolved") {
+              rows[a] = { kind: "interval", lo: arg.lo, hi: arg.hi };
+            } else if (cur.kind === "interval") {
+              rows[a] = { kind: "interval", lo: Math.min(cur.lo, arg.lo), hi: Math.max(cur.hi, arg.hi) };
+            }
+          }
+        }
+      }
+      // The hulls land on the callees' own states.
+      for (const [callee, rows] of acc) {
+        const calleeState = regionStateOf(callee);
+        for (let i = 0; i < rows.length && i < calleeState.length; i++) {
+          const next = rows[i]!;
+          const cur = calleeState[i]!;
+          if (regionRowDiffers(cur, next)) {
+            // The refinement must narrow: unresolved -> anything, interval
+            // -> sub-interval, poisoned never un-poisons.
+            if (
+              (cur.kind === "unresolved") ||
+              (cur.kind === "interval" && next.kind === "interval" && next.lo >= cur.lo && next.hi <= cur.hi) ||
+              (cur.kind === "interval" && next.kind === "poisoned")
+            ) {
+              calleeState[i] = next;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    return changed;
+  };
+
+  const REGION_ROUNDS = 64;
+  let regionsFixed = false;
+  const paramValueRegionsFixed = (): void => {
+    if (regionsFixed) return;
+    for (const fn of module.funcs) {
+      if (fn.extern !== undefined) continue;
+      regionStateOf(fn);
+    }
+    for (let round = 0; round < REGION_ROUNDS; round++) {
+      if (!regionRound()) break;
+    }
+    regionsFixed = true;
+  };
+
+  const regionRowDiffers = (a: RegionState, b: RegionState): boolean => {
+    if (a.kind !== b.kind) return true;
+    if (a.kind === "interval" && b.kind === "interval") return a.lo !== b.lo || a.hi !== b.hi;
+    return false;
   };
 
   // -- rangeOf: the OIR-form interval derivation. --------------------------
@@ -1616,6 +1972,17 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       if (planted !== undefined) return planted;
       if (position >= fn.params.length) return "maybe";
       return cachedParamFacts(fn).borrowable[position] ? "never" : "maybe";
+    },
+    paramValueRegionOf(fn, position) {
+      const planted = corruption.paramValueRegion?.();
+      if (planted !== undefined) return planted;
+      if (fn.extern !== undefined) return undefined;
+      if (position >= fn.params.length) return undefined;
+      if (fn.params[position]!.heap) return undefined; // numeric regions are scalar-only
+      paramValueRegionsFixed();
+      const st = regionStateOf(fn)[position]!;
+      if (st.kind !== "interval") return undefined;
+      return { lo: fConst(st.lo), hi: fConst(st.hi) };
     },
     paramDropsOf(fn, position) {
       if (position >= fn.params.length) return [];

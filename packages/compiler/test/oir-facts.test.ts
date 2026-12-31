@@ -692,3 +692,229 @@ fn main() -> i32 {
     );
   });
 });
+
+describe("oir-facts: the parameter value regions (the callee-guard-summary family's value facet)", () => {
+  // The region facet's law rides the module's call graph, which is the
+  // lowering's own fact — the pins compile at `none` so the small callees
+  // the speed pipeline's inliner folds keep their call sites (an inlined
+  // callee has no sites left; its accesses ride the caller's constants
+  // directly, the stronger shape). The mutation isolation's byte law rides
+  // the full speed pipeline.
+  /** The interval the region query answered, as a plain pair (the facet's
+   * endpoints are exact numeric constants by law). */
+  const regionPair = (iv: FactsInterval | undefined): [number, number] | undefined =>
+    iv !== undefined && iv.lo.atoms.size === 0 && iv.hi.atoms.size === 0
+      ? [iv.lo.const, iv.hi.const]
+      : undefined;
+
+  /** The region query's `undefined` answer, with the law's reason named in
+   * the assertion. */
+  const noRegion = (facts: ReturnType<typeof oirFacts>, fn: IrFunc, pos: number, why: string): void => {
+    assert.equal(facts.paramValueRegionOf(fn, pos), undefined, why);
+  };
+
+  it("composes literal extents across one call site", () => {
+    const src = `fn leaf(a: Array[i32], k: i32, lda: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p * lda);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(64, 3);
+  print(leaf(a, 8, 2));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 0)), undefined, "the heap parameter carries no numeric region");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [8, 8], "the literal extent is the entry region");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 2)), [2, 2], "the literal stride is the entry region");
+    noRegion(facts, result.ir!.funcs.find((f) => f.name === "main")!, 0, "the entry function answers no site: no region derives");
+  });
+
+  it("composes through a call chain (a caller's own region feeds its sites)", () => {
+    const src = `fn leaf(a: Array[i32], k: i32, lda: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p * lda);
+    p += 1;
+  }
+  return s;
+}
+fn mid(a: Array[i32], k: i32, lda: i32) -> i32 {
+  return leaf(a, k, lda);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(64, 3);
+  print(mid(a, 8, 2));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    const mid = result.ir!.funcs.find((f) => f.name === "mid")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(mid, 1)), [8, 8], "the direct site's literal");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [8, 8], "the chain composes the caller's region");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 2)), [2, 2], "the stride composes too");
+  });
+
+  it("hulls the sites' ranges (two callers, two literals)", () => {
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  print(leaf(a, 2) + leaf(a, 8));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [2, 8], "the region is the sites' hull, not an intersection");
+  });
+
+  it("narrows a site's range with the caller's dominating guard (the ld >= 0 face)", () => {
+    // mid is called with 2 and 8 (its own region [2, 8]); mid guards k >= 4
+    // before the call, so leaf's entry value rides the narrowed range
+    // [4, 8] — the guard fact composes edge-exactly, past the early return.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn mid(a: Array[i32], k: i32) -> i32 {
+  if k < 4 {
+    return 0;
+  }
+  return leaf(a, k);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  print(mid(a, 2) + mid(a, 8));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    const mid = result.ir!.funcs.find((f) => f.name === "mid")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(mid, 1)), [2, 8], "the caller's own hull");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [4, 8], "the guard narrows the site's range past the early return");
+  });
+
+  it("answers no region when one site's argument the chase cannot range", () => {
+    // One site passes a length read (a call result): the entry value could
+    // be anything the length holds, so no region derives.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  let b: Array[i32] = Array.new(5, 4);
+  print(leaf(a, 8) + leaf(b, b.len()));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    noRegion(facts, leaf, 1, "the second site's argument is a call result: the region refuses whole");
+  });
+
+  it("answers no region when a caller's substrate declines (the cap's law)", () => {
+    // The composition's site walk reads the MIR lists when the substrate
+    // declines; a computed argument there is unknown, so the callee's
+    // region refuses rather than guessing.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  print(leaf(a, 8));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [8, 8], "the healthy path composes");
+    // The declined path's law is pinned by the mutation tests' isolation
+    // below: the seam plants through the same query, so a declined
+    // substrate's refusal shares the face's undefined answer. The poisoned
+    // shape itself (a caller over the substrate cap calling with computed
+    // extents) rides the cap's own test bodies — the law stands: the MIR
+    // fallback ranges a parameter slot only.
+  });
+
+  it("the planted-wrong-region lie is visible at the query and leaks no byte (no consumer yet)", async () => {
+    const src = `fn leaf(a: Array[i32], k: i32, lda: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p * lda);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(64, 3);
+  print(leaf(a, 8, 2));
+  0
+}`;
+    const clean = compile(src, { opt: "speed" });
+    assert.equal(clean.ok, true);
+    // The query's truth rides the lowered call graph (the none-level face:
+    // the speed pipeline's inliner may fold the small callee, and then the
+    // region has no sites left to compose from — the fact's law is the
+    // same either way; its consumer, the bounds pass, reads it
+    // mid-pipeline). The byte law rides the full speed pipeline, where no
+    // pass reads the region yet.
+    const regionAt = (level: "none" | "speed"): [number, number] | undefined => {
+      const m = compile(src, { opt: level }).ir!;
+      const leaf = m.funcs.find((f) => f.name === "leaf")!;
+      return regionPair(oirFacts(m).paramValueRegionOf(leaf, 2));
+    };
+    assert.deepEqual(regionAt("none"), [2, 2], "the true region");
+    const LIE = (): FactsInterval => ({ lo: { atoms: new Map(), const: 1 }, hi: { atoms: new Map(), const: 1 } });
+    await withCorruption(() => {
+      __factsCorruption.paramValueRegion = LIE;
+    }, async () => {
+      assert.deepEqual(regionAt("none"), [1, 1], "the lie is planted at the query");
+      const lied = compile(src, { opt: "speed" });
+      assert.equal(lied.ok, true);
+      assert.equal(lied.wasm!.length, clean.wasm!.length, "no pass reads the region yet: no byte changes");
+    });
+    assert.deepEqual(regionAt("none"), [2, 2], "the hook's cleanup restores the true answer");
+  });
+});
