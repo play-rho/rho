@@ -2273,6 +2273,14 @@ fn tanhValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
   return math.tanh(v as f64) as T.Compute;
 }
 
+fn sinValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.sin(v as f64) as T.Compute;
+}
+
+fn cosValueT[T: protocol.Dtype](v: T.Compute) -> T.Compute {
+  return math.cos(v as f64) as T.Compute;
+}
+
 fn powValueT[T: protocol.Dtype](a: T.Compute, b: T.Compute) -> T.Compute {
   return math.pow(a as f64, b as f64) as T.Compute;
 }
@@ -3039,6 +3047,122 @@ pub fn tanh[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vect
   let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
   {
     tanhInto[T](out[0..n * sp], a)?;
+  }
+  return Ok(out);
+}
+
+/// Elementwise `out[i] = sin(a[i])` through `std/math`'s `sin` (the scalar routine on the promoted f64 values, the row's cast back). Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the vectorizer's law is the whole-window family's.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn sinInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, sinValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the sine of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `sinInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn sin[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    sinInto[T](out[0..n * sp], a)?;
+  }
+  return Ok(out);
+}
+
+/// Elementwise `out[i] = cos(a[i])` through `std/math`'s `cos` (the scalar routine on the promoted f64 values, the row's cast back). Allocates nothing; `out` may be the same window as `a`.
+///
+/// # Performance
+///
+/// - **Scalar** — the value calls `std/math`'s scalar routine; the vectorizer's law is the whole-window family's.
+///
+/// # Params
+///
+/// - out: the output storage window
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(())`, `Err(KerErr.LengthMismatch(want, got))`, `Err(KerErr.BufferTooSmall(need, have))`, or `Err(KerErr.ShapeMismatch(0, stride, len))`
+///
+/// # Panics
+///
+/// - never
+pub fn cosInto[T: protocol.Dtype](
+  mut out: Slice[T.Store],
+  a: Slice[T.Store],
+) -> Result[unit, vector.KerErr] {
+  let n = unaryIntoShape[T](out, a)?;
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(out, i, cosValueT[T](T.loadScalar(a, i)));
+    i += 1;
+  }
+  return Ok(());
+}
+
+/// A fresh `Array[T.Store]` holding the cosine of `a` cell by cell.
+///
+/// # Performance
+///
+/// - **Scalar** — the allocating layer of `cosInto`, whose class names the reason.
+///
+/// # Params
+///
+/// - a: the input storage window, read only
+///
+/// # Returns
+///
+/// - `Ok(a fresh Array[T.Store])` of the input's cells
+///
+/// # Panics
+///
+/// - never
+pub fn cos[T: protocol.Dtype](a: Slice[T.Store]) -> Result[Array[T.Store], vector.KerErr] {
+  let n = unaryCells[T](a)?;
+  let sp = cellStride[T]();
+  let mut out: Array[T.Store] = Array.new(n * sp, T.zeroStore());
+  {
+    cosInto[T](out[0..n * sp], a)?;
   }
   return Ok(out);
 }

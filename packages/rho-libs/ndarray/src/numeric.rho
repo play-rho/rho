@@ -1,7 +1,9 @@
 /// numeric — the ndarray package's numeric half: arithmetic, the unary
 /// math and activation families, the comparison masks, the axis-aware
 /// reductions and statistics, the linear algebra and the sort/search
-/// surface, one implementation for every row of the dtype table. The
+/// surface, the ML inference families (the stable softmax walk, the
+/// one-hot, the 2-D convolution and the two pools), one implementation
+/// for every row of the dtype table. The
 /// module is generic over the `Dtype` protocol's row; the mask row
 /// (`bool`) carries no compute type, so every name below refuses over it
 /// by the missing bound, named — the structural half in `array.rho`
@@ -40,6 +42,7 @@
 
 import "array";
 import "kernels/convert" as convertK;
+import "kernels/convolve" as convK;
 import "kernels/mask" as maskK;
 import "kernels/matmul" as mmK;
 import "kernels/mixed" as mixedK;
@@ -1793,6 +1796,8 @@ fn runUnary[T: protocol.Dtype](
     9 => opsK.roundInto[T](out, a),
     10 => opsK.reluInto[T](out, a),
     11 => opsK.sigmoidInto[T](out, a),
+    13 => opsK.sinInto[T](out, a),
+    14 => opsK.cosInto[T](out, a),
     _ => opsK.tanhInto[T](out, a),
   };
   match r {
@@ -1824,6 +1829,12 @@ fn applyUnary[T: protocol.Dtype](v: T.Compute, which: i32) -> T.Compute {
       let one = 1.0 as T.Compute;
       let e = math.exp(-v as f64) as T.Compute;
       return one / (one + e);
+    },
+    13 => {
+      return math.sin(v as f64) as T.Compute;
+    },
+    14 => {
+      return math.cos(v as f64) as T.Compute;
     },
     _ => {
       return math.tanh(v as f64) as T.Compute;
@@ -1925,6 +1936,17 @@ pub fn sigmoid[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T
 /// The elementwise hyperbolic tangent: a fresh array.
 pub fn tanh[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
   return unaryNew[T](a, 12);
+}
+
+/// The elementwise sine: a fresh array, the float rows' core and the
+/// integer rows' cast through f64 (the unary family's own law).
+pub fn sin[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 13);
+}
+
+/// The elementwise cosine: a fresh array, `sin`'s mirror.
+pub fn cos[T: protocol.Dtype](a: array.NdArray[T]) -> Result[array.NdArray[T], storage.NdError] {
+  return unaryNew[T](a, 14);
 }
 
 /// The power family: array–array and array–scalar, the kernels' own
@@ -4391,7 +4413,434 @@ pub fn matmulMixed[T: protocol.Dtype + mixedK.MixedFloatRow](
   }
 }
 
-// --------------------------------------------------------- statistics ----
+// ------------------------------------------------- inference families ----
+
+/// The row-major stride of one axis of the handle's shape (the product of
+/// the axes after it): the softmax walk's own spelling.
+fn rowStrideOf[T: protocol.Dtype](a: array.NdArray[T], pos: i32) -> i32 {
+  let mut acc = 1;
+  let mut k = pos + 1;
+  while k < a.rank {
+    acc *= a.shapeInline[k];
+    k += 1;
+  }
+  return acc;
+}
+
+/// The axis window's stable softmax — or its log — over the handle's own
+/// strides: per output position the window's max first (`m`), the
+/// exponentials `exp(v - m)` summed in window order (`s`; the max cell's
+/// own term is `exp(0) = 1`, so `s >= 1` and the divide never refuses),
+/// then the answer cell `exp(v - m) / s`, or in the log form
+/// `(v - m) - ln(s)`. A NaN in the window takes the max (the axis
+/// family's own NaN law) and every answer of that window reads NaN.
+/// The walk is the axis-aware reductions' own class: the handle's
+/// strides in row-major order, one answer for a length and its values,
+/// whatever the build.
+fn softmaxWalk[T: protocol.Dtype](
+  a: array.NdArray[T],
+  ax: i32,
+  logForm: bool,
+) -> Result[array.NdArray[T], storage.NdError] {
+  if a.rank == 0 {
+    return Err(storage.NdError.BadAxis(0));
+  }
+  if a.shapeInline[ax] == 0 {
+    return Err(storage.NdError.EmptyAxis);
+  }
+  let out = array.zeros[T](array.shape(a))?;
+  let cells = array.cellsOf(a)?;
+  let ocRaw = array.cellsOf(out)?;
+  let cellsw = cells[0..cells.len()];
+  let ocellsw = ocRaw[0..ocRaw.len()];
+  // The walk visits the DISTINCT windows once: the axis's length divides
+  // the flat count, and each window's softmax lands on its own axis
+  // stretch — the per-cell recomputation the naive loop spells is the
+  // documented cost of nothing.
+  let dim = a.shapeInline[ax];
+  let wn = array.cellTotal(out) / dim;
+  let stAx = rowStrideOf[T](a, ax);
+  let mut oi = 0;
+  while oi < wn {
+    // Decompose oi against the REDUCED shape (the axis dropped), least
+    // significant axis first: the per-axis digits, the window's base
+    // cell offset in the input, and the window's first flat position in
+    // the fresh contiguous output.
+    let mut rem = oi;
+    let mut off = a.offset;
+    let mut outBase = 0;
+    let mut k = a.rank - 1;
+    while k >= 0 {
+      if k == ax {
+        k -= 1;
+        continue;
+      }
+      let d = rem % a.shapeInline[k];
+      rem = rem / a.shapeInline[k];
+      off += d * a.stridesInline[k];
+      outBase += d * rowStrideOf[T](a, k);
+      k -= 1;
+    }
+    // Pass 1: the window max, the first NaN taking over.
+    let mut best = T.loadScalar(cellsw, off);
+    let mut bestSet = false;
+    let mut p = 0;
+    while p < dim {
+      let v = T.loadScalar(cellsw, off + p * a.stridesInline[ax]);
+      if !bestSet {
+        best = v;
+        bestSet = true;
+      } else if opsK.greaterT[T](v, best) || isNanVal[T](v) {
+        best = v;
+      }
+      p += 1;
+    }
+    // Pass 2: the exponential sum in window order.
+    let mut acc = T.Compute.zero();
+    p = 0;
+    while p < dim {
+      let v = T.loadScalar(cellsw, off + p * a.stridesInline[ax]);
+      acc = acc + math.exp((v - best) as f64) as T.Compute;
+      p += 1;
+    }
+    // Pass 3: the answers.
+    let lnAcc = math.ln(acc as f64) as T.Compute;
+    p = 0;
+    while p < dim {
+      let v = T.loadScalar(cellsw, off + p * a.stridesInline[ax]);
+      let e = math.exp((v - best) as f64) as T.Compute;
+      let answer = if logForm {
+        v - best - lnAcc
+      } else {
+        e / acc
+      };
+      T.storeScalar(ocellsw, outBase + p * stAx, answer);
+      p += 1;
+    }
+    oi += 1;
+  }
+  return Ok(out);
+}
+
+/// The stable softmax over one axis: a fresh array of the input's own
+/// shape, the max-shifted form the logits' head spells. The axis rides
+/// `normAxis`'s law (negative from the far end); an empty axis refuses.
+pub fn softmax[T: protocol.Dtype](
+  a: array.NdArray[T],
+  axis: i32,
+) -> Result[array.NdArray[T], storage.NdError] {
+  let ax = normAxis[T](a, axis)?;
+  return softmaxWalk[T](a, ax, false);
+}
+
+/// The stable log-softmax over one axis: `log(softmax)` computed in the
+/// same one walk (the difference minus the window's log-sum), the loss
+/// heads' own spelling.
+pub fn logSoftmax[T: protocol.Dtype](
+  a: array.NdArray[T],
+  axis: i32,
+) -> Result[array.NdArray[T], storage.NdError] {
+  let ax = normAxis[T](a, axis)?;
+  return softmaxWalk[T](a, ax, true);
+}
+
+/// The one-hot of the labels: a fresh array whose shape is the labels'
+/// own shape with `classes` appended, the cell at each label's position
+/// answered with the row's one, every other cell the row's zero. A
+/// label outside `0..classes` refuses `OutOfBounds` naming the axis
+/// position and nothing is written.
+pub fn oneHot[T: protocol.Dtype](
+  labels: array.NdArray[i32],
+  classes: i32,
+) -> Result[array.NdArray[T], storage.NdError] {
+  if classes <= 0 {
+    return Err(storage.NdError.BadShape(0, classes));
+  }
+  let mut shape = array.shape(labels);
+  shape.push(classes);
+  let out = array.zeros[T](shape)?;
+  let lc = flatWindow(labels)?;
+  let n = array.cellTotal(labels);
+  let ocRaw = array.cellsOf(out)?;
+  let ocw = ocRaw[0..ocRaw.len()];
+  let mut i = 0;
+  while i < n {
+    let lab = lc[i];
+    if lab < 0 || lab >= classes {
+      return Err(storage.NdError.OutOfBounds(0, lab, classes));
+    }
+    T.storeScalar(ocw, i * classes + lab, T.Compute.one());
+    i += 1;
+  }
+  return Ok(out);
+}
+
+/// The 2-D convolution over `[N, C, H, W]` input and `[O, C, kh, kw]`
+/// kernel at `strideRow`/`strideCol` and the zero padding
+/// `padRow`/`padCol`: a fresh `[N, O, outH, outW]` array whose cells sum
+/// the channel contributions in ascending channel order (the first
+/// channel's convolution writes, every later one adds in place through
+/// the kernels' own add core). The strided walk is the kernels library's
+/// own `conv2dStridedInto` — the tap-skip zero-padding law, the row's
+/// compute order — per `(n, o, c)` window; a strided view materializes
+/// first, and the copy is the documented cost of the arm.
+pub fn conv2d[T: protocol.Dtype](
+  input: array.NdArray[T],
+  kernel: array.NdArray[T],
+  strideRow: i32,
+  strideCol: i32,
+  padRow: i32,
+  padCol: i32,
+) -> Result[array.NdArray[T], storage.NdError] {
+  if array.rank(input) != 4 {
+    return Err(storage.NdError.RankMismatch(4, array.rank(input)));
+  }
+  if array.rank(kernel) != 4 {
+    return Err(storage.NdError.RankMismatch(4, array.rank(kernel)));
+  }
+  let n = input.shapeInline[0];
+  let cIn = input.shapeInline[1];
+  let h = input.shapeInline[2];
+  let w = input.shapeInline[3];
+  let o = kernel.shapeInline[0];
+  let cK = kernel.shapeInline[1];
+  let kh = kernel.shapeInline[2];
+  let kw = kernel.shapeInline[3];
+  if cIn != cK {
+    return Err(storage.NdError.ShapeMismatch(1, cIn, cK));
+  }
+  // The stride and padding gates ride the kernels' own laws, named
+  // before the window's dims are computed (a zero stride must reach the
+  // caller as the shape refusal, not as a division by zero).
+  if strideRow <= 0 || strideCol <= 0 {
+    return Err(storage.NdError.BadShape(0, strideRow));
+  }
+  if padRow < 0 || padCol < 0 {
+    return Err(storage.NdError.BadShape(1, padRow));
+  }
+  let outH = convK.conv2dDim(h, kh, strideRow, padRow);
+  let outW = convK.conv2dDim(w, kw, strideCol, padCol);
+  if outH <= 0 || outW <= 0 {
+    return Err(storage.NdError.SizeMismatch(kh, h + 2 * padRow));
+  }
+  let icells = flatWindow(input)?;
+  let kcells = flatWindow(kernel)?;
+  let mut outShape: Array[i32] = Array.new();
+  outShape.push(n);
+  outShape.push(o);
+  outShape.push(outH);
+  outShape.push(outW);
+  let out = array.zeros[T](outShape)?;
+  let inCells = h * w;
+  let kCells = kh * kw;
+  let outCellsPer = outH * outW;
+  let slotN24 = match T.TAG {
+    8 | 12 => 2,
+    _ => 1,
+  };
+  let sw = slotN24;
+  let inTotal = n * cIn * inCells;
+  let kTotal = o * cK * kCells;
+  let outTotal = n * o * outCellsPer;
+  let icw = icells[0..inTotal * sw];
+  let kcw = kcells[0..kTotal * sw];
+  let ocRaw = array.cellsOf(out)?;
+  let ocw = ocRaw[0..outTotal * sw];
+  // The accumulation scratch: one window, allocated once for the whole
+  // call, reused by every (n, o) pair's later channels.
+  let mut tmpCells: Array[T.Store] = Array.new(outCellsPer * sw, T.zeroStore());
+  let tmpw = tmpCells[0..outCellsPer * sw];
+  let mut ni = 0;
+  while ni < n {
+    let mut oi = 0;
+    while oi < o {
+      let outBase = (ni * o + oi) * outCellsPer * sw;
+      let mut ci = 0;
+      while ci < cIn {
+        let inBase = (ni * cIn + ci) * inCells * sw;
+        let kBase = (oi * cK + ci) * kCells * sw;
+        if ci == 0 {
+          match convK.conv2dStridedInto[T](
+            ocw[outBase..outBase + outCellsPer * sw],
+            icw[inBase..inBase + inCells * sw],
+            kcw[kBase..kBase + kCells * sw],
+            h,
+            w,
+            kh,
+            kw,
+            strideRow,
+            strideCol,
+            padRow,
+            padCol,
+          ) {
+            Ok(_) => {},
+            Err(e) => return Err(mapKer[T](e)),
+          }
+        } else {
+          match convK.conv2dStridedInto[T](
+            tmpw,
+            icw[inBase..inBase + inCells * sw],
+            kcw[kBase..kBase + kCells * sw],
+            h,
+            w,
+            kh,
+            kw,
+            strideRow,
+            strideCol,
+            padRow,
+            padCol,
+          ) {
+            Ok(_) => {},
+            Err(e) => return Err(mapKer[T](e)),
+          }
+          match opsK.addInto[T](
+            ocw[outBase..outBase + outCellsPer * sw],
+            ocw[outBase..outBase + outCellsPer * sw],
+            tmpw,
+          ) {
+            Ok(_) => {},
+            Err(e) => return Err(mapKer[T](e)),
+          }
+        }
+        ci += 1;
+      }
+      oi += 1;
+    }
+    ni += 1;
+  }
+  return Ok(out);
+}
+
+/// The 2-D max pool over `[N, C, H, W]` at `kH x kW` windows and
+/// `strideRow`/`strideCol`: a fresh `[N, C, outH, outW]` array whose
+/// cells answer the window's largest value in the row's compute type —
+/// a NaN in the window takes the answer (the reduction family's own NaN
+/// law), ties answer the first position. No padding: the windows sit
+/// fully inside the plane, the shape rides `conv2dDim`'s own law.
+pub fn maxPool2d[T: protocol.Dtype](
+  input: array.NdArray[T],
+  kH: i32,
+  kW: i32,
+  strideRow: i32,
+  strideCol: i32,
+) -> Result[array.NdArray[T], storage.NdError] {
+  return pool2dWalk[T](input, kH, kW, strideRow, strideCol, false);
+}
+
+/// The 2-D average pool over `[N, C, H, W]` at `kH x kW` windows and
+/// `strideRow`/`strideCol`: a fresh `[N, C, outH, outW]` array whose
+/// cells answer the window's sum over the window's cell count (the full
+/// window, no padding), the accumulation in the row's compute type in
+/// window order.
+pub fn avgPool2d[T: protocol.Dtype](
+  input: array.NdArray[T],
+  kH: i32,
+  kW: i32,
+  strideRow: i32,
+  strideCol: i32,
+) -> Result[array.NdArray[T], storage.NdError] {
+  return pool2dWalk[T](input, kH, kW, strideRow, strideCol, true);
+}
+
+/// The two pools' shared walk: the rank and parameter gates, the packed
+/// windows, the per-plane window loop. `avg` selects the average arm.
+fn pool2dWalk[T: protocol.Dtype](
+  input: array.NdArray[T],
+  kH: i32,
+  kW: i32,
+  strideRow: i32,
+  strideCol: i32,
+  avg: bool,
+) -> Result[array.NdArray[T], storage.NdError] {
+  if array.rank(input) != 4 {
+    return Err(storage.NdError.RankMismatch(4, array.rank(input)));
+  }
+  if kH <= 0 || kW <= 0 {
+    return Err(storage.NdError.BadShape(2, kH));
+  }
+  if strideRow <= 0 || strideCol <= 0 {
+    return Err(storage.NdError.BadShape(0, strideRow));
+  }
+  let n = input.shapeInline[0];
+  let c = input.shapeInline[1];
+  let h = input.shapeInline[2];
+  let w = input.shapeInline[3];
+  let outH = convK.conv2dDim(h, kH, strideRow, 0);
+  let outW = convK.conv2dDim(w, kW, strideCol, 0);
+  if outH <= 0 || outW <= 0 {
+    return Err(storage.NdError.SizeMismatch(kH, h));
+  }
+  let icells = flatWindow(input)?;
+  let mut outShape: Array[i32] = Array.new();
+  outShape.push(n);
+  outShape.push(c);
+  outShape.push(outH);
+  outShape.push(outW);
+  let out = array.zeros[T](outShape)?;
+  let inCells = h * w;
+  let outCellsPer = outH * outW;
+  let slotN25 = match T.TAG {
+    8 | 12 => 2,
+    _ => 1,
+  };
+  let sw = slotN25;
+  let inTotal = n * c * inCells;
+  let outTotal = n * c * outCellsPer;
+  let icw = icells[0..inTotal * sw];
+  let ocRaw = array.cellsOf(out)?;
+  let ocw = ocRaw[0..outTotal * sw];
+  let count = kH * kW;
+  let countF = count as f64;
+  let mut ni = 0;
+  while ni < n {
+    let mut ci = 0;
+    while ci < c {
+      let inBase = (ni * c + ci) * inCells;
+      let outBase = (ni * c + ci) * outCellsPer;
+      let mut oy = 0;
+      while oy < outH {
+        let mut ox = 0;
+        while ox < outW {
+          if avg {
+            let mut acc = T.Compute.zero();
+            let mut ky = 0;
+            while ky < kH {
+              let mut kx = 0;
+              while kx < kW {
+                let pos = inBase + (oy * strideRow + ky) * w + (ox * strideCol + kx);
+                acc = acc + T.loadScalar(icw, pos);
+                kx += 1;
+              }
+              ky += 1;
+            }
+            T.storeScalar(ocw, outBase + oy * outW + ox, acc / countF as T.Compute);
+          } else {
+            let mut best = T.loadScalar(icw, inBase + oy * strideRow * w + ox * strideCol);
+            let mut ky = 0;
+            while ky < kH {
+              let mut kx = 0;
+              while kx < kW {
+                let pos = inBase + (oy * strideRow + ky) * w + (ox * strideCol + kx);
+                let v = T.loadScalar(icw, pos);
+                if opsK.greaterT[T](v, best) || isNanVal[T](v) {
+                  best = v;
+                }
+                kx += 1;
+              }
+              ky += 1;
+            }
+            T.storeScalar(ocw, outBase + oy * outW + ox, best);
+          }
+          ox += 1;
+        }
+        oy += 1;
+      }
+      ci += 1;
+    }
+    ni += 1;
+  }
+  return Ok(out);
+}
 
 /// The median: `percentile(0.5)` — the interpolating family answers the
 /// float row (the interpolation law's own rule), the exact variants

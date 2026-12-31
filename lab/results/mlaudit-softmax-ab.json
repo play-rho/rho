@@ -1,0 +1,47 @@
+{
+  "name": "mlaudit-softmax-ab",
+  "date": "2026-12-31T15:39:37.782Z",
+  "note": "ndarray numeric.softmax (fused stable axis walk) vs the hand-composed maxAxis+sub+exp+sumAxis+div spelling; f32 [512,1024] logits, 5 forwards per round; both arms compiled by this tree's compiler, interleaved rounds in one process, min-of-rounds; each round re-instantiates the module and calls main once, so the wall carries the instantiate overhead both arms ride equally; the checksum and leak laws hold before the walls are read (see gate) — the within-record ratio is the claim, the absolute walls provisional under the sampled load",
+  "shape": {
+    "rows": 512,
+    "classes": 1024,
+    "reps": 5,
+    "rounds": 3
+  },
+  "gate": {
+    "checksum": "970408725",
+    "liveObjects": {
+      "composed": 0,
+      "fused": 0
+    }
+  },
+  "loadAvg": {
+    "atStart": [
+      20.42578125,
+      11.64599609375,
+      10.59130859375
+    ],
+    "atEnd": [
+      21.3369140625,
+      12.1337890625,
+      10.7763671875
+    ]
+  },
+  "composed": {
+    "roundsMs": [
+      372.02,
+      443.76,
+      742.52
+    ],
+    "minMs": 372.02
+  },
+  "fused": {
+    "roundsMs": [
+      95.12,
+      174.92,
+      177.48
+    ],
+    "minMs": 95.12
+  },
+  "ratioFusedOverComposed": 0.256
+}
