@@ -29,7 +29,7 @@ import {
   wasmOf,
 } from "../types.js";
 import { fixAccessAligned, fixArrayHelperName, fixSlotMembers, groupArrayLayout } from "../grouparray.js";
-import { unboxedArrayElem, unboxedHelperName, 
+import { unboxedArrayElem, unboxedHelperName, guardedGroupElemMask,
   I32_TYPE,
   arrayElemSuffix,
   fixArrayElementStride,
@@ -412,7 +412,16 @@ return class extends Base {
     const loweredKind = info.kind === "array_get" && isSlice(this.typeOf(expr.object)) ? "slice_get" : info.kind;
     if (info.kind === "array_get" && loweredKind === "array_get") {
       const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
-      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap").index;
+      // The g-family get's trailing word is the GUARDED element's variant
+      // mask (the body dups the handle word under `(mask >> tag) & 1` — the
+      // emitter's registration comment names the lowerer's one call shape as
+      // covering both families). The plain heap flag answered 0 for a
+      // guarded inline enum (isHeap answers false — the lever's whole
+      // point), so the dup never fired and the consuming context's release
+      // took a reference nobody had added: a premature free of a live
+      // element (a recycled tree corrupted on the second churn cycle; a
+      // decoded json element read a stale header).
+      const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), "elemHeap").index;
       // A group element rides the get family's `_b` twin under borrowRecv:
       // the receiver here is the BINDING's own reference (no loadLocal dup
       // feeds it), and the owned body's release moved the array into the
@@ -471,7 +480,10 @@ return class extends Base {
         this.emit(readCall);
         return;
       }
-      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      // The same guarded mask law the checked get spells above: the
+      // unchecked twin shares the body, and its trailing word is the
+      // guarded element's variant mask.
+      const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), "elemHeap");
       // A group element rides the get family's `_b` twin under borrowRecv:
       // the view's owner word is a kept reference (the binding's own), and
       // the owned body's release would free the array under the live view
@@ -755,13 +767,14 @@ return class extends Base {
         this.emit(instr);
         return;
       }
-      // The array read carries the element's heap flag: the helper's
-      // in-place expansion is defined only over the three-arg shape (recv,
-      // address, flag) and dups a heap element into the fresh owning
+      // The array read carries the element's heap flag — or, for a GUARDED
+      // group element, its variant mask (the same law `a[i]` spells): the
+      // helper's in-place expansion is defined only over the three-arg shape
+      // (recv, address, flag) and dups a heap element into the fresh owning
       // reference the read yields — the same law as `a[i]` and the
       // for-over-slice loop variable (the write-back's set then releases
       // the slot's old reference, so the read-modify-write stays balanced).
-      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), "elemHeap");
       const ubSliceW = unboxedArrayElem(elem);
       if (ubSliceW !== undefined) {
         // The view read over an unboxed array boxes (the `s` get, the
@@ -805,7 +818,11 @@ return class extends Base {
         });
         return;
       }
-      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      // The write's trailing word is the guarded element's variant mask (the
+      // set body releases the OVERWRITTEN element's handle words under
+      // `(mask >> tag) & 1` — the heap flag's 0 for a guarded element
+      // skipped the release and every overwrite leaked the old word).
+      const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), "elemHeap");
       // The write takes the same borrowed twin: the owner word is lent by
       // the view, so the owned set body's release freed the array after the
       // write and the next read answered the free-list link (the mutation
@@ -931,7 +948,12 @@ return class extends Base {
     const obj = boundRecv !== undefined ? boundRecv.local : this.evalToTemp(target.object, "idxRecv");
     const idx = this.evalToTemp(target.indices[0]!, "idxArg");
     if (obj === undefined || idx === undefined) return;
-    const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+    // The indexed-place get/set pair's trailing word: the guarded element's
+    // variant mask (the same law `a[i]` spells — the set body releases the
+    // overwritten element's handle words under the element tag's guard, the
+    // get body dups the read word under it; the heap flag's 0 for a guarded
+    // element silenced both).
+    const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), "elemHeap");
     const trapSpan = target.span;
     const boundBorrow = boundRecv !== undefined;
 
