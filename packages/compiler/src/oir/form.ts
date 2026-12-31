@@ -1599,7 +1599,32 @@ class Builder {
         return;
       }
       case "drop": {
-        const v = this.readSlot(raw.local);
+        // The release drop spells the slot's own word, whatever the walk's
+        // env holds. The post-RC bodies reach this read with the env entry
+        // already gone two ways: a move out of the row on this path (the
+        // emitter's move law zeroed the word, so the release drop the
+        // inserter's own state model still spells at the loop/frame end
+        // releases the zero — the runtime's no-op), and a row the walk's
+        // stricter row model watched another arm consume at a join whose
+        // mark law dropped the entry. Synthesizing the zeroInit undefined
+        // keeps the legalizer spelling the drop against the slot's own
+        // word — on the paths where the row IS held, the same word
+        // releases it — and the never-folded, never-commoned node cannot
+        // ride a hand-off. A held row consumes exactly as before.
+        const held = this.envRead(raw.local);
+        const v = held !== undefined ? held : this.deadValue(raw.local, true);
+        push([v], null);
+        this.envConsume(raw.local);
+        return;
+      }
+      case "dropGuarded": {
+        // The tag-guarded release of a guarded inline enum's slot word —
+        // the drop twin of dupGuarded, same release law: the guarded
+        // release of the zero word is the runtime's no-op under the tag
+        // guard, so a consumed or never-held entry synthesizes the same
+        // zeroInit operand the plain drop spells.
+        const held = this.envRead(raw.local);
+        const v = held !== undefined ? held : this.deadValue(raw.local, true);
         push([v], null);
         this.envConsume(raw.local);
         return;
@@ -1904,6 +1929,15 @@ class Builder {
         push(operands, null);
         return;
       }
+      case "dropFieldGuarded": {
+        // The tag-guarded field release (the guarded enum's field
+        // overwrite site): the field's word releases under the variant
+        // guard while the group row lives on — the dropField twin, the
+        // row stays defined and unconsumed exactly as there.
+        const operands = [this.readSlot(raw.local)];
+        push(operands, null);
+        return;
+      }
       case "closureKeepAlive": {
         const operands = [this.readSlot(raw.src)];
         push(operands, null);
@@ -1913,6 +1947,23 @@ class Builder {
         // A register bump: no slot traffic at all, the spelling verbatim.
         push([], null);
         return;
+      case "dupGuarded": {
+        // The tag-guarded word bump (rc-insert's guarded copy law): the
+        // slot's own word gains a count under the element tag's variant
+        // guard. No slot traffic in the value model — the count lives in
+        // the emitted code, never in the dataflow — so the spelling is
+        // verbatim like the dupReg bump. The member form reads the
+        // source group's row for the def-use edge (the expansion loads
+        // the member word from src's memory); src stays owned — a member
+        // read never consumes the group.
+        if (raw.src !== undefined) {
+          const src = this.readSlot(raw.src);
+          push([src], null);
+        } else {
+          push([], null);
+        }
+        return;
+      }
       default:
         throw new OirBail(`unmodeled-kind:${raw.k}`, `unsupported instruction kind '${raw.k}'`);
     }

@@ -1594,6 +1594,8 @@ function matInstr(s: OirInstr): IrInstr | null {
         ? { ...raw, local: s.dst!.slot, init: op(0) }
         : { ...raw, local: s.dst!.slot };
     case "drop":
+    case "dropGuarded":
+    case "dropFieldGuarded":
       return { ...raw, local: op(0) };
     case "const":
     case "constAddr":
@@ -1658,6 +1660,10 @@ function matInstr(s: OirInstr): IrInstr | null {
       return { ...raw, src: op(0) };
     case "dupReg":
       return { ...raw };
+    case "dupGuarded":
+      // The whole-group bump spells verbatim; the member form patches the
+      // source row exactly as the construction read it.
+      return raw.src !== undefined ? { ...raw, src: op(0) } : { ...raw };
     default:
       throw new OirBail(`legalize-unmodeled:${raw.k}`, `legalize: unsupported instruction kind '${raw.k}'`);
   }
