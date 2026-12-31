@@ -370,20 +370,25 @@ gatedDescribe("std/iter", () => {
       "min=1",
       "max-tie=k2t0", // the FIRST of equal maxima keeps the seat
       "min-empty=none",
-      // the concrete extremes: one spelling per numeric type, the sums'
-      // precedent; empty in, None out; the NaN law both ways
+      // the generic extremes: one T: Cmp walk over every ordered width
+      // and char; empty in, None out; the NaN law both ways
       "maxc=5",
       "minc=1",
       "maxc-empty=none",
       "minc-empty=none",
-      "maxc64=3000000000", // the wide spelling answers the wide max
+      "maxc64=3000000000", // the same walk answers the wide max
       "minc64=1",
       "maxc64-empty=none",
+      "maxc64-tie=7", // ties keep the FIRST maximum's seat
+      "minc64-tie=3", // ties keep the FIRST minimum's seat
       "maxf=2.25",
       "minf=-1.0",
       "maxf-nan-late=3.5", // a later NaN never takes the seat
       "minf-nan-late=1.5",
       "maxf-nan-first=nan", // a NaN at index 0 poisons the answer (the builtin comparison law)
+      "maxch=z", // char orders by code point through the same walk
+      "minch=a",
+      "minch-empty=none",
       "count=1",
       "count-empty=0",
       "any=true",

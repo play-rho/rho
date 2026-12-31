@@ -3,28 +3,33 @@
 
 // ---------------------------------------------------------------- extremes --
 
-// THE EXTREMES, same story as SUM: the everyday question "largest /
-// smallest element" needs no caller ordering for the plain numeric
-// arrays, but rho's numeric towers have no shared trait for a generic
-// max[T] to require — so the unit ships the concrete spellings, one per
-// numeric element type, exactly the three-sum family's shape. An array of
-// anything else orders through maxBy/minBy with the caller's `less` —
-// that is the one home for the ordering-carrying form, and these six
-// re-export none of it.
+// THE EXTREMES, one generic pair: "largest / smallest element" is bounded
+// by the language's own ordering trait — a `T: Cmp` bound holds for every
+// numeric width and `char`, exactly where the builtin `<`/`>` are defined
+// (the operator traits' primitive half, the checker's bound-satisfaction
+// law) — so `max`/`min` order i32, i64, f64 and `char` arrays through one
+// walk, and an array of anything else orders through maxBy/minBy with the
+// caller's `less`. The former per-width spellings (`maxI64`/`minI64`,
+// `maxF64`/`minF64`) are retired: the generic answers bit-for-bit what the
+// concrete walks answered, because the bound's body keeps the machine
+// comparison ops.
 //
 // Shared laws, stated once here: the answer is an Option (None for an
 // empty array — an empty array has no largest element, and inventing 0
 // would lie); the FIRST of equal extrema is the answer (each walk moves
 // only on a strictly-better test, maxBy's tie law); and the float
-// spellings follow the builtin comparison law — a NaN compares false
+// instantiations follow the builtin comparison law — a NaN compares false
 // against everything, so a NaN at index 0 poisons the answer (it stays
 // `best` because no element is strictly greater) and a NaN later in the
 // array never takes the seat. That is exactly the answer
 // `maxBy(xs, fn(a, b) => a < b)` gives, pinned so the two spellings
 // cannot drift.
 
-/// The largest element of `xs`, the i32 spelling — None for an empty
-/// array, the FIRST maximum on ties (the extremes laws above).
+/// The largest element of `xs` — None for an empty array, the FIRST
+/// maximum on ties (the extremes laws above). One generic walk over the
+/// language's ordering trait: the bound holds for every numeric width and
+/// `char` (the builtin `<`/`>` are the impl there), and any other element
+/// type needs no bound — it rides `maxBy` with a `less` predicate.
 ///
 /// # Example
 ///
@@ -33,16 +38,19 @@
 ///
 /// fn main() -> i32 {
 ///   // The largest element; the empty array answers None, never 0 —
-///   // inventing a number would lie.
+///   // inventing a number would lie. The same walk serves every ordered
+///   // width: i32 here, i64 on the wide ladder, char by code point.
 ///   println("${iter.max([3, 5, 2]).unwrapOr(0 - 1)}");
+///   println("${iter.max([9223372036854775807i64, 1i64]).unwrapOr(0i64)}");
 ///   let none: Array[i32] = Array.new();
 ///   println("${iter.max(none).isNone()}");
 ///   0
 /// }
 /// ```
 ///
-/// Prints `5`, then `true` — the empty array answers None.
-pub fn max(xs: Array[i32]) -> Option[i32] {
+/// Prints `5`, then `9223372036854775807`, then `true` — the empty array
+/// answers None.
+pub fn max[T: Cmp](xs: Array[T]) -> Option[T] {
   let n = xs.len();
   if n == 0 {
     return None;
@@ -57,77 +65,11 @@ pub fn max(xs: Array[i32]) -> Option[i32] {
   Some(best)
 }
 
-/// The largest element of `xs`, the i64 spelling — the i32 walk's exact
-/// wide twin (the extremes laws above). None for an empty array.
-pub fn maxI64(xs: Array[i64]) -> Option[i64] {
-  let n = xs.len();
-  if n == 0 {
-    return None;
-  }
-  let mut best = xs[0];
-  let s = xs[1..n];
-  for v in s {
-    if v > best {
-      best = v;
-    }
-  }
-  Some(best)
-}
-
-/// The largest element of `xs`, the f64 spelling — the NaN comparison law
-/// stated in the extremes header above. None for an empty array.
-pub fn maxF64(xs: Array[f64]) -> Option[f64] {
-  let n = xs.len();
-  if n == 0 {
-    return None;
-  }
-  let mut best = xs[0];
-  let s = xs[1..n];
-  for v in s {
-    if v > best {
-      best = v;
-    }
-  }
-  Some(best)
-}
-
-/// The smallest element of `xs`, the i32 spelling — None for an empty
-/// array, the FIRST minimum on ties (the extremes laws above).
-pub fn min(xs: Array[i32]) -> Option[i32] {
-  let n = xs.len();
-  if n == 0 {
-    return None;
-  }
-  let mut best = xs[0];
-  let s = xs[1..n];
-  for v in s {
-    if v < best {
-      best = v;
-    }
-  }
-  Some(best)
-}
-
-/// The smallest element of `xs`, the i64 spelling — the i32 walk's exact
-/// wide twin (the extremes laws above). None for an empty array.
-pub fn minI64(xs: Array[i64]) -> Option[i64] {
-  let n = xs.len();
-  if n == 0 {
-    return None;
-  }
-  let mut best = xs[0];
-  let s = xs[1..n];
-  for v in s {
-    if v < best {
-      best = v;
-    }
-  }
-  Some(best)
-}
-
-/// The smallest element of `xs`, the f64 spelling — the NaN comparison law
-/// stated in the extremes header above. None for an empty array.
-pub fn minF64(xs: Array[f64]) -> Option[f64] {
+/// The smallest element of `xs` — None for an empty array, the FIRST
+/// minimum on ties (the extremes laws above). `max`'s twin over the same
+/// bound: every numeric width and `char` walk it directly, everything
+/// else orders through `minBy`.
+pub fn min[T: Cmp](xs: Array[T]) -> Option[T] {
   let n = xs.len();
   if n == 0 {
     return None;
@@ -320,10 +262,9 @@ pub fn forEach[T](xs: Array[T], f: (T) -> unit) -> unit {
 /// twin of the module root's map/filter/fold block: the block joins the
 /// program wherever std/iter loads, each method dispatches after Array's
 /// builtin surface misses, and the free wrappers above call THESE
-/// members, so one walk serves both spellings. The concrete-typed numeric
-/// family above stays free on purpose: an ext takes the parameter form
-/// whole, and a fixed element type would be the specialization the law
-/// refuses.
+/// members, so one walk serves both spellings. The generic extremes stay
+/// free on purpose: an ext takes the parameter form whole, and a
+/// `T: Cmp` method would double the one walk the free pair serves.
 ext[T] Array[T] {
   pub fn maxBy(self, less: (T, T) -> bool) -> Option[T] {
     let n = self.len();

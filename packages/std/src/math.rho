@@ -2008,12 +2008,15 @@ fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
 // The integer-scalar half named in the header: abs / min / max / clamp,
 // one name per width (absI64, minI64, maxI64, clampI64 beside the i32
 // spellings, clampF64 the float member). The width names are KEEPERS,
-// not drift: rho refuses pub overload sets (an export is one name in the
-// module ABI), and the primitives carry no operator-trait impls a
-// generic bound could require (`T: Cmp` has no impl on i32) — so there
-// is no seam a single name could dispatch through. Every function is a
-// pure, exact, never-trapping walk of one or two comparisons; the wrap
-// law is the language's own (see abs's negative corner).
+// not drift: abs's negative corner is the width's own law (MIN wraps to
+// MIN — no type-generic spelling can state it), and rho refuses pub
+// overload sets (an export is one name in the module ABI). The two-arg
+// ordering pair and clamp CAN read as one generic shape today — a
+// `T: Cmp` bound holds for the primitive widths (std/iter's extremes
+// ride it) — and the collapse onto that bound follows std/iter's
+// precedent; these spellings stand until that migration. Every function
+// is a pure, exact, never-trapping walk of one or two comparisons; the
+// wrap law is the language's own (see abs's negative corner).
 
 /// The magnitude of `v`: negatives lose the sign, non-negatives pass
 /// through. THE NEGATIVE CORNER, stated exactly: `abs(i32 MIN)` is still

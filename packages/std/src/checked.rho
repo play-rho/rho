@@ -20,10 +20,12 @@
 /// THE WIDTH-NAMED KEEPERS: wrappingAdd..wrappingMul64 and
 /// saturatingAdd..saturatingMul64 keep their width suffixes — their
 /// bodies are width-specific (the i64 wrap reassembles from lanes whose
-/// arithmetic is provably in range; the i32 forms widen instead), there
-/// is no builtin method seam to delegate to, and rho's primitives carry
-/// no operator-trait impls a generic bound could require — so one name
-/// per width is the honest surface, not an accidental twin.
+/// arithmetic is provably in range; the i32 forms widen instead), and no
+/// operator trait answers here: the operator traits carry the machine
+/// ops (release-wrap, trap under debug), never the wrap or saturate law,
+/// and the builtin seam a generic bound could delegate to exists only
+/// for the checked family above — so one name per width is the honest
+/// surface, not an accidental twin.
 ///
 /// THE METHOD SEAM (deliberate, two homes): the language's own surface
 /// carries the RECEIVER spellings — `a.checked_add(b)` and friends are
