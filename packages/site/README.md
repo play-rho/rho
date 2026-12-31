@@ -258,11 +258,9 @@ React components in `app/chrome/`, one instance on every page:
 ## Content
 
 No page has a status/work-log section by design: copy describes what rho is,
-not what it lacks. The one exception is deliberate: the spec page's "7 ·
-Roadmap" section is the port of `spec/overview.md`'s own version plan (a
-two-bullet statement of what 0.1 closed and what 0.2 aims at), pinned to its
-source by the test suite. The style-guide page ports `spec/style.md` the
-same way. The landing page's "language" section is six feature groups with
+not what it lacks. The spec page carries no roadmap port — `spec/roadmap.md`
+owns the roadmap — and the style-guide page ports `spec/style.md`. The
+landing page's "language" section is six feature groups with
 short, durable copy; the "Install" section keeps the npm flow. The std
 reference's per-unit taglines and the example titles are localized in their
 copy layers; the std units' per-function summaries stay English (they sit

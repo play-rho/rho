@@ -105,9 +105,9 @@ an offered core whose major differs or whose minor is below the module's
 recorded requirement, naming both sides (chapters 6 and 9). After a
 release: a reader of major N+1 also reads N for one compiler-major
 window, then refuses with "rebuild with rho ≥ x.y"; no migration shim is
-ever written. *In flight:* the post-release reading rules are law text
-awaiting the first release — no code implements them, because no release
-exists to be forward- or backward-read across.
+ever written. The delta beside the law: the post-release reading rules
+are law text only — no code implements them, because no release exists
+to be forward- or backward-read across.
 
 **The numbering is frozen here.** The restart at 1.0 and the ride laws
 above are the contract's permanent shape: an addition — a new record kind,
@@ -166,9 +166,9 @@ packed major in the high half, minor in the low — and the generated
 loader refuses an offered core whose major differs, or whose minor is
 below the module's recorded requirement, with a `TypeError` naming both
 sides. A newer minor is the additive case: the same major serves the
-module. *In flight:* the emitter's source of truth moving to rho (the
-reference implementation stays the emitter's tables until core.builtins
-ships in rho source; the `no_core` bootstrap module — the heap layer
+module. The delta beside the law: the emitter's source of truth is the
+reference implementation's tables — core.builtins is not yet spelled in
+rho source (the `no_core` bootstrap module — the heap layer
 itself spelled in rho — already instantiates from plain JavaScript,
 chapter 10).
 

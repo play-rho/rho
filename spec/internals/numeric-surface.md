@@ -60,14 +60,15 @@ laws stand as written here, and no dependent item re-opens them:
    `le`, `gt` and `ge`, answering `NdArray[bool]`; the operators `<`, `<=`,
    `>`, `>=`, `==` and `!=` keep the language's law for every type.
 4. The optimizer's move onto the structured-SSA substrate is **blocking**,
-   and the optimizer moves whole. The migration was first classed
-   non-blocking on 2026-12-28; the same day's evidence superseded that
-   word — a half migration is the one state the step-2 A/B measured as a
-   cliff, the substrate already builds loops, the legacy passes it
-   replaces are seven files, and the move can be done in one go. The
-   class is the release rule's own: an architecture defect whose deferral
-   costs more later is blocking now. The earlier word is recorded because
-   it was given, and superseded by this one.
+   and the optimizer moved whole — the structured-SSA substrate is the
+   optimizer's only pipeline (the optimizer record's Decision 6
+   amendment; the legacy passes are deleted). The migration was first
+   classed non-blocking on 2026-12-28; the same day's evidence superseded
+   that word — a half migration is the one state the step-2 A/B measured
+   as a cliff, so the move went in one go. The class is the release
+   rule's own: an architecture defect whose deferral costs more later is
+   blocking now. The earlier word is recorded because it was given, and
+   superseded by this one.
 
 ## 1 The index law
 

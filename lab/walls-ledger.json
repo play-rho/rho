@@ -3531,6 +3531,54 @@
    "harness": "lab/mem/run.mjs (the probe suite) under python3 tools/memwatch.py run, two consecutive full-suite runs plus the --only option and --only 15-result faces beside -- the record's commands block names each exact bounded command",
    "reason": "the nullable-pointer Option repr's landing gate: probe 20 measured twice consecutively against the design note's <=78-page law (the audit's -25% floor on the 105p basis), the Option/Result family faces beside, the suites and claimcheck tallies and the differential face committed with the verdict -- a dated gate record, its wall ms context only (the page/live columns are load-independent), no re-take of its own",
    "note": "verdict PASS: probe 20 reads 74 pages on both runs, live 0, ret 0 (-29.5% against the 105p basis, over the -25% floor), lawBytes 40 -> 24 per element with the wrapper's 16 B never allocating; the compiler fast suite 7842 tests 0 fail (the first run's one red a load-window wall pin, clean on the re-run), claimcheck GREEN=1091 RED=0, and the differential's 280 none-level-bytes divergences ride the oir-parity-optniche.json row beside"
+  },
+  {
+   "record": "arrayops-gelu-ab.json",
+   "kind": "absolute",
+   "harness": "lab/arrayops-gelu-ab.mjs [--rounds N] [--out <path>] under tools/memwatch.py run",
+   "engines": "rho on V8 (f32 [512,1024] activations, 5 forwards per round, interleaved rounds in one process, min-of-rounds; both arms compiled by the same tree's compiler; checksum and zero-live-objects hold before the walls are read; the within-record ratio is the claim, the absolute walls provisional under the sampled load)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/arrayops-gelu-ab.mjs",
+     "--out",
+     "results/walls-retake/arrayops-gelu-ab.json"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/arrayops-gelu-ab.json",
+    "headlines": [
+     "ratioFusedOverComposed"
+    ]
+   },
+   "note": "ndarray numeric.gelu (the fused activation row) against the hand-composed mulScalar+map(erf)+addScalar+mulScalar+mul spelling the row replaces; the composed arm spells the row's own multiply order so the checksum law can hold \u2014 the only difference is the walk count"
+  },
+  {
+   "record": "mlaudit-softmax-ab.json",
+   "kind": "absolute",
+   "harness": "lab/mlaudit-softmax-ab.mjs [--rounds N] [--out <path>] under tools/memwatch.py run",
+   "engines": "rho on V8 (f32 [512,1024] logits, 5 forwards per round, interleaved rounds in one process, min-of-rounds; both arms compiled by the same tree's compiler; checksum and zero-live-objects hold before the walls are read; the within-record ratio is the claim, the absolute walls provisional under the sampled load)",
+   "retake": {
+    "command": [
+     "node",
+     "lab/mlaudit-softmax-ab.mjs",
+     "--out",
+     "results/walls-retake/mlaudit-softmax-ab.json"
+    ],
+    "cwd": "repo",
+    "out": "results/walls-retake/mlaudit-softmax-ab.json",
+    "headlines": [
+     "ratioFusedOverComposed"
+    ]
+   },
+   "note": "ndarray numeric.softmax (the fused stable axis walk) against the hand-composed maxAxis+sub+exp+sumAxis+div spelling; the take rode a loaded window (the sampled loadAvg names it), the ratio is the claim"
+  },
+  {
+   "record": "memfoot-face-ssaresid-2026-12-31.json",
+   "kind": "absolute",
+   "harness": "lab/memfoot-audit.mjs --json lab/results/memfoot-face-ssaresid-2026-12-31.json under tools/memwatch.py run (the record's commands.sevenProgramFace names the exact bounded command)",
+   "engines": "rho on V8 (in-process instantiate+run); page/live/byte columns load-independent, wall context only \u2014 the take rode a loaded window and its pinned columns are the layout facts",
+   "reason": "the memory-law staleness re-take (the ssaresid lane): the compiler moved after the 18:26 face retake landed \u2014 the hoist facts-face build moved to the driver and the inline borrowed-producer kept-site cure landed \u2014 so the seven-program linear-memory face re-takes on the lane's tree before the lane reports; every layout/live/leak fact reproduces, confirming lab/results/memfoot-face-retake-2026-12-31.json; nothing superseded",
+   "note": "the confirmation face of the seven-program audit on the post-ssaresid tree; the predecessor's row (memfoot-face-retake-2026-12-31.json) stays the current face's law"
   }
  ]
 }
