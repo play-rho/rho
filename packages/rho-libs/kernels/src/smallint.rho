@@ -42,6 +42,7 @@
 ///
 /// Prints `255 30`.
 
+import "std/math";
 import "vector";
 
 /// A small packed integer row: its cell width in bytes, its widened
@@ -155,15 +156,13 @@ fn smallIntoShape[T: SmallInt](
 }
 
 fn clampSmall[T: SmallInt](v: i64) -> i32 {
+  // The saturating narrow is std/math.clamp's own shape over the row's
+  // widened bounds — the same low-then-high two-test walk, bit-identical
+  // here: a bound answer casts back to exactly the bound's bits (`T.MIN`
+  // and `T.MAX` are i32 values), the in-range cell stores its own value.
   let lo = T.MIN as i64;
   let hi = T.MAX as i64;
-  if v < lo {
-    return T.MIN;
-  }
-  if v > hi {
-    return T.MAX;
-  }
-  return v as i32;
+  math.clamp(v, lo, hi) as i32
 }
 
 /// Elementwise wrapping addition of two packed small rows, x + y in the widened i32 domain and stored wrapped to the cell width. Allocates nothing; `out` may be the same window as an input.

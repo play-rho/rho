@@ -66,6 +66,7 @@ import "convert";
 import "markers";
 import "ops";
 import "protocol";
+import "std/math";
 import "vector";
 
 // Round to nearest, ties to even, on an f32 value held in f64 (the
@@ -76,17 +77,6 @@ fn rneF32(x: f32) -> f32 {
 
 fn quantScaleOk(scale: f32) -> bool {
   return scale > 0.0f32;
-}
-
-// A finite float clamped into [lo, hi]; NaN passes through.
-fn clampF32(x: f32, lo: f32, hi: f32) -> f32 {
-  if x < lo {
-    return lo;
-  }
-  if x > hi {
-    return hi;
-  }
-  return x;
 }
 
 // The cell count of a float-source slice.
@@ -604,7 +594,12 @@ pub fn quantF8e4m3Into[T: protocol.Dtype](
   }
   let mut i = 0;
   while i < n {
-    let v = clampF32(qValT[T](xs, i), -448.0, 448.0);
+    // The saturating clamp into the format's finite range is
+    // std/math.clamp's own walk: a finite input clamps into
+    // [-448, 448], a NaN passes through to the canonical-NaN encode
+    // (the same law the retired clampF32 helper spelled).
+    let x = qValT[T](xs, i);
+    let v = math.clamp(x, -448.0f32, 448.0f32);
     out.setUnchecked(i, convert.encodeF8e4m3(v));
     i += 1;
   }

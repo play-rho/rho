@@ -341,16 +341,16 @@ fn quantBlock(mut s: test.Suite) {
   // and an infinity input spelled per row.
   let nan32 = f32.fromBits(2143289344);
   let posInf = f32.fromBits(2139095040);
-  let xs8: Array[f32] = [1.0, -1.0, 0.0, -0.0, 448.0, -448.0, 1000.0, nan32, posInf];
-  let xs8W = xs8[0..9];
+  let xs8: Array[f32] = [1.0, -1.0, 0.0, -0.0, 448.0, -448.0, 1000.0, nan32, posInf, -1000.0];
+  let xs8W = xs8[0..10];
   match quant.quantF8e4m3[f32](xs8W) {
     Ok(want) => {
-      let wl = want[0..9];
-      let mut out: Array[byte] = Array.new(9, 0xAA);
-      let ow = out[0..9];
+      let wl = want[0..10];
+      let mut out: Array[byte] = Array.new(10, 0xAA);
+      let ow = out[0..10];
       match quant.quantF8e4m3Into[f32](ow, xs8W) {
         Ok(_) => {
-          s.isTrue("quantF8e4m3Into cells", bytesEqN(wl, ow, 9));
+          s.isTrue("quantF8e4m3Into cells", bytesEqN(wl, ow, 10));
           s.eq("quantF8e4m3Into 1.0", 0x38 as i32, out[0] as i32);
           s.eq("quantF8e4m3Into -0.0 keeps the sign", 0x80 as i32, out[3] as i32);
           s.eq("quantF8e4m3Into 1000 saturates to 448", 0x7E as i32, out[6] as i32);
@@ -358,6 +358,9 @@ fn quantBlock(mut s: test.Suite) {
           // The saturating clamp answers the max finite for the
           // infinities too; only a NaN input encodes as the NaN.
           s.eq("quantF8e4m3Into an infinity saturates to 448", 0x7E as i32, out[8] as i32);
+          // The clamp's low arm: below -448 the code is the sign bit
+          // over the max finite's magnitude bits.
+          s.eq("quantF8e4m3Into -1000 saturates to -448", 0xFE as i32, out[9] as i32);
         },
         Err(_) => s.isTrue("quantF8e4m3Into refused", false),
       }
