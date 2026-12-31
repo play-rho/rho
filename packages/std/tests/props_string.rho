@@ -1,0 +1,81 @@
+// std/props test driver 3: the string generator's shrink laws — genString's
+// candidate rows called directly, and the runner's minimal-counterexample
+// walks over length-named properties, pinned over the constructible
+// Latin-1 range the generator draws.
+import "std/props";
+
+fn show(v: string) -> string {
+  // A deterministic rendering of a shrunk candidate: its scalar length and
+  // each scalar's code, so the pins hold content, not just a length.
+  let mut out = "len=${v.chars().len()}";
+  for c in v {
+    out += " ${c as i32}";
+  }
+  return out;
+}
+
+fn main() -> i32 {
+  // The candidate rows, called directly on the generator's shrink function:
+  // a multi-scalar string proposes the one-scalar "a", the empty string and
+  // the first half; a one-scalar string proposes only the empty string; the
+  // empty string proposes nothing.
+  let gs = props.genString();
+  let c3 = gs.shrink("abc");
+  println("abc n=${c3.len()} 0=${show(c3[0])} 1=${show(c3[1])} 2=${show(c3[2])}");
+  let c2 = gs.shrink("ab");
+  println("ab n=${c2.len()} 0=${show(c2[0])} 1=${show(c2[1])} 2=${show(c2[2])}");
+  let c1 = gs.shrink("a");
+  println("a n=${c1.len()} 0=${show(c1[0])}");
+  let c0 = gs.shrink("");
+  println("empty n=${c0.len()}");
+
+  // The runner over "exactly one scalar fails": the first one-scalar draw
+  // fails, and its only candidate (the empty string) passes, so the report's
+  // minimal case is the failing draw itself — one scalar, kept whole.
+  let r1 = props.check(fn(v: string) -> bool {
+    return v.chars().len() != 1;
+  }, props.genString(), 200, 43);
+  match r1.shrunk {
+    Some(s) => {
+      let code = match s.charAt(0) {
+        Some(c) => c as i32,
+        None => -1,
+      };
+      println("one pass=${r1.pass} min=${show(s)} code=${code}");
+    },
+    None => {
+      println("one none");
+    },
+  }
+
+  // The runner over "exactly two scalars fail": the walk halve-splits the
+  // first longer failing draw until the half stops failing; "a" and ""
+  // pass, so the minimal case carries two scalars.
+  let r2 = props.check(fn(v: string) -> bool {
+    return v.chars().len() != 2;
+  }, props.genString(), 200, 43);
+  match r2.shrunk {
+    Some(s) => {
+      println("two pass=${r2.pass} min=${show(s)}");
+    },
+    None => {
+      println("two none");
+    },
+  }
+
+  // The same two properties over a second seed: the walks land on the same
+  // shapes, their own draws — same seed, same verdict, different seed,
+  // different content but the same minimal length law.
+  let r3 = props.check(fn(v: string) -> bool {
+    return v.chars().len() != 1;
+  }, props.genString(), 200, 97);
+  match r3.shrunk {
+    Some(s) => {
+      println("one-97 pass=${r3.pass} min=${show(s)}");
+    },
+    None => {
+      println("one-97 none");
+    },
+  }
+  0
+}
