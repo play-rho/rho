@@ -691,7 +691,7 @@ fn magnitudeCore64(mut dst: Slice[f32], src: Slice[complex.Complex64], n: i32) -
   // The splat/withLane spelling this replaced cost the row its floor
   // (the residual probe reads it at 2.09x the scalar walk on V8 and
   // 2.39x on wasmtime against the shuffle seam's 3.04x / 3.05x — the
-  // lane-extract and lane-insert chains dominated the group).
+  // extract_lane and insert_lane chains dominated the group).
   // Pairs and single cells ride the same transcription at their own
   // widths (the bits are the scalar method's at every width), the odd
   // tail through the scalar method.

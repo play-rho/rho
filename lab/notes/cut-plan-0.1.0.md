@@ -41,10 +41,11 @@ today on `479dd457a`:
 **One fresh regression the surveys predate**: the census gate reads two
 findings on `479dd457a` today (verified by running it), both introduced
 by the kernels-cure records landing after the last census-green read —
-`packages/rho-libs/kernels/src/cmath.rho:694` (the work-sense compound
-"lane-insert" beside the lawful "lane-extract") and
-`lab/kernresid-merge-census.mjs:185` (the harness's lane label string
-carrying the work-branch spelling). Both are one-line re-voices; cure
+`packages/rho-libs/kernels/src/cmath.rho:694` (the SIMD compound the
+whitelist's shape misses — the insert-lane sense beside the lawful
+extract-lane one) and `lab/kernresid-merge-census.mjs:185` (the harness's
+take-label string carrying the work-branch spelling). Both are one-line
+re-voices; cure
 them first, since every later step's baseline assumes the scanners
 green. Gate: `node --test tools/census.test.mjs`.
 

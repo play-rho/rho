@@ -175,14 +175,14 @@ record.contract.gapToRows = gapToRows;
 record.contract.unfiledMisses = unfiledMisses;
 record.contract.brokenReadings = brokenReadings(record);
 
-// The lane's entry beside the mixedgemm precedent: which rows ride the
+// The take's entry beside the mixedgemm precedent: which rows ride the
 // filtered takes, what was cured, and the flips the take's window read
 // on untouched kernels — named, never silently ridden.
 const LANE_KEY = "kernels/bytes+kernels/cmath.magnitude";
 record.laneTakes ??= {};
 record.laneTakes[LANE_KEY] = {
   date: "2026-12-31",
-  lane: "lane-kernresid",
+  take: "kernresid",
   rows: [
     "kernels/bytes.fillInto-byte",
     "kernels/bytes.fill-byte",

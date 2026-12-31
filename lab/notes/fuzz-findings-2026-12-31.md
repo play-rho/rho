@@ -1,6 +1,6 @@
-# Fuzz findings 2026-12-31 — the extended lane campaign (3200 seeds, clean)
+# Fuzz findings 2026-12-31 — the extended fuzz campaign (3200 seeds, clean)
 
-An extended seeded campaign over fresh seed ranges, run on the `lane-fuzz`
+An extended seeded campaign over fresh seed ranges, run on the fuzz
 worktree against current master. The default window (`--mode all`, which
 draws every strategy — gen, expr, mut, stress, multi, extern, inflate,
 async, surface, manifest, supply, routes, fmtgen, smap — by weighted draw)
@@ -33,9 +33,9 @@ at 9200000000, above both, so no seed re-rides a consumed draw.
 | 9 | all | 9200002800–9200003199 | `14ea219fb549` | 93.1 s | 473.5 MiB | 627.3 MiB | FUZZ OK |
 
 Total wall 693.9 s (~11.6 min). Head notes: batches 1–8 rode
-`479dd457aeae` (the lane's master merge, itself including the
-lane-eccov and lane-clireds landings); master then moved
-(`14ea219fb549`, the lane-dogfood2 std adoption — std/json's overload-set
+`479dd457aeae` (the worktree's master merge, itself including the
+eccov and clireds landings); master then moved
+(`14ea219fb549`, the dogfood2 std adoption — std/json's overload-set
 collapse, std/props + std/time's `charsCount()`, the memfoot retake), the
 lane merged it, rebuilt clean (exit 0 under the runner), and batch 9 — the
 confirmation window — rode the new head. Every batch's `rebuild` boundary
