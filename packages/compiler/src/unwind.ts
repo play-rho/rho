@@ -52,7 +52,7 @@
 
 import { IrInstr, IrModule } from "./ir.js";
 import { RcVerifier } from "./rc.js";
-import { isGuardedInlineEnum } from "./types.js";
+import { isGuardedInlineEnum, isGuardedSpanRowType } from "./types.js";
 
 /** The pad composition + verification result for one module. */
 export interface UnwindPadResult {
@@ -90,7 +90,7 @@ export function buildUnwindPads(module: IrModule): UnwindPadResult {
             diagnostics.push({ func: fn.name, message: `pad drop names local #${slot}, which the function does not declare` });
             continue;
           }
-          if (local.heap !== true && !isGuardedInlineEnum(local.type)) {
+          if (local.heap !== true && !isGuardedInlineEnum(local.type) && !isGuardedSpanRowType(local.type)) {
             diagnostics.push({ func: fn.name, message: `pad drop names '${local.name ?? `local${slot}`}', which is not a heap slot` });
             continue;
           }
@@ -100,7 +100,9 @@ export function buildUnwindPads(module: IrModule): UnwindPadResult {
           }
           dropped.add(slot);
           // A guarded group slot's pad drop is the guarded spelling (the
-          // release reads the slot's own tag and skips the scalar variants).
+          // release reads the slot's own tag and skips the scalar variants);
+          // a guarded span row's releases every embedded handle word under
+          // its own embedding's tag.
           pad.push(local.heap === true ? { k: "drop", local: slot } : { k: "dropGuarded", local: slot });
         }
       }
@@ -112,7 +114,7 @@ export function buildUnwindPads(module: IrModule): UnwindPadResult {
     if (hasDefers) {
       const seed = new Map<number, "maybe">();
       for (const local of fn.locals) {
-        if (local.heap === true || isGuardedInlineEnum(local.type)) seed.set(local.index, "maybe");
+        if (local.heap === true || isGuardedInlineEnum(local.type) || isGuardedSpanRowType(local.type)) seed.set(local.index, "maybe");
       }
       const result = new RcVerifier(fn, seed, padDefers).verify();
       if (!result.ok) {
