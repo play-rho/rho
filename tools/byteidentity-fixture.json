@@ -70,9 +70,9 @@
     "tests/collections.test.rho@speed": "a285fbfa3ee1dc75fa8e91f3f445979c243c14c700f12b96a5c9b71e6324724e",
     "tests/collections.test.rho@size": "893560ba25e62dcc9d3f49f2d3105e5a34dc4cb373eacc6f0f60d8c3cd56c9b7",
     "tests/collections.test.rho@none": "8383b787db75a43ec3663029325e444927ca3ff04c04e5bd781dc838c5762da4",
-    "tests/ml-random.test.rho@speed": "7d090c6d2994ed631976da3e922637b4174c6682a8e0eaef2ec702f066ea79a8",
-    "tests/ml-random.test.rho@size": "28b9565b0012cb873eec005eb04f0d187d00a61cc62e5f59186153b661c84b13",
-    "tests/ml-random.test.rho@none": "37534f64fa7d1b72486543f6b6f7627d484dfa1145e521033811cfc0c6b6930a",
+    "tests/ml-random.test.rho@speed": "6ae1f7aeb04663403227f9b5bf500cac45b59e5447d864b835f482fc0a11aeb5",
+    "tests/ml-random.test.rho@size": "7d8d5035dd18a455cb236c8e4d5f93170596f99f4ac85805779ac2b934d37908",
+    "tests/ml-random.test.rho@none": "2bf0024bfacfd89600e5f209a1ddc0e00c62da11bc9446333f0dd38d3f034415",
     "examples/arc-dial@speed+ab-off": "c5de4290aca11534885b6db9c5fc133b198a6ad0f868b5aa0f491557850c77a0",
     "examples/loops@speed+ab-off": "b643174b41bc55f41f78f78088bfc19a8d73c9c8bdcc081519a0e1b3bab60d0d",
     "examples/fibonacci@none+tailcall-off": "3c03d49774e0d973018ed185bb47b55379086d33aa91ce38d687128fc160736e"
