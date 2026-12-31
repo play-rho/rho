@@ -533,7 +533,16 @@ return class extends Base {
           const field = instr.fields[k]!;
           const src = this.wIdx(field.src);
           if (src === undefined) continue;
+          // The destination member slot's declared width is the member
+          // list's own; a source temp typed at the member's rho type (a
+          // literal decomposition's payload temp) reinterprets — the
+          // guarded slot's i64 word and the f32 temp beside it ride the
+          // bit-exact width cast, the same route every copy law spells.
+          const srcW0 = this.fn.locals[field.src]?.wasm;
+          const srcW = srcW0 === "none" || srcW0 === undefined ? field.wasm : srcW0;
+          const dstW = this.groupMembers(instr.dst)?.[k]?.wasm ?? field.wasm;
           w.byte(OP_LOCAL_GET).u32(src);
+          this.emitWidthCast(srcW, dstW);
           w.byte(OP_LOCAL_SET).u32(dst + k);
           this.zeroIfHeap(field.src);
         }
@@ -582,7 +591,21 @@ return class extends Base {
         // destination takes the value whole.
         const dstMember = instr.dstMember ?? undefined;
         const dstSlot = dstMember !== undefined ? dst + dstMember : dst;
+        // The guarded slot's word spells i64 (`inlineEnumMembers`' width
+        // law) while a member temp typed at the rho type spells its own
+        // width (a literal decomposition's f32 payload temp) — the copy
+        // reinterprets between the source member's declared width and the
+        // destination slot's own, bit-exact both ways, the same route every
+        // narrower union word rides. Same-width copies emit no cast. The
+        // widths read off the IR LOCALS' entries (the IR index, never the
+        // wasm slot this wIdx mapping hands the operand — the two number
+        // differently).
+        const srcW = this.groupMembers(instr.src)?.[instr.member]?.wasm ?? instr.wasm;
+        const dstW0 =
+          dstMember !== undefined ? this.groupMembers(instr.dst)?.[dstMember]?.wasm : this.fn.locals[instr.dst]?.wasm;
+        const dstW = dstW0 === "none" || dstW0 === undefined ? srcW : dstW0;
         w.byte(OP_LOCAL_GET).u32(src + instr.member);
+        this.emitWidthCast(srcW, dstW);
         w.byte(OP_LOCAL_SET).u32(dstSlot);
         return;
       }
@@ -591,7 +614,15 @@ return class extends Base {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
+        // The write twin of groupGet's cast law: the source local's own
+        // width reinterprets to the destination member's declared width
+        // (the IR entries again — the wasm slot the wIdx mapping hands the
+        // operand numbers differently).
+        const srcW0 = this.fn.locals[instr.src]?.wasm;
+        const srcW = srcW0 === "none" || srcW0 === undefined ? instr.wasm : srcW0;
+        const dstW = this.groupMembers(instr.dst)?.[instr.member]?.wasm ?? instr.wasm;
         w.byte(OP_LOCAL_GET).u32(src);
+        this.emitWidthCast(srcW, dstW);
         w.byte(OP_LOCAL_SET).u32(dst + instr.member);
         this.zeroIfHeap(instr.src);
         return;
