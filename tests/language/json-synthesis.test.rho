@@ -35,6 +35,18 @@ enum Event {
   Move(i32, i32),
 }
 
+// The dyn box's heap carrier: a struct delegating to the enum's synthesized
+// impl (an inline enum's words have no heap identity, so the box holds this).
+struct BoxedEvent {
+  e: Event,
+}
+
+impl json.ToJson for BoxedEvent {
+  fn toJson(self) -> json.Json {
+    return self.e.toJson();
+  }
+}
+
 struct Overridden {
   n: i32,
 }
@@ -136,8 +148,11 @@ fn main() -> i32 {
   );
 
   // dyn ToJson: the synthesized impl registers like a user impl, so the
-  // upcast and the vtable dispatch carry it (Show's dyn law).
-  let boxed: dyn json.ToJson = Event.Key("esc");
+  // upcast and the vtable dispatch carry it (Show's dyn law). The boxed
+  // value is a heap struct delegating to the enum's own synthesized form —
+  // an inline enum's words have no heap identity to hold, so the dyn box
+  // carries a wrapper (the dyn-box law's struct spelling).
+  let boxed: dyn json.ToJson = BoxedEvent { e: Event.Key("esc") };
   s.eq(
     "dyn ToJson dispatches the synthesized impl",
     "{\"tag\":\"Key\",\"values\":[\"esc\"]}",

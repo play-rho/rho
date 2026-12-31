@@ -41,9 +41,13 @@ export const KERNELS_ABSENCES = {
       "reluInto", "relu", "sigmoidInto", "sigmoid", "tanhInto", "tanh",
       "powInto", "pow", "powScalarInto", "powScalar",
       "minInto", "min", "maxInto", "max", "clipInto", "clip",
+      "geluInto", "gelu", "siluInto", "silu", "signInto", "sign",
+      "cbrtInto", "cbrt", "expm1Into", "expm1", "log1pInto", "log1p",
+      "sinInto", "sin", "cosInto", "cos", "tanInto", "tan",
+      "asinInto", "asin", "acosInto", "acos", "atanInto", "atan", "atan2Into", "atan2",
     ],
     reason:
-      "the generic dense spine behind the ndarray faces — its concrete binary faces (fill/copy/add/sub/mul/div/rem, the scalar and scale/axpy forms) are the same walks the census rows measure through kernels/vector, kernels/vectorf32 and kernels/intvector; the unary and transcendental family (neg/abs/sqrt/exp/ln/log2/log10/floor/ceil/round/relu/sigmoid/tanh/pow/clip) has no concrete-face row and its rows join a later wave",
+      "the generic dense spine behind the ndarray faces — its concrete binary faces (fill/copy/add/sub/mul/div/rem, the scalar and scale/axpy forms) are the same walks the census rows measure through kernels/vector, kernels/vectorf32 and kernels/intvector; the unary and transcendental family (neg/abs/sqrt/exp/ln/log2/log10/floor/ceil/round/relu/sigmoid/tanh/pow/clip, the activations gelu/silu/sign, cbrt/expm1/log1p, and the trig family sin/cos/tan/asin/acos/atan/atan2) has no concrete-face row and its rows join a later wave",
   },
   "kernels/mask": {
     ops: [
