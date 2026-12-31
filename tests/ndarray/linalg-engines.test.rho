@@ -19,10 +19,24 @@
 // reports and the singular refusal ride beside the answers) at sizes
 // on both sides of the blocked floors: the 32 legs ride the unblocked
 // walks, the 128 LU and Cholesky legs and the 256 QR legs ride the
-// GEMM-backed trailing updates.
+// GEMM-backed trailing updates. The decomposition walks' own families
+// ride beside them: the thin svd (the one-sided Jacobi, four rows) and
+// the Hermitian eigh (the two-sided Jacobi, four rows, the Lower and
+// Upper triangle spellings both), whose LCG fills hold distinct
+// singular/eigenvalues — the sort's permutation is unique and the
+// zero-singular-value completion never fires — beside the record-reuse
+// doors (luSolve, choSolve, qrQ, qrSolve, qrPivotSolve on a full-rank
+// pivoted record, solveLower, solveUpper, matrixPower), the reduce
+// kernels' fixed blocked order (norm, norm1, normInf, dot and its
+// sequential spelling, trace — the contract names the bits identical
+// under every build and engine) and the mixed-radix FFT's forward
+// spectra at all four rows (the core spells no cfg, so the engines'
+// IEEE determinism carries the plan's twiddles to the same bits).
 
 import "ndarray/array";
+import "ndarray/fft";
 import "ndarray/linalggeneric";
+import "ndarray/numeric";
 import "std/complex";
 import "std/test";
 
@@ -406,6 +420,104 @@ fn spdHermitianFromLCG64(n: i32) -> Array[complex.Complex64] {
   return out;
 }
 
+// The seed-parameterized fills the newer families ride (the fixed-seed
+// helpers above stay the older families'): each seed names its own
+// stream, so a family's input stays a pure function of its seed and
+// shape alone.
+
+// The rectangular fill over an m×n f64 flat.
+fn lcgFillRectS(mut cells: Array[f64], m: i32, n: i32, seed: i32) -> unit {
+  let mut st: i32 = seed;
+  let mut i = 0;
+  while i < m {
+    for j in 0..n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = (st & 2147483647) as f64 / 2147483648.0;
+    }
+    i += 1;
+  }
+}
+
+// The same fill at the f32 row (the draw in f64, the store law's
+// narrowing).
+fn lcgFillRectS32(mut cells: Array[f32], m: i32, n: i32, seed: i32) -> unit {
+  let mut st: i32 = seed;
+  let mut i = 0;
+  while i < m {
+    for j in 0..n {
+      st = st * 1103515245 + 12345;
+      cells[i * n + j] = ((st & 2147483647) as f64 / 2147483648.0) as f32;
+    }
+    i += 1;
+  }
+}
+
+// The count-parameterized fill at the wide complex row, the parts in
+// [-0.5, 0.5) — a square matrix's or a vector's cells alike.
+fn lcgCFillRect(mut cells: Array[complex.Complex128], count: i32, seed: i32) -> unit {
+  let mut st: i32 = seed;
+  let mut i = 0;
+  while i < count {
+    st = st * 1103515245 + 12345;
+    let re = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    st = st * 1103515245 + 12345;
+    let im = (st & 2147483647) as f64 / 2147483648.0 - 0.5;
+    cells[i] = c128(re, im);
+    i += 1;
+  }
+}
+
+// The same fill at the narrow complex row.
+fn lcgCFillRect64(mut cells: Array[complex.Complex64], count: i32, seed: i32) -> unit {
+  let mut st: i32 = seed;
+  let mut i = 0;
+  while i < count {
+    st = st * 1103515245 + 12345;
+    let re = ((st & 2147483647) as f64 / 2147483648.0 - 0.5) as f32;
+    st = st * 1103515245 + 12345;
+    let im = ((st & 2147483647) as f64 / 2147483648.0 - 0.5) as f32;
+    cells[i] = c64(re, im);
+    i += 1;
+  }
+}
+
+// The vector fills at the real rows, their own streams.
+fn lcgVecS(mut cells: Array[f64], n: i32, seed: i32) -> unit {
+  let mut st: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    st = st * 1103515245 + 12345;
+    cells[i] = (st & 2147483647) as f64 / 2147483648.0;
+    i += 1;
+  }
+}
+
+fn lcgVecS32(mut cells: Array[f32], n: i32, seed: i32) -> unit {
+  let mut st: i32 = seed;
+  let mut i = 0;
+  while i < n {
+    st = st * 1103515245 + 12345;
+    cells[i] = ((st & 2147483647) as f64 / 2147483648.0) as f32;
+    i += 1;
+  }
+}
+
+// The rank-1 arrays over the flats: the norms', dot's and FFT's
+// one-dimensional operands.
+fn v64(data: Array[f64], n: i32) -> array.NdArray[f64] {
+  match array.fromElements[f64](data, [n]) {
+    Ok(v) => v,
+    Err(_) => v64([0.0], 1),
+  }
+}
+
+fn v32(data: Array[f32], n: i32) -> array.NdArray[f32] {
+  match array.fromElements[f32](data, [n]) {
+    Ok(v) => v,
+    Err(_) => v32([0.0f32], 1),
+  }
+}
+
 // ------------------------------------------------------------------- main --
 
 fn main() -> i32 {
@@ -419,7 +531,14 @@ fn main() -> i32 {
   let ones32: Array[f64] = Array.new(n32, 1.0);
   let b32 = matvec(a32, ones32, n32, n32);
   match linalggeneric.lu(m64(a32, n32, n32)) {
-    Ok(f) => s.eq("lu32 bits", -9156527233372046533i64, fold(flat64(f.lu))),
+    Ok(f) => {
+      s.eq("lu32 bits", -9156527233372046533i64, fold(flat64(f.lu)));
+      // The record-reuse door: the solve riding the packed factors.
+      match linalggeneric.luSolve(f, m64(b32, n32, 1)) {
+        Ok(x) => s.eq("luSolve32 bits", 1i64, fold(flat64(x))),
+        Err(e) => s.isTrue("luSolve32 refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
     Err(e) => s.isTrue("lu32 refused: ${linalggeneric.errText(e)}", false),
   }
   match linalggeneric.solve(m64(a32, n32, n32), m64(b32, n32, 1)) {
@@ -430,7 +549,14 @@ fn main() -> i32 {
   // The unblocked Cholesky at 32: the lower factor's fold.
   let spd32 = spdFromLCG(n32);
   match linalggeneric.cholesky(m64(spd32, n32, n32), linalggeneric.Uplo.Lower) {
-    Ok(f) => s.eq("chol32 bits", 53694778401399630i64, fold(flat64(f.t))),
+    Ok(f) => {
+      s.eq("chol32 bits", 53694778401399630i64, fold(flat64(f.t)));
+      // The record-reuse door: the solve riding the factor.
+      match linalggeneric.choSolve(f, m64(b32, n32, 1)) {
+        Ok(x) => s.eq("choSolve32 bits", 1178565310249729i64, fold(flat64(x))),
+        Err(e) => s.isTrue("choSolve32 refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
     Err(e) => s.isTrue("chol32 refused: ${linalggeneric.errText(e)}", false),
   }
 
@@ -440,6 +566,9 @@ fn main() -> i32 {
   let qn = 24;
   let mut aq: Array[f64] = Array.new(qm * qn, 0.0);
   lcgFillRect(aq, qm, qn);
+  let mut xq: Array[f64] = Array.new(qn, 0.0);
+  lcgVecS(xq, qn, 113);
+  let bqr = matvec(aq, xq, qm, qn);
   match linalggeneric.qr(m64(aq, qm, qn)) {
     Ok(f) => {
       s.eq("qr32 compact bits", 9221359749412459812i64, fold(flat64(f.qr)));
@@ -447,6 +576,15 @@ fn main() -> i32 {
       match linalggeneric.qrR(f) {
         Ok(r) => s.eq("qr32 R bits", -4604005226126012308i64, fold(flat64(r))),
         Err(e) => s.isTrue("qr32 R refused: ${linalggeneric.errText(e)}", false),
+      }
+      // The separated thin Q and the record's solve door.
+      match linalggeneric.qrQ(f) {
+        Ok(q) => s.eq("qr32 Q bits", 9595887494544418i64, fold(flat64(q))),
+        Err(e) => s.isTrue("qr32 Q refused: ${linalggeneric.errText(e)}", false),
+      }
+      match linalggeneric.qrSolve(f, m64(bqr, qm, 1)) {
+        Ok(x) => s.eq("qrSolve32 bits", 4576554336905068526i64, fold(flat64(x))),
+        Err(e) => s.isTrue("qrSolve32 refused: ${linalggeneric.errText(e)}", false),
       }
     },
     Err(e) => s.isTrue("qr32 refused: ${linalggeneric.errText(e)}", false),
@@ -492,6 +630,26 @@ fn main() -> i32 {
     Err(e) => s.isTrue("ls64 refused: ${linalggeneric.errText(e)}", false),
   }
 
+  // The full-rank pivoted QR beside it (the permutation on a matrix
+  // with no exactly-zero column) and the record's solve door.
+  let mut apf: Array[f64] = Array.new(pm * pn, 0.0);
+  lcgFillRectS(apf, pm, pn, 131);
+  let mut xpf: Array[f64] = Array.new(pn, 0.0);
+  lcgVecS(xpf, pn, 133);
+  let bpf = matvec(apf, xpf, pm, pn);
+  match linalggeneric.qrPivot(m64(apf, pm, pn)) {
+    Ok(f) => {
+      s.eq("qrp40f rank", pn, f.rank);
+      s.eq("qrp40f compact bits", 30107227259725479i64, fold(flat64(f.qr)));
+      s.eq("qrp40f piv bits", 28i64, foldPiv(f.piv));
+      match linalggeneric.qrPivotSolve(f, m64(bpf, pm, 1)) {
+        Ok(x) => s.eq("qrpSolve40 bits", 4375849532915674i64, fold(flat64(x))),
+        Err(e) => s.isTrue("qrpSolve40 refused: ${linalggeneric.errText(e)}", false),
+      }
+    },
+    Err(e) => s.isTrue("qrp40f refused: ${linalggeneric.errText(e)}", false),
+  }
+
   // The inverse and the determinant at 48 and 12.
   let n48 = 48;
   let mut a48: Array[f64] = Array.new(n48 * n48, 0.0);
@@ -520,6 +678,116 @@ fn main() -> i32 {
       linalggeneric.LinErr.Singular => s.isTrue("singular solve refuses Singular", true),
       _ => s.isTrue("singular solve refuses Singular, got ${linalggeneric.errText(e)}", false),
     },
+  }
+
+  // ------------------------------------------- the decomposition walks --
+  // The svd and eigh families: the one-sided and two-sided Jacobi walks
+  // over LCG fills whose singular and eigenvalues are distinct — the
+  // sorts' permutations are unique and the zero-singular-value
+  // completion never fires — the factors' and values' folds pinned.
+  // The Upper leg rides the mirror law's second spelling (the real
+  // row's identity conjugation).
+  let sm = 48;
+  let sn = 32;
+  let mut asv: Array[f64] = Array.new(sm * sn, 0.0);
+  lcgFillRectS(asv, sm, sn, 101);
+  match linalggeneric.svd(m64(asv, sm, sn)) {
+    Ok(f) => {
+      s.eq("svd48x32 u bits", -9174798005471936557i64, fold(flat64(f.u)));
+      s.eq("svd48x32 s bits", 17267738800501110i64, fold(f.s));
+      s.eq("svd48x32 vh bits", 17669642876924211i64, fold(flat64(f.vh)));
+    },
+    Err(e) => s.isTrue("svd48x32 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let spd48 = spdFromLCG(48);
+  match linalggeneric.eigh(m64(spd48, 48, 48), linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      s.eq("eigh48 values bits", 2043737789600146i64, fold(f.values));
+      s.eq("eigh48 vectors bits", 56483416659783271i64, fold(flat64(f.vectors)));
+    },
+    Err(e) => s.isTrue("eigh48 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let spd32u = spdFromLCG(n32);
+  match linalggeneric.eigh(m64(spd32u, n32, n32), linalggeneric.Uplo.Upper) {
+    Ok(f) => {
+      s.eq("eigh32 upper values bits", 796947325848976i64, fold(f.values));
+      s.eq("eigh32 upper vectors bits", 56825867039746700i64, fold(flat64(f.vectors)));
+    },
+    Err(e) => s.isTrue("eigh32 upper refused: ${linalggeneric.errText(e)}", false),
+  }
+
+  // The triangular doors: the lower and upper solves over the boosted
+  // diagonal, beside the matrix power's positive exponent, the trace,
+  // the blocked dot beside its sequential spelling, and the norms —
+  // the reduce kernels' fixed blocked order, whose contract names the
+  // answer identical under every build and engine.
+  let tn = 16;
+  let mut tl: Array[f64] = Array.new(tn * tn, 0.0);
+  lcgFill(tl, tn, tn as f64);
+  let mut tu: Array[f64] = Array.new(tn * tn, 0.0);
+  for i in 0..tn {
+    for j in 0..tn {
+      tu[i * tn + j] = tl[j * tn + i];
+    }
+  }
+  let mut i = 0;
+  while i < tn {
+    let mut j = i + 1;
+    while j < tn {
+      tl[i * tn + j] = 0.0;
+      tu[j * tn + i] = 0.0;
+      j += 1;
+    }
+    i += 1;
+  }
+  let mut xtv: Array[f64] = Array.new(tn, 0.0);
+  lcgVecS(xtv, tn, 139);
+  let blt = matvec(tl, xtv, tn, tn);
+  let but = matvec(tu, xtv, tn, tn);
+  match linalggeneric.solveLower(m64(tl, tn, tn), m64(blt, tn, 1)) {
+    Ok(x) => s.eq("solveLower16 bits", 16992217029672961i64, fold(flat64(x))),
+    Err(e) => s.isTrue("solveLower16 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.solveUpper(m64(tu, tn, tn), m64(but, tn, 1)) {
+    Ok(x) => s.eq("solveUpper16 bits", 16992217029672960i64, fold(flat64(x))),
+    Err(e) => s.isTrue("solveUpper16 refused: ${linalggeneric.errText(e)}", false),
+  }
+  let n16 = 16;
+  let mut ap16: Array[f64] = Array.new(n16 * n16, 0.0);
+  lcgFill(ap16, n16, n16 as f64);
+  match linalggeneric.matrixPower(m64(ap16, n16, n16), 3) {
+    Ok(p) => s.eq("mpow16 bits", 6622855624801947i64, fold(flat64(p))),
+    Err(e) => s.isTrue("mpow16 refused: ${linalggeneric.errText(e)}", false),
+  }
+  match numeric.trace(m64(a48, n48, n48)) {
+    Ok(t) => s.eq("trace48 bits", 4657338994005991424i64, fold([t])),
+    Err(_) => s.isTrue("trace48 refused", false),
+  }
+  let mut dv1: Array[f64] = Array.new(256, 0.0);
+  let mut dv2: Array[f64] = Array.new(256, 0.0);
+  lcgVecS(dv1, 256, 179);
+  lcgVecS(dv2, 256, 181);
+  match numeric.dot(v64(dv1, 256), v64(dv2, 256)) {
+    Ok(d) => s.eq("dot256 bits", 4634384727294366546i64, fold([d])),
+    Err(_) => s.isTrue("dot256 refused", false),
+  }
+  match numeric.dotSequential(v64(dv1, 256), v64(dv2, 256)) {
+    Ok(d) => s.eq("dotSeq256 bits", 4634384727294366544i64, fold([d])),
+    Err(_) => s.isTrue("dotSeq256 refused", false),
+  }
+  let mut nv: Array[f64] = Array.new(1024, 0.0);
+  lcgVecS(nv, 1024, 173);
+  match numeric.norm(v64(nv, 1024)) {
+    Ok(v) => s.eq("norm1024 bits", 4625846317153095445i64, fold([v])),
+    Err(_) => s.isTrue("norm1024 refused", false),
+  }
+  match numeric.norm1(v64(nv, 1024)) {
+    Ok(v) => s.eq("norm1 1024 bits", 4647673040660856832i64, fold([v])),
+    Err(_) => s.isTrue("norm1 1024 refused", false),
+  }
+  match numeric.normInf(v64(nv, 1024)) {
+    Ok(v) => s.eq("normInf1024 bits", 4607144839371292672i64, fold([v])),
+    Err(_) => s.isTrue("normInf1024 refused", false),
   }
 
   // The blocked legs: the 128 LU solve, the 128 Cholesky factor and the
@@ -581,6 +849,45 @@ fn main() -> i32 {
     match linalggeneric.cholesky(m32(spd, n, n), linalggeneric.Uplo.Lower) {
       Ok(f) => s.eq("f32 chol128 bits", -2088167072i64, fold32(flat32(f.t))),
       Err(e) => s.isTrue("f32 chol128 refused: ${linalggeneric.errText(e)}", false),
+    }
+    // The svd and eigh walks at the narrow width: the same fills'
+    // shape, the folds reading the row's own bits, the values' fold at
+    // the f64 decision width the eigh law names.
+    let sm = 48;
+    let sn = 32;
+    let mut asv: Array[f32] = Array.new(sm * sn, 0.0f32);
+    lcgFillRectS32(asv, sm, sn, 103);
+    match linalggeneric.svd(m32(asv, sm, sn)) {
+      Ok(f) => {
+        s.eq("f32 svd48x32 u bits", -2027304223i64, fold32(flat32(f.u)));
+        s.eq("f32 svd48x32 s bits", 18661221i64, fold32(f.s));
+        s.eq("f32 svd48x32 vh bits", -2041476212i64, fold32(flat32(f.vh)));
+      },
+      Err(e) => s.isTrue("f32 svd48x32 refused: ${linalggeneric.errText(e)}", false),
+    }
+    let spd48 = spdFromLCG32(48);
+    match linalggeneric.eigh(m32(spd48, 48, 48), linalggeneric.Uplo.Lower) {
+      Ok(f) => {
+        s.eq("f32 eigh48 values bits", 2043834275987456i64, fold(f.values));
+        s.eq("f32 eigh48 vectors bits", 104089717i64, fold32(flat32(f.vectors)));
+      },
+      Err(e) => s.isTrue("f32 eigh48 refused: ${linalggeneric.errText(e)}", false),
+    }
+    // The norms at the narrow width: the same blocked order's
+    // instantiation (the schedule is widths', the law one).
+    let mut nv: Array[f32] = Array.new(1024, 0.0f32);
+    lcgVecS32(nv, 1024, 151);
+    match numeric.norm(v32(nv, 1024)) {
+      Ok(v) => s.eq("f32 norm1024 bits", 1100220903i64, fold32([v])),
+      Err(_) => s.isTrue("f32 norm1024 refused", false),
+    }
+    match numeric.norm1(v32(nv, 1024)) {
+      Ok(v) => s.eq("f32 norm1 1024 bits", 1140909859i64, fold32([v])),
+      Err(_) => s.isTrue("f32 norm1 1024 refused", false),
+    }
+    match numeric.normInf(v32(nv, 1024)) {
+      Ok(v) => s.eq("f32 normInf1024 bits", 1065335907i64, fold32([v])),
+      Err(_) => s.isTrue("f32 normInf1024 refused", false),
     }
   }
   {
@@ -670,6 +977,40 @@ fn main() -> i32 {
     }
   }
   {
+    // The wide complex row's svd and eigh walks: the rectangular LCG
+    // fill's singular values distinct, the Hermitian fill's eigenvalues
+    // distinct, and the Upper leg the nontrivial conjugation spelling
+    // (the mirror read alone).
+    let sm = 48;
+    let sn = 32;
+    let mut asv: Array[complex.Complex128] = Array.new(sm * sn, c128(0.0, 0.0));
+    lcgCFillRect(asv, sm * sn, 107);
+    match linalggeneric.svd(mC(asv, sm, sn)) {
+      Ok(f) => {
+        s.eq("c128 svd48x32 u bits", 7624737142030128i64, foldC128(flatC(f.u)));
+        s.eq("c128 svd48x32 s bits", 9215414364638230486i64, foldC128(f.s));
+        s.eq("c128 svd48x32 vh bits", 2933853455416715i64, foldC128(flatC(f.vh)));
+      },
+      Err(e) => s.isTrue("c128 svd48x32 refused: ${linalggeneric.errText(e)}", false),
+    }
+    let spd = spdHermitianFromLCG(48);
+    match linalggeneric.eigh(mC(spd, 48, 48), linalggeneric.Uplo.Lower) {
+      Ok(f) => {
+        s.eq("c128 eigh48 values bits", 8587746261720167i64, fold(f.values));
+        s.eq("c128 eigh48 vectors bits", -9170502892337131960i64, foldC128(flatC(f.vectors)));
+      },
+      Err(e) => s.isTrue("c128 eigh48 refused: ${linalggeneric.errText(e)}", false),
+    }
+    let spd32 = spdHermitianFromLCG(32);
+    match linalggeneric.eigh(mC(spd32, 32, 32), linalggeneric.Uplo.Upper) {
+      Ok(f) => {
+        s.eq("c128 eigh32 upper values bits", 1651389715869690i64, fold(f.values));
+        s.eq("c128 eigh32 upper vectors bits", -9185872081636261018i64, foldC128(flatC(f.vectors)));
+      },
+      Err(e) => s.isTrue("c128 eigh32 upper refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+  {
     // The narrow complex row at 32: the unblocked walks' bit patterns,
     // the Hermitian law's narrow instantiation.
     let n = 32;
@@ -694,6 +1035,59 @@ fn main() -> i32 {
       },
       Err(e) => s.isTrue("c64 qr32 refused: ${linalggeneric.errText(e)}", false),
     }
+    // The narrow complex row's svd and eigh walks: the rectangular
+    // fill's singular values distinct, the block's own Hermitian fill
+    // riding the eigh family.
+    let sm = 32;
+    let sn = 24;
+    let mut asv: Array[complex.Complex64] = Array.new(sm * sn, c64(0.0, 0.0));
+    lcgCFillRect64(asv, sm * sn, 109);
+    match linalggeneric.svd(mC64(asv, sm, sn)) {
+      Ok(f) => {
+        s.eq("c64 svd32x24 u bits", -2015419197i64, foldC64(flatC64(f.u)));
+        s.eq("c64 svd32x24 s bits", 1060340509i64, foldC64(f.s));
+        s.eq("c64 svd32x24 vh bits", -2064288653i64, foldC64(flatC64(f.vh)));
+      },
+      Err(e) => s.isTrue("c64 svd32x24 refused: ${linalggeneric.errText(e)}", false),
+    }
+    match linalggeneric.eigh(mC64(spd, n, n), linalggeneric.Uplo.Lower) {
+      Ok(f) => {
+        s.eq("c64 eigh32 values bits", 1651373586251776i64, fold(f.values));
+        s.eq("c64 eigh32 vectors bits", -2077310161i64, foldC64(flatC64(f.vectors)));
+      },
+      Err(e) => s.isTrue("c64 eigh32 refused: ${linalggeneric.errText(e)}", false),
+    }
+  }
+
+  // ---------------------------------------------------------- the fft --
+  // The mixed-radix transforms' bit patterns: the LCG fills through the
+  // cached one-call doors, the forward spectra pinned at both complex
+  // rows and both real rows — the core spells no cfg, so the engines'
+  // IEEE determinism carries the plan's twiddles to the same bits.
+  let fcache = fft.newCache();
+  let mut spec: Array[complex.Complex128] = Array.new(256, c128(0.0, 0.0));
+  lcgCFillRect(spec, 256, 149);
+  match fft.cfft128(fcache, false, spec) {
+    Ok(_) => s.eq("fft c128 256 bits", -4806205783466477i64, foldC128(spec)),
+    Err(_) => s.isTrue("fft c128 256 refused", false),
+  }
+  let mut spec64: Array[complex.Complex64] = Array.new(128, c64(0.0, 0.0));
+  lcgCFillRect64(spec64, 128, 157);
+  match fft.cfft64(fcache, false, spec64) {
+    Ok(_) => s.eq("fft c64 128 bits", -18923682i64, foldC64(spec64)),
+    Err(_) => s.isTrue("fft c64 128 refused", false),
+  }
+  let mut rx: Array[f64] = Array.new(256, 0.0);
+  lcgVecS(rx, 256, 163);
+  match fft.rfft64(fcache, rx) {
+    Ok(z) => s.eq("rfft64 256 bits", 4460470630363536753i64, foldC128(z)),
+    Err(_) => s.isTrue("rfft64 256 refused", false),
+  }
+  let mut rx32: Array[f32] = Array.new(128, 0.0f32);
+  lcgVecS32(rx32, 128, 167);
+  match fft.rfft32(fcache, rx32) {
+    Ok(z) => s.eq("rfft32 128 bits", 1478256620i64, foldC64(z)),
+    Err(_) => s.isTrue("rfft32 128 refused", false),
   }
 
   println(s.report());
