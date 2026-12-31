@@ -1,0 +1,302 @@
+// title: ndarray — the elementwise rows' IEEE corner laws at the walk face
+//
+// The trig breadth, the accurate log family, the fused activations and the
+// binary atan2 held to their IEEE corner rows at the ndarray numeric walk —
+// the faces the in-domain differential pins cannot see. The scalar twins'
+// specials live in std/tests/math_edge.rho and tests/language/
+// complex-math-edges.test.rho; the rows route through their own compute
+// cast (`math.f(x as f64) as T.Compute`), so the domain cliffs, the signed
+// zeros, the infinities and the integer rows' truncation are laws of the
+// row spelling, not of the scalar — each pinned here by its exact bits.
+// The f32 rows carry their double-rounded corners as i32 bit patterns; the
+// integer rows carry the truncating cast (a NaN answers 0, the finite
+// value truncates toward zero). The empty face answers a 0-cell array.
+
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn fail64() -> array.NdArray[f64] {
+  match array.zeros[f64]([1]) {
+    Ok(z) => z,
+    Err(_) => fail64(),
+  }
+}
+
+fn fail32() -> array.NdArray[f32] {
+  match array.zeros[f32]([1]) {
+    Ok(z) => z,
+    Err(_) => fail32(),
+  }
+}
+
+fn faili32() -> array.NdArray[i32] {
+  match array.zeros[i32]([1]) {
+    Ok(z) => z,
+    Err(_) => faili32(),
+  }
+}
+
+fn build64(cells: Array[f64]) -> array.NdArray[f64] {
+  match array.fromElements[f64](cells, [cells.len() as i32]) {
+    Ok(v) => v,
+    Err(_) => fail64(),
+  }
+}
+
+fn build32(cells: Array[f32]) -> array.NdArray[f32] {
+  match array.fromElements[f32](cells, [cells.len() as i32]) {
+    Ok(v) => v,
+    Err(_) => fail32(),
+  }
+}
+
+fn buildi32(cells: Array[i32]) -> array.NdArray[i32] {
+  match array.fromElements[i32](cells, [cells.len() as i32]) {
+    Ok(v) => v,
+    Err(_) => faili32(),
+  }
+}
+
+// One row of the walk, cell by cell against the expected f64 bit patterns
+// (a bit comparison sees the signed zeros and the NaN payloads `==` cannot).
+fn bits64(mut s: test.Suite, label: string, got: array.NdArray[f64], want: Array[i64]) {
+  let xs = match array.toArray(got) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  for i in 0..xs.len() {
+    s.eq("${label}[${i}] bits", want[i], xs[i].toBits());
+    s.isTrue("${label}[${i}] is not a surprise NaN", !(want[i] != want[i]) || xs[i] != xs[i]);
+  }
+}
+
+fn bits32(mut s: test.Suite, label: string, got: array.NdArray[f32], want: Array[i32]) {
+  let xs = match array.toArray(got) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  for i in 0..xs.len() {
+    s.eq("${label}[${i}] bits", want[i], xs[i].toBits());
+  }
+}
+
+// The f64 corner bits this suite pins (read off a run; the IEEE constants).
+fn nan64() -> i64 {
+  return 9221120237041090560;
+}
+
+fn pinf64() -> i64 {
+  return 9218868437227405312;
+}
+
+fn ninf64() -> i64 {
+  return -4503599627370496;
+}
+
+fn negzero64() -> i64 {
+  return -9223372036854775808;
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------------- asin/acos's cliffs --
+  // A cell outside [-1, 1] answers NaN, never a refusal; the endpoints
+  // answer the exact halves of pi; the zeros answer themselves bit for bit.
+  let a = build64([1.5, -1.5, 1.0, -1.0, 0.0, -1.0 * 0.0]);
+  match numeric.asin(a) {
+    Ok(v) => bits64(s, "asin f64", v, [nan64(), nan64(), 4609753056924675352, -4613618979930100456, 0, negzero64()]),
+    Err(e) => s.isTrue("asin f64 refused (${storage.errText(e)})", false),
+  }
+  match numeric.acos(build64([1.5, -1.5, 1.0, -1.0])) {
+    Ok(v) => bits64(s, "acos f64", v, [nan64(), nan64(), 0, 4614256656552045848]),
+    Err(e) => s.isTrue("acos f64 refused (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------------- atan's poles --
+  // atan(±inf) = ±pi/2 exactly (the doc comment's own law).
+  match numeric.atan(build64([1.0 / 0.0, -1.0 / 0.0, 0.0])) {
+    Ok(v) => bits64(s, "atan f64", v, [4609753056924675352, -4613618979930100456, 0]),
+    Err(e) => s.isTrue("atan f64 refused (${storage.errText(e)})", false),
+  }
+
+  // --------------------------------------------------------- tan's NaN --
+  // tan(±inf) is NaN; the zeros answer themselves (tan(-0) = -0).
+  match numeric.tan(build64([1.0 / 0.0, -1.0 / 0.0, 0.0, -1.0 * 0.0])) {
+    Ok(v) => bits64(s, "tan f64", v, [nan64(), nan64(), 0, negzero64()]),
+    Err(e) => s.isTrue("tan f64 refused (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------------- expm1's cliff --
+  // expm1(+inf) = +inf, expm1(-inf) = -1 exactly, the signed zero rides.
+  match numeric.expm1(build64([1.0 / 0.0, -1.0 / 0.0, -1.0 * 0.0, 0.0])) {
+    Ok(v) => bits64(s, "expm1 f64", v, [pinf64(), -4616189618054758400, negzero64(), 0]),
+    Err(e) => s.isTrue("expm1 f64 refused (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------------- log1p's cliff --
+  // log1p(-1) = -inf, below -1 NaN, log1p(-0) = -0.
+  match numeric.log1p(build64([-1.0, -2.0, -1.0 * 0.0, 0.0])) {
+    Ok(v) => bits64(s, "log1p f64", v, [ninf64(), nan64(), negzero64(), 0]),
+    Err(e) => s.isTrue("log1p f64 refused (${storage.errText(e)})", false),
+  }
+
+  // --------------------------------------------------------- cbrt's odds --
+  // Odd about zero, the infinities identity, the signed zero kept.
+  match numeric.cbrt(build64([-8.0, 8.0, 1.0 / 0.0, -1.0 / 0.0, -1.0 * 0.0])) {
+    Ok(v) => bits64(s, "cbrt f64", v, [-4611686018427387904, 4611686018427387904, pinf64(), ninf64(), negzero64()]),
+    Err(e) => s.isTrue("cbrt f64 refused (${storage.errText(e)})", false),
+  }
+
+  // ----------------------------------------------- sign's NaN pass-through --
+  // A NaN passes through (the row doc's own law; the signed zeros ride the
+  // ml suite's pins).
+  match numeric.sign(build64([0.0 / 0.0, 2.5, -2.5])) {
+    Ok(v) => bits64(s, "sign f64", v, [nan64(), 4607182418800017408, -4616189618054758400]),
+    Err(e) => s.isTrue("sign f64 refused (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------ the fused activations' ends --
+  // gelu(-inf) = 0 * -inf = NaN (the erf factor underflows to +0), the
+  // infinities and NaN carry; the ±1 answers pin the fused walk's own
+  // bits, not a composition's.
+  match numeric.gelu(build64([1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 1.0, -1.0])) {
+    Ok(v) => bits64(s, "gelu f64", v, [pinf64(), nan64(), nan64(), 4605753379315045246, -4628487858624351734]),
+    Err(e) => s.isTrue("gelu f64 refused (${storage.errText(e)})", false),
+  }
+  // silu(-inf) = -inf * +0 = NaN, the same poison the composition spells.
+  match numeric.silu(build64([1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, 1.0, -1.0])) {
+    Ok(v) => bits64(s, "silu f64", v, [pinf64(), nan64(), nan64(), 4604760009829884605, -4624855598996604282]),
+    Err(e) => s.isTrue("silu f64 refused (${storage.errText(e)})", false),
+  }
+
+  // -------------------------------------- atan2's IEEE zero/infinity table --
+  // The quadrant-and-signed-zero law the scalar pins hold, through the
+  // binary row: ±0 against ±0 answers ±0 and ±pi, ±inf against ±inf the
+  // quarter-pis, a finite against ±inf the axis zeros and pi.
+  let ya = build64(
+    [
+      0.0,
+      -1.0 * 0.0,
+      0.0,
+      -1.0 * 0.0,
+      1.0 / 0.0,
+      1.0 / 0.0,
+      -1.0 / 0.0,
+      -1.0 / 0.0,
+      1.0,
+      1.0,
+      -1.0,
+      -1.0,
+    ],
+  );
+  let xa = build64(
+    [
+      0.0,
+      0.0,
+      -1.0 * 0.0,
+      -1.0 * 0.0,
+      1.0 / 0.0,
+      -1.0 / 0.0,
+      1.0 / 0.0,
+      -1.0 / 0.0,
+      1.0 / 0.0,
+      -1.0 / 0.0,
+      1.0 / 0.0,
+      -1.0 / 0.0,
+    ],
+  );
+  match numeric.atan2(ya, xa) {
+    Ok(v) => bits64(s, "atan2 f64", v, [0, negzero64(), 4614256656552045848, -4609115380302729960, 4605249457297304856, 4612488097114038738, -4618122579557470952, -4610883939740737070, 0, 4614256656552045848, negzero64(), -4609115380302729960]),
+    Err(e) => s.isTrue("atan2 f64 refused (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------------- the empty face --
+  // A 0-cell array answers a 0-cell array, no refusal, shape preserved.
+  match numeric.asin(build64([])) {
+    Ok(v) => {
+      s.eq("asin empty cells", 0, array.cellTotal(v));
+      s.eq("asin empty rank", 1, array.shape(v).len());
+    },
+    Err(e) => s.isTrue("asin empty refused (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------ the integer rows' cast --
+  // The compute cast truncates at the row: the finite value truncates
+  // toward zero, the out-of-domain NaN saturates to 0 (the float-to-int
+  // cast's own law), cbrt's oddness survives the cast, tan(2) truncates
+  // through its negative band.
+  match numeric.asin[i32](buildi32([1, 2, -3, 0])) {
+    Ok(v) => {
+      let xs = array.toArray(v).unwrapOr(Array.new(1, 0i32));
+      s.eq("asin i32 [0]", 1, xs[0]);
+      s.eq("asin i32 [1] NaN saturates to 0", 0, xs[1]);
+      s.eq("asin i32 [2] NaN saturates to 0", 0, xs[2]);
+      s.eq("asin i32 [3]", 0, xs[3]);
+    },
+    Err(e) => s.isTrue("asin i32 refused (${storage.errText(e)})", false),
+  }
+  match numeric.cbrt[i32](buildi32([27, -27, 8, -1])) {
+    Ok(v) => {
+      let xs = array.toArray(v).unwrapOr(Array.new(1, 0i32));
+      s.eq("cbrt i32 [0]", 3, xs[0]);
+      s.eq("cbrt i32 [1]", -3, xs[1]);
+      s.eq("cbrt i32 [2]", 2, xs[2]);
+      s.eq("cbrt i32 [3]", -1, xs[3]);
+    },
+    Err(e) => s.isTrue("cbrt i32 refused (${storage.errText(e)})", false),
+  }
+  match numeric.tan[i32](buildi32([0, 1, 2, -1])) {
+    Ok(v) => {
+      let xs = array.toArray(v).unwrapOr(Array.new(1, 0i32));
+      s.eq("tan i32 [0]", 0, xs[0]);
+      s.eq("tan i32 [1]", 1, xs[1]);
+      s.eq("tan i32 [2]", -2, xs[2]);
+      s.eq("tan i32 [3]", -1, xs[3]);
+    },
+    Err(e) => s.isTrue("tan i32 refused (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------- the f32 rows' corners --
+  // The compute cast double-rounds: asin(±1) lands on f32's pi/2
+  // (0x3FC90FDB, not the f64 bits narrowed), the cliffs answer f32's own
+  // inf/NaN/-0, the activations' infinities carry. Bit patterns as i32.
+  match numeric.asin[f32](build32([1.0, -1.0, 1.5, 0.0])) {
+    Ok(v) => bits32(s, "asin f32", v, [1070141403, -1077342245, 2143289344, 0]),
+    Err(e) => s.isTrue("asin f32 refused (${storage.errText(e)})", false),
+  }
+  match numeric.log1p[f32](build32([-1.0, -2.0, -1.0 * 0.0])) {
+    Ok(v) => bits32(s, "log1p f32", v, [-8388608, 2143289344, -2147483648]),
+    Err(e) => s.isTrue("log1p f32 refused (${storage.errText(e)})", false),
+  }
+  match numeric.gelu[f32](build32([1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0])) {
+    Ok(v) => bits32(s, "gelu f32", v, [2139095040, 2143289344, 2143289344]),
+    Err(e) => s.isTrue("gelu f32 refused (${storage.errText(e)})", false),
+  }
+  match numeric.silu[f32](build32([1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0])) {
+    Ok(v) => bits32(s, "silu f32", v, [2139095040, 2143289344, 2143289344]),
+    Err(e) => s.isTrue("silu f32 refused (${storage.errText(e)})", false),
+  }
+
+  println(s.report());
+  return s.exitCode();
+}

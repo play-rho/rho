@@ -1,0 +1,88 @@
+// title: language — the float subnormal band: f32/f64 minimums, the flush faces, the widen/narrow trips
+//
+// In-code pins for the subnormal band at both float widths: the minimum
+// subnormals (`1.0e-45 as f32` answers 2^-149, `5.0e-324` is 2^-1074) keep
+// their exact bit patterns and never compare equal to zero, arithmetic
+// inside the band stays subnormal (the doubled and tripled minimums carry
+// bits 2 and 3) while a half-step flushes to zero by round-half-even, the
+// f64-to-f32 cast underflows a subnormal-band f64 to +0, and the widen
+// trip to f64 carries the exact value (the f64 bits of 2^-149) with the
+// narrow trip answering the original bits. These hold in every build —
+// the IEEE arithmetic is the wasm contract, and the casts' saturating law
+// (float-to-int) is pinned in int-widths; this file is the band below the
+// normals, where a flushing reassociation or a premature rounding would
+// silently answer 0 or a normal instead.
+
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // --------------------------------------- the f32 minimum subnormal: 2^-149 --
+  let m32 = 1.0e-45 as f32;
+  s.eq("1e-45 as f32 is the minimum subnormal (bits 1)", 1, m32.toBits());
+  s.isTrue("the minimum subnormal is above zero", m32 > 0.0f32);
+  s.isTrue("the minimum subnormal is not zero", !(m32 == 0.0f32));
+
+  // The widen trip carries the exact value: 2^-149's f64 bits.
+  let wide = m32 as f64;
+  s.eq("the f32 minimum widens to the exact f64", 3936146074321813504i64, wide.toBits());
+  // ...and the narrow trip answers the original bits (no double rounding).
+  let back = wide as f32;
+  s.eq("the widen-then-narrow trip is the identity", m32.toBits(), back.toBits());
+
+  // Arithmetic inside the band stays subnormal: bits 2 and 3.
+  let d = m32 * 2.0f32;
+  s.eq("the minimum doubled is still subnormal (bits 2)", 2, d.toBits());
+  let sum = m32 + m32;
+  s.eq("minimum + minimum answers the doubled bits", 2, sum.toBits());
+  let t = m32 * 3.0f32;
+  s.eq("the minimum tripled is still subnormal (bits 3)", 3, t.toBits());
+
+  // A half-step flushes: round-half-even answers +0, not the minimum.
+  let h = m32 * 0.5f32;
+  s.isTrue("half the minimum flushes to zero", h == 0.0f32);
+  s.eq("half the minimum is the +0 bit pattern", 0, h.toBits());
+  let q = m32 / 2.0f32;
+  s.eq("the minimum halved by division flushes too", 0, q.toBits());
+
+  // -------------------------------- the f64-to-f32 cast's subnormal underflow --
+  // A subnormal-band f64 underflows the f32 band to +0 (the saturating
+  // cast's underflow face; never a negative alias).
+  let t64 = 1.0e-320;
+  let u = t64 as f32;
+  s.eq("1e-320 as f32 underflows to +0", 0, u.toBits());
+  let min64 = 5.0e-324;
+  let u2 = min64 as f32;
+  s.eq("5e-324 as f32 underflows to +0", 0, u2.toBits());
+
+  // ------------------------------------- the f64 minimum subnormal: 2^-1074 --
+  s.eq("5e-324 is the f64 minimum subnormal (bits 1)", 1i64, min64.toBits());
+  s.isTrue("the f64 minimum is above zero", min64 > 0.0);
+  s.isTrue("the f64 minimum is not zero", !(min64 == 0.0));
+  let h64 = min64 / 2.0;
+  s.isTrue("half the f64 minimum flushes to zero", h64 == 0.0);
+  s.eq("half the f64 minimum is the +0 bit pattern", 0i64, h64.toBits());
+  let d64 = min64 * 2.0;
+  s.eq("the f64 minimum doubled is still subnormal (bits 2)", 2i64, d64.toBits());
+  let s64 = min64 + min64;
+  s.eq("f64 minimum + itself answers the doubled bits", 2i64, s64.toBits());
+
+  // --------------------------------------- the f32 normal boundary: 2^-126 --
+  let n32 = 1.1754943508222875e-38 as f32;
+  s.eq("the f32 minimum normal is 2^-126 (0x00800000)", 8388608, n32.toBits());
+  let halfn = n32 * 0.5f32;
+  // Exactly half of 2^-126 rounds down (even mantissa) onto the largest
+  // subnormal 2^-127, not to zero: the band's top edge keeps a value.
+  s.eq("half the minimum normal lands on 2^-127 (0x00400000)", 4194304, halfn.toBits());
+  s.isTrue("half the minimum normal is not zero", !(halfn == 0.0f32));
+  // The band steps down by exact halvings long before its floor: 2^-127
+  // halved is 2^-128, still subnormal (bits 0x00200000) — the flush lives
+  // at half the minimum subnormal, pinned above.
+  let step = halfn / 2.0f32;
+  s.eq("2^-127 halved is 2^-128, still subnormal", 2097152, step.toBits());
+  s.isTrue("2^-128 is not zero", !(step == 0.0f32));
+
+  println(s.report());
+  return s.exitCode();
+}
