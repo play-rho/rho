@@ -1,18 +1,20 @@
-// CHAMPION WORKLOAD (round two) — a particle system over Array[P]: 100k
-// live 4 x f64 heap structs, push-built, then integrated one step through
-// the get/mutate/set dance a real physics step uses. This is the workload
-// champion round one's gate demanded for the unboxed-struct-elements lever
-// (candidate 2): the shape it targets is Array[structT] — today one 4 B
-// pointer slot + one align8(12 + 32) = 48 B object per element (52 B
-// effective), while the inline law (stride = the struct's 32 payload
-// bytes) carries 32 B/element, -38%. The workload shape is deliberately
-// representation-neutral: get/mutate/set works under both reprs. Push
-// -built, so the keep-array doubling chain and the page-grow reserve are
-// part of the honest cost; 19 is the preallocated arena twin that
-// isolates the population term.
+// CHAMPION WORKLOAD (round two, respelled round five) — a particle system
+// over Array[P]: 100k live 4 x f64 structs, push-built, then integrated one
+// step through the in-place field write a real physics step uses. Written
+// in the boxed era against the get/mutate/set dance; the unboxed-element
+// landing turned that dance into the E0217 lost write (a get boxes a fresh
+// twin per read, so the write mutates the twin), and the refusal's own cure
+// is this spelling: the element written in place. The integration is
+// representation-neutral again — it compiles under the boxed law (the twin
+// dance) and under the inline law (the in-place write) — so the probe keeps
+// measuring the SAME workload both eras speak. Push-built, so the doubling
+// chain and the page-grow reserve are part of the honest cost (under the
+// inline law the chain walks full 32 B elements — the audit's push-built
+// warning, this probe is where it reads); 19 is the preallocated arena twin
+// that isolates the population term.
 // The in-code pin: the integrated head and tail read back the exact step
-// values (the `- 100001.0 - 4.0` deviation) — exit 0 says the get/mutate/set
-// dance round-tripped through the 48 B objects.
+// values (the `- 100001.0 - 4.0` deviation) — exit 0 says the in-place
+// writes landed in the array's own storage.
 fn main() -> i32 {
   let mut ps: Array[P] = Array.new();
   let mut i = 0;
@@ -22,10 +24,8 @@ fn main() -> i32 {
   }
   let mut k = 0;
   while k < 100000 {
-    let mut p = ps.get(k);
-    p.x = p.x + p.vx;
-    p.y = p.y + p.vy;
-    ps.set(k, p);
+    ps[k].x = ps[k].x + ps[k].vx;
+    ps[k].y = ps[k].y + ps[k].vy;
     k += 1;
   }
   let head = ps.get(0);
