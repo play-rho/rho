@@ -436,7 +436,11 @@ describe("escape promotion: the widening shapes fire", () => {
     // arrive through the legalize's write-once hand-off rows and the
     // post-if binding is an enum move. The run half above holds the exact
     // values and the leak counter on exactly this shape.
-    assert.equal(allocCount(result.ir!, "main"), 2, "the enum stays on the heap path (the hand-off spelling)");
+    // The enum rides the guarded inline layout (the user-declared
+    // non-generic lever): the member words move through the consuming
+    // call's hand-off with no heap record of their own, so main allocates
+    // nothing for the two constructions (the boxed-repr face read 2).
+    assert.equal(allocCount(result.ir!, "main"), 0, "the inline layout allocates nothing for the constructions");
   });
 
   it("an enum with an escaping use keeps the heap path (the staying refusal)", () => {

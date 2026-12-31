@@ -419,21 +419,32 @@ describe("builtin equality: refusals", () => {
     );
   });
 
-  it("refuses enum elements", () => {
-    // A payload-less or scalar-payload enum is INLINE now and refuses the
-    // collection slots outright (E0223); the equality refusal keeps a boxed
-    // enum for its pin.
-    reject(
+  it("an enum element's equality computes through the guarded walk", async () => {
+    // An enum element rides the guarded inline element layout, and the
+    // equality walk carries it: equal arrays (same variants, same payload
+    // words) answer true, the differing string payload answers false — the
+    // old face refused the element outright, the guarded layout's own
+    // element law carries the comparison now.
+    // runMain asserts the computed answer 10 and the zero-live-objects exit.
+    await runMain(
       `
       enum E { A(i32), B(string) }
       fn main() -> i32 {
-        let a: Array[E] = Array.new();
-        let b: Array[E] = Array.new();
-        let _q = a == b;
-        return 0;
+        let mut a: Array[E] = Array.new();
+        let mut b: Array[E] = Array.new();
+        a.push(E.A(1));
+        a.push(E.B("x"));
+        b.push(E.A(1));
+        b.push(E.B("x"));
+        let mut c: Array[E] = Array.new();
+        c.push(E.A(1));
+        c.push(E.B("y"));
+        let q1 = a == b;
+        let q2 = a == c;
+        return (if q1 { 10 } else { 0 }) + (if q2 { 1 } else { 0 });
       }
     `,
-      "element type 'E' does not support equality",
+      10,
     );
   });
 
