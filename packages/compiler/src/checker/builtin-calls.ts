@@ -3,8 +3,10 @@
 import { CallExpr, ClosureExpr, Expr, IdentExpr, InterpStringExpr, PathExpr, StringLitExpr } from "../ast.js";
 import { Span } from "../span.js";
 import {
+  EnumType,
   RhoType,
   alignOfType,
+  inlineEnumGuardSlots,
   isFixArray,
   isFormattable,
   isHeap,
@@ -81,6 +83,16 @@ return class extends Base {
   checkArrayElemLaws(elem: RhoType, span: Span): RhoType {
     if (!this.refuseGroupArrayElem(elem, span, `array of '${typeName(elem)}' elements`)) {
       return { kind: "error" };
+    }
+    // A GUARDED inline enum element mints its array tag here, beside the
+    // gate — the same law the `Array[T]` type-expression slot applies: a
+    // DERIVED element type (an un-annotated `Array.new(count, fill)`, a
+    // tabulate's fn return) never names the type expression, so the choke
+    // point alone left every derived spelling's array under the plain
+    // scalar tag — the disposal walk's guarded arm was dead code for it and
+    // the elements leaked at the buffer's death.
+    if (elem.kind === "enum" && elem.def.inline === true && inlineEnumGuardSlots(elem.def).length > 0) {
+      this.ctx.guardedGroupArrayTagFor(elem.def);
     }
     return elem;
   }

@@ -1382,17 +1382,24 @@ describe("closures: env captures riding the guarded inline-enum layout", () => {
   it("the capture reads back exactly after the creating frame died", async () => {
     // `make` returned and its frame is gone; the env's copy of the group is
     // the only one left, and the call reads the tag and the handle word it
-    // kept — the exact value the creation captured.
-    const { value } = await runWithTrail(GUARDED_CAPTURE_SOURCE);
+    // kept — the exact value the creation captured. The env's natural death
+    // (main's frame end, after the call) releases the capture's handle word
+    // under the group's own tag — the closure drop arm's guarded walk — so
+    // the module ends at zero live objects.
+    const { value, live } = await runWithTrail(GUARDED_CAPTURE_SOURCE);
     assert.equal(value, 41);
+    assert.equal(live, 0, "the env's natural death releases the guarded capture");
   });
 
   it("a method value over a guarded enum receiver answers after the original binding's scope ended", async () => {
     // The receiver is a guarded inline enum, so the method value's env
     // capture is the group's member-word copy taken at creation; the
     // original binding's block ends and the call still reads the env's
-    // words — the after-death call the capture law admits.
-    const { value } = await runWithTrail(`
+    // words — the after-death call the capture law admits. The env's
+    // natural death at main's frame end releases the capture's handle word
+    // under the group's own tag (the closure drop arm's guarded walk), so
+    // the payload's object dies there exactly once and nothing stays live.
+    const { value, live } = await runWithTrail(`
       struct S3 { name: string, n: i32 }
       enum Opt { Some(S3), None }
       impl Opt {
@@ -1410,12 +1417,41 @@ describe("closures: env captures riding the guarded inline-enum layout", () => {
       }
     `);
     assert.equal(value, 33);
-    // FINDING (unfixed, for a cure lane): this shape's env disposal leaks —
-    // the closure drop arm walks only heap-flagged captures, and a guarded
-    // group capture's handle word is not a heap field, so the payload
-    // survives the env's death (`live` reads 1 here; a Drop hook on the
-    // payload never fires). The scalar twin below pins the disposal law
-    // that does hold; this pin deliberately asserts only the value.
+    assert.equal(live, 0, "the method value's env releases the guarded capture at its natural death");
+  });
+
+  it("a method value over a Drop-impl payload runs the hook once at the env's natural death", async () => {
+    // The disposal law end to end: the payload struct carries `impl Drop`,
+    // so the env's natural death (main's frame end) must fire the hook
+    // exactly once — the closure drop arm's guarded walk releases the
+    // capture's handle word under the group's own tag, the walk runs the
+    // hook, and the live count lands at zero. The uncured tree answered
+    // this shape with `live` = 1 and no hook (the arm walked only
+    // heap-flagged captures; a guarded group capture's handle word is not
+    // a heap field).
+    const { value, live, trail } = await runWithTrail(`
+      struct S3 { name: string, n: i32 }
+      impl Drop for S3 {
+        fn drop(mut self) { println("S3-DROP " + self.name); }
+      }
+      enum Opt { Some(S3), None }
+      impl Opt {
+        fn take(self) -> i32 {
+          match self { Opt.Some(s) => s.n, Opt.None => 0 }
+        }
+      }
+      fn main() -> i32 {
+        let k: () -> i32;
+        {
+          let o = Opt.Some(S3 { name: "recv", n: 33 });
+          k = o.take;
+        }
+        k()
+      }
+    `);
+    assert.equal(value, 33);
+    assert.equal(trail, "S3-DROP recv\n", "the hook fires exactly once, at the env's natural death");
+    assert.equal(live, 0, "nothing survives the env's death");
   });
 
   it("a scalar-payload inline enum capture dies leak-free with its env", async () => {

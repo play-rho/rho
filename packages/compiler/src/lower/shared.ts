@@ -411,8 +411,8 @@ export function arrayElemTag(elem: RhoType | undefined, elemHeap: boolean): numb
  * there), or undefined for every other element: `inlineEnumGuardSlots`'s
  * mask names the variants whose payload slot holds a heap handle.
  */
-export function guardedGroupElemMask(elem: RhoType): number | undefined {
-  if (elem.kind !== "enum" || elem.def.inline !== true) return undefined;
+export function guardedGroupElemMask(elem: RhoType | undefined): number | undefined {
+  if (elem === undefined || elem.kind !== "enum" || elem.def.inline !== true) return undefined;
   const slots = inlineEnumGuardSlots(elem.def);
   return slots.length > 0 ? slots[0]!.mask : undefined;
 }

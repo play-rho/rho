@@ -229,7 +229,11 @@ return class extends Base {
       case "array_get": {
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
-        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        // The trailing word: the plain family's no-op heap flag, or a
+        // GUARDED group element's variant mask (the body dups the handle
+        // word under the element tag's guard) — the same word
+        // `emitMethodElemRead` spells.
+        const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? isHeapFlag(elem), "elemHeap");
         // A group element rides the get family's `_b` twin under borrowRecv:
         // the receiver can be the BINDING's own reference (no loadLocal dup
         // feeds it), and the owned body's release moved the array into the
@@ -266,7 +270,10 @@ return class extends Base {
         // the `_b` rc-insert adds).
         const args = evalArgs();
         const elem = info.typeArgs?.[0];
-        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        // The trailing word: the plain family's no-op heap flag, or a
+        // GUARDED group element's variant mask (the body dups the handle
+        // word under the element tag's guard).
+        const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? isHeapFlag(elem), "elemHeap");
         const groupElem = elem !== undefined && groupArrayLayout(elem) !== undefined;
         const ubGetU = unboxedArrayElem(elem);
         if (ubGetU !== undefined) {
@@ -306,7 +313,11 @@ return class extends Base {
           );
           return;
         }
-        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        // The trailing word: the plain family's no-op heap flag, or a
+        // GUARDED group element's variant mask (the body releases the
+        // overwritten element's handle word under the OLD element tag's
+        // guard) — the same word `emitMethodElemWrite` spells.
+        const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? isHeapFlag(elem), "elemHeap");
         emitCall(
           `rho_array_set${arrayElemSuffix(elem)}`,
           [...args.map((a) => a.index), heapFlag.index],
@@ -331,7 +342,11 @@ return class extends Base {
           );
           return;
         }
-        const heapFlag = this.emitConstI32(isHeapFlag(elem), "elemHeap");
+        // The trailing word: the plain family's no-op heap flag, or a
+        // GUARDED group element's variant mask (the body releases the
+        // overwritten element's handle word under the OLD element tag's
+        // guard).
+        const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? isHeapFlag(elem), "elemHeap");
         emitCall(
           `rho_array_set${arrayElemSuffix(elem)}_unchecked`,
           [...args.map((a) => a.index), heapFlag.index],

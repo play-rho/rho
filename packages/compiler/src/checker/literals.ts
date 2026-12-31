@@ -9,10 +9,12 @@ import {
   TupleExpr,
 } from "../ast.js";
 import {
+  EnumType,
   RhoType,
   StructType,
   FIXED_ARRAY_MAX_ELEMENTS,
   fixArrayTotalMembers,
+  inlineEnumGuardSlots,
   isFixArray,
   isHeap,
   isPackedView,
@@ -182,6 +184,20 @@ return class extends Base {
         );
         return { kind: "error" };
       }
+      // A GUARDED inline enum element refuses the repeat carrier, exactly as
+      // the `[T; N]` type-expression slot refuses it: the fixed array's
+      // runtime-index families move member words raw (no guard dup on a
+      // read, no guard release on an overwrite), so the handle words leave
+      // the tag-guarded lifecycle this spelling cannot restore. The growable
+      // array carries the whole lifecycle — use 'Array[T]'.
+      if (firstType.kind === "enum" && firstType.def.inline === true && inlineEnumGuardSlots(firstType.def).length > 0) {
+        this.error(
+          `'[${typeName(firstType)}; ${count}]' is refused: the element's heap-handle payload slots need the guarded growable array's tag-guarded lifecycle — use 'Array[${typeName(firstType)}]'`,
+          value.span,
+          "E0219",
+        );
+        return { kind: "error" };
+      }
       const lawful = this.checkArrayElemLaws(firstType, value.span);
       if (lawful.kind === "error") return { kind: "error" };
       // The width law (`FIXED_ARRAY_MAX_ELEMENTS`, judged by the laid-out
@@ -259,6 +275,15 @@ return class extends Base {
     // rides the one-member group slot (the 16-byte stride-16 element);
     // slices and inline enums keep the collection-element refusal.
     this.refuseGroupArrayElem(firstType, expr.elems[0]!.span, "array literal of inline-group elements");
+    // A GUARDED inline enum element mints its array tag here, beside the
+    // gate — the same law the `Array[T]` type-expression slot applies: an
+    // un-annotated literal (`let xs = [Opt.Some(s), Opt.None];`) never names
+    // the type expression, so its array allocated under the plain scalar
+    // tag — the disposal walk's guarded arm was dead code for it and every
+    // handle leaked at the buffer's death.
+    if (firstType.kind === "enum" && firstType.def.inline === true && inlineEnumGuardSlots(firstType.def).length > 0) {
+      this.ctx.guardedGroupArrayTagFor(firstType.def);
+    }
     if (expectedElem !== undefined) {
       const joined = this.unify(firstType, expectedElem, expr.elems[0]!.span, "array literal element", expr.elems[0]!);
       if (joined.kind === "error") return { kind: "error" };
