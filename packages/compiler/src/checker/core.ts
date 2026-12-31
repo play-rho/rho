@@ -189,7 +189,7 @@ export interface LocalVar {
    * judges a binding spelling by the same facts as the expression spelling.
    * The law reads this at `return`: the view a function returns must root
    * at one of the function's PARAMETERS (the caller's argument owns the
-   * region); a view over a local refuses (E0221). Undefined when the root
+   * region); a view over a local refuses (E0222). Undefined when the root
    * owner is unknown (a call result whose callee had no recorded owner law
    * — recovery paths only).
    */
@@ -220,7 +220,7 @@ export interface LocalVar {
    * each round). In both shapes the binding is a private copy the array's
    * element never aliases — and a field or place write through the binding,
    * or a mut-method call on it, mutates the twin alone. That is the silent
-   * lost write the checker refuses (E0217, the unboxed-twin-write family);
+   * lost write the checker refuses (E0218, the unboxed-twin-write family);
    * the string names the twin's origin in the refusal's message and its
    * round-trip fix (`"a[0]"` for a read, the iterable `"a"` for a loop
    * bind). A whole-binding plain assignment clears it (the new value may be
@@ -322,7 +322,7 @@ export interface FnContext {
    * `ownerParams` collects the indices of the parameters that are the ROOT
    * OWNERS of the returned views — every `return` of a slice value and the
    * body's tail resolve their view chains here, refuse non-parameter roots
-   * (E0221, the parameter law), and register the owners the call sites
+   * (E0222, the parameter law), and register the owners the call sites
    * later read through `FnSignature.sliceReturnOwnerParams`.
    */
   sliceReturn?: { paramIndexById: Map<number, number>; ownerParams: Set<number> };
@@ -463,7 +463,7 @@ export class Checker {
    * — for a re-slice/copy chain — the root the source slice itself borrows).
    * The outlives law's second half reads this where a slice value is bound:
    * an assignment to an outer deferred binding compares the target's scope
-   * against the value's owner scope, and refuses E0221 when the view would
+   * against the value's owner scope, and refuses E0222 when the view would
    * outlive the owner's scope.
    */
   readonly sliceOwnerScopes = new Map<SliceExpr, number>();
@@ -474,7 +474,7 @@ export class Checker {
    * of a view with several possible roots (an `if` value's united arms)
    * carries the whole set. The slice-return law reads this at `return`: a
    * returned view must root at one of the returning function's parameters
-   * (E0221 names a local root).
+   * (E0222 names a local root).
    */
   readonly sliceRootOwners = new Map<SliceExpr, LocalVar[]>();
   /**
@@ -701,7 +701,7 @@ export class Checker {
   /**
    * The types whose `Eq` impl is a compiler-provided structural walk (see
    * `ensureEqDefault`), keyed by the type's `typeName` spelling. The key
-   * law reads it: the user-`impl Eq` wall (E0218) must not fire for a
+   * law reads it: the user-`impl Eq` wall (E0219) must not fire for a
    * synthesized walk — the table's field-walk hash and the synthesized
    * equality agree by construction, and the set is how the two synthesis
    * machines tell each other's impls from a user's.
@@ -989,7 +989,7 @@ export class Checker {
    * templates alike), keyed by the declaration's merged name, recording
    * whether it was declared `pub`. The export-closure walk reads it — a type
    * an exported signature reaches must be pub so the host ABI can name and
-   * shape it (E0240) — and monomorphized instances resolve through
+   * shape it (E0304) — and monomorphized instances resolve through
    * `genericBase` back to the template's entry.
    */
   readonly typeDecls = new Map<string, { isPub: boolean; kind: "struct" | "enum" | "extern type" }>();
@@ -1172,7 +1172,7 @@ export class Checker {
   /**
    * The build's SIMD feature gate (the `features` list's law, default on):
    * when false, every SIMD builtin call — the V128 arithmetic methods, the
-   * splats and the window loads/stores — is rejected with E0300 at its call
+   * splats and the window loads/stores — is rejected with E0318 at its call
    * site, so a profile that turns the surface off cannot be defeated by
    * program code. A pure check-time gate: no emit-time rewrite exists to
    * strip v128 ops.
@@ -1182,7 +1182,7 @@ export class Checker {
   /**
    * The build's enabled feature set (the `[build].features` list spelled
    * exactly; absent = the default surface). The
-   * E0300 capability gate reads it: a stated `#[requires(...)]` contract
+   * E0318 capability gate reads it: a stated `#[requires(...)]` contract
    * whose tier the set lacks refuses at every use. Only the wasm tiers are
    * features — the host groups are imports the host binds, never build
    * gates.
@@ -1191,7 +1191,7 @@ export class Checker {
 
   /**
    * The build's `[host] wasi` setting (EmitOptions.host.wasi, the manifest's
-   * `[host]` table; absent = `full`). The E0302 host-surface gate reads it:
+   * `[host]` table; absent = `full`). The E0320 host-surface gate reads it:
    * a need whose WASI seam tier the setting withholds — a `print` under
    * `none`, an fs-tier extern declaration under `streams`, a
    * status-returning `main`'s `proc_exit` under `none` — refuses at its
@@ -1224,8 +1224,8 @@ export class Checker {
    * keyed by the constant's merged name, valued by the raw override text.
    * The const collection consults it: a key naming a declared constant
    * replaces that constant's initializer with the parsed literal (a
-   * mismatch is E0210, naming both), and a key naming nothing declared is
-   * the W0204 warning after the collection. Absent: every constant keeps
+   * mismatch is E0211, naming both), and a key naming nothing declared is
+   * the W0005 warning after the collection. Absent: every constant keeps
    * its source initializer.
    */
   readonly define: Readonly<Record<string, string>> | undefined;
@@ -1293,7 +1293,7 @@ export class Checker {
    * (RAW_PRIMITIVES) consults this: a bare snake_case primitive resolves
    * only at a site inside one of these ranges — keyed on the load's own
    * intrinsic mark, never on a path, a route or a file name; everywhere
-   * else the name is refused (E0224), naming the user-surface twin or the
+   * else the name is refused (E0225), naming the user-surface twin or the
    * `core/raw` import. Undefined or empty: the compile carries no
    * intrinsic module (a single user file that imports nothing), and no
    * primitive resolves. The ranges ride composite coordinates, the same
@@ -1308,7 +1308,7 @@ export class Checker {
    * learn whether the call carrying it is in an error state (an error was
    * emitted inside the frame before the closure's site): its parameter sites
    * then register as open expectations keyed to that primary error instead
-   * of firing the closure wall (E0228) — the user fixes the real problem and the
+   * of firing the closure wall (E0229) — the user fixes the real problem and the
    * closure infers on the retry, so the wall there would be noise on top of
    * the real diagnostic. One diagnostic per root cause, the established law.
    * A call with no error in its frame keeps the pointed wall exactly as
@@ -1320,7 +1320,7 @@ export class Checker {
    * The open expectations themselves: the light-closure sites whose parameter
    * types could not be derived because the call carrying them was already
    * refused, each keyed to the index of the primary diagnostic that covers
-   * the root cause. The sites answer to that diagnostic — the E0228 wall
+   * the root cause. The sites answer to that diagnostic — the E0229 wall
    * stays suppressed for the whole life of the report, because fixing the
    * primary is what re-opens the closure's derivation on the retry. The
    * register-anyway-then-let-sites-answer shape (the `collectConsts`
@@ -1432,7 +1432,7 @@ export class Checker {
   error(
     message: string,
     span: Span,
-    code = "E0207",
+    code = "E0208",
     extra?: DiagnosticExtra,
   ): Diagnostic | undefined {
     // Counted before the limit guard: a refusal the list had to drop still
@@ -1477,7 +1477,7 @@ export class Checker {
   warning(
     message: string,
     span: Span,
-    code = "W0200",
+    code = "W0001",
     extra?: DiagnosticExtra,
   ): void {
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
@@ -1496,7 +1496,7 @@ export class Checker {
    * The simd-off build gate, shared by every SIMD surface entry (the V128
    * arithmetic methods, the splats, and the window loads/stores over
    * Array/Bytes): when the build disabled the surface, the call is rejected
-   * here with the pointed E0300 diagnostic and the receiver's arguments are
+   * here with the pointed E0318 diagnostic and the receiver's arguments are
    * still checked so the report keeps flowing. `note` names the site's own
    * shape where the bare method name alone under-describes it — the bitcast
    * bridges pass the direction (which family, which way), so the refusal
@@ -1509,7 +1509,7 @@ export class Checker {
     this.error(
       `SIMD method '${methodName}' is disabled by this build${shape} — a build whose [build] 'features' list omits 'simd' rejects every SIMD builtin call; drop the call, or add 'simd' to the build's features`,
       expr.span,
-      "E0300",
+      "E0318",
       {
         help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
       },
@@ -1525,7 +1525,7 @@ export class Checker {
    * call, so on an off build an accepted annotation is dead weight at best —
    * and a reachable v128 local slips a v128 slot into the emitted module,
    * whose `rho_abi` section then records the `simd` tier the build asked to
-   * omit. The gate refuses the spelling with the same E0300 voice the calls
+   * omit. The gate refuses the spelling with the same E0318 voice the calls
    * use, so a `features = []` build cannot produce a module that needs the
    * tier through a type annotation alone. Returns true when the gate fired;
    * the caller stops resolving the annotation.
@@ -1535,7 +1535,7 @@ export class Checker {
     this.error(
       `the SIMD vector type 'V128' is disabled by this build (the 'simd' feature is off) — a build whose [build] 'features' list omits 'simd' rejects every use of the raw SIMD surface, its type spelling included; drop the annotation, or add 'simd' to the build's features`,
       span,
-      "E0300",
+      "E0318",
       {
         help: "the [build].features list lives in rho.toml ([build] features = [\"simd\"]), a profile's features key, or the host's EmitOptions",
       },
@@ -1547,7 +1547,7 @@ export class Checker {
   namingWarned = new Set<string>();
 
   /**
-   * Site spans the qualified-builtin-constructor lint (W0207) already
+   * Site spans the qualified-builtin-constructor lint (W0008) already
    * reported (one warning per site, keyed like the naming lint above): a
    * generic body checks once per monomorphized instance, and each replay
    * would re-report the same written text.
@@ -1739,7 +1739,7 @@ export interface Checker {
   /** The pure candidate-gate predicate: whether the arguments carry the bounds (no diagnostics). */
   boundsCarriedByArgs(bounds: TypeParamBound[], args: RhoType[], params: readonly string[]): boolean;
   builtinBoundHolds(trait: string, concrete: RhoType): boolean;
-  /** The E0254 voice: reports the missing bound and the block, answers whether it did. */
+  /** The E0237 voice: reports the missing bound and the block, answers whether it did. */
   boundDroppedImplVoice(base: string, args: RhoType[], methodName: string, span: Span): boolean;
   validateTraitAssocMembers(trait: TraitDecl): void;
   assocMemberOf(trait: TraitDecl, member: string): "type" | "const" | undefined;
@@ -1799,7 +1799,7 @@ export interface Checker {
    * root at bindings of the receiving scope or shallower — the block's own
    * bindings die when the expression ends, and the view holds no reference of
    * its own, so a deeper-rooted value borrows a region already dropped. The
-   * law refuses (E0221, the message naming the owning block, the escape and
+   * law refuses (E0222, the message naming the owning block, the escape and
    * the borrow law) and answers `error` so the enclosing join stays silent.
    * A legal value passes through unchanged.
    */
@@ -2375,7 +2375,7 @@ export interface Checker {
   ): RhoType | undefined;
   /** The layout-constant calls (`sizeOf`/`alignOf`/`offsetOf`): the compile-time answer when the call names one, undefined otherwise. */
   tryCheckLayoutConstCall(expr: CallExpr, name: string): RhoType | undefined;
-  /** The layout constants' one evaluator: the call's shape and subject resolve, the answer is the compile-time number, a refused shape reports its own E0219 and answers undefined. Shared by the expression path and the constant-argument fold. */
+  /** The layout constants' one evaluator: the call's shape and subject resolve, the answer is the compile-time number, a refused shape reports its own E0220 and answers undefined. Shared by the expression path and the constant-argument fold. */
   layoutConstAnswer(expr: CallExpr): number | undefined;
   typeArgsSpan(expr: CallExpr): Span;
   refuseTypedCallOnNonGeneric(expr: CallExpr, name: string): RhoType | undefined;

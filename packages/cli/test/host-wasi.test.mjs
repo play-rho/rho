@@ -3,7 +3,7 @@
  * project's builds name. `[host] wasi = "none" | "streams" | "fs" | "full"`
  * spells the WASI preview1 tiers the module's host offers (absent: `full`,
  * byte-identical to the shape before the key existed), and the compile
- * enforces the named surface at every need — the refusal is E0234 at the
+ * enforces the named surface at every need — the refusal is E0235 at the
  * site that needs the withheld tier, naming the setting:
  *
  * - `wasi = "none"` makes `print` a compile error naming the setting (the
@@ -84,7 +84,7 @@ describe("the manifest's [host] table", () => {
       const build = rhoIn(dir, "build");
       assert.equal(build.status, 1, build.stderr);
       const output = build.stdout + build.stderr;
-      assert.match(output, /E0302/);
+      assert.match(output, /E0320/);
       assert.match(
         output,
         /'print' needs the WASI streams tier \('fd_write'\) and this build's \[host\] wasi = "none" setting does not offer it/,
@@ -127,7 +127,7 @@ describe("the manifest's [host] table", () => {
       const fsBuild = rhoIn(dir, "build");
       assert.equal(fsBuild.status, 1, fsBuild.stderr);
       const output = fsBuild.stdout + fsBuild.stderr;
-      assert.match(output, /E0302/);
+      assert.match(output, /E0320/);
       assert.match(output, /needs the WASI fs tier \('path_open'\)/);
       assert.match(output, /\[host\] wasi = "streams"/);
       assert.match(output, /raise the key to 'fs' or 'full', or drop the declaration/);
@@ -226,7 +226,7 @@ describe("the poll tier (the blocking wait)", () => {
       const build = rhoIn(dir, "build");
       assert.equal(build.status, 1, build.stderr);
       const output = build.stdout + build.stderr;
-      assert.match(output, /E0302/);
+      assert.match(output, /E0320/);
       assert.match(output, /needs the WASI poll tier \('poll_oneoff'\)/);
       assert.match(output, /\[host\] wasi = "fs"/);
       assert.match(output, /raise the key to 'full', or drop the declaration/);

@@ -65,15 +65,15 @@ return class extends Base {
    */
   checkDynamicMethodCall(expr: CallExpr, callee: FieldExpr, recvType: HandleType, expected: RhoType | undefined): RhoType {
     void expected;
-    // `.clone()` refuses with the capability law's own code (E0304) before
+    // `.clone()` refuses with the capability law's own code (E0322) before
     // the surface walk — the Clone mixin owns the wording, the handle law
     // owns the code, and a dynamic is one host value as much as a declared
     // handle is one host object.
     if (callee.field === "clone" && expr.args.length === 0) {
       this.error(
-        `cannot clone a value of type 'dynamic' — a dynamic is a capability (E0304): the value names ONE host value (the host table releases its id when the last reference drops), so a copy would name it twice; pass the value as-is, or read what you need through the dynamic surface`,
+        `cannot clone a value of type 'dynamic' — a dynamic is a capability (E0322): the value names ONE host value (the host table releases its id when the last reference drops), so a copy would name it twice; pass the value as-is, or read what you need through the dynamic surface`,
         callee.fieldSpan,
-        "E0304",
+        "E0322",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -100,7 +100,7 @@ return class extends Base {
           this.error(
             `'dynamic.set' takes 2 arguments (key: string, value), found ${expr.args.length} — spell 'd.set("key", value)'`,
             expr.span,
-            "E0230",
+            "E0231",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -117,7 +117,7 @@ return class extends Base {
               `takes a '${typeName(valueType)}' value — the bridge serves the boundary set only (the scalars, string, Bytes, the arrays, structs, tuples, enums, Option, Map, Set and dynamic itself); convert the value into a boundary type first, or spell a host function that takes it`,
             ),
             expr.args[1]!.span,
-            "E0237",
+            "E0301",
           );
           return { kind: "error" };
         }
@@ -146,7 +146,7 @@ return class extends Base {
           this.error(
             `'dynamic.call' takes the method name plus 0..3 arguments, found ${expr.args.length === 0 ? 0 : expr.args.length - 1} — spell 'd.call("method")' or 'd.call("method", a, b)'`,
             expr.span,
-            "E0230",
+            "E0231",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -165,7 +165,7 @@ return class extends Base {
                 `takes argument ${i} of type '${typeName(t)}' — the bridge serves the boundary set only (the scalars, string, Bytes, the arrays, structs, tuples, enums, Option, Map, Set and dynamic itself); convert the value into a boundary type first`,
               ),
               expr.args[i]!.span,
-              "E0237",
+              "E0301",
             );
             return { kind: "error" };
           }
@@ -208,7 +208,7 @@ return class extends Base {
         this.error(
           `type 'dynamic' has no method '${callee.field}' — the dynamic surface is: get(key: string) -> dynamic, has(key: string) -> bool, index(i: i32) -> dynamic, set(key: string, value), call(method: string, ...) -> dynamic, json() -> string, and the 'as?' cast to a boundary leaf answers Result[T, JsError]`,
           callee.fieldSpan,
-          "E0230",
+          "E0231",
         );
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
@@ -362,7 +362,7 @@ return class extends Base {
       this.error(
         `'dynamic.${callee.field}' takes ${params.length} argument(s) — ${surface} — found ${expr.args.length}`,
         expr.span,
-        "E0230",
+        "E0231",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };

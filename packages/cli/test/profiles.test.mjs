@@ -391,7 +391,7 @@ describe("build profiles", () => {
       assert.equal(onBuild.status, 0, onBuild.stderr);
       const off = rhoIn(cured, "build", "--profile", "baseline");
       assert.equal(off.status, 1);
-      assert.match(off.stderr, /error\[E0300\]: SIMD method 'f32x4Splat' is disabled by this build/);
+      assert.match(off.stderr, /error\[E0318\]: SIMD method 'f32x4Splat' is disabled by this build/);
       assert.match(off.stderr, /src\/main\.rho:2:11:/, "the diagnostic points at the call");
     }));
 
@@ -568,12 +568,12 @@ describe("rho CLI: the debug build's shadow-call-stack backtrace", () => {
 });
 
 describe("build features: the wasm tier law in the manifest", () => {
-  it("features = [] in [build] rejects a SIMD call at its site (E0300)", () =>
+  it("features = [] in [build] rejects a SIMD call at its site (E0318)", () =>
     inScratch(async (dir) => {
       const project = makeProject(dir, "baseline", '[build]\nfeatures = []\n', SIMD_PROGRAM);
       const result = rhoIn(project, "build");
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0300\]: SIMD method 'f32x4Splat' is disabled by this build/);
+      assert.match(result.stderr, /error\[E0318\]: SIMD method 'f32x4Splat' is disabled by this build/);
       assert.match(result.stderr, /'features' list omits 'simd' rejects every SIMD builtin call/);
     }));
 
@@ -641,14 +641,14 @@ describe("build features: the wasm tier law in the manifest", () => {
       );
       const result = rhoIn(project, "build", "--profile", "other");
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0300\]/, "[build]'s gate survives a profile that does not spell features");
+      assert.match(result.stderr, /error\[E0318\]/, "[build]'s gate survives a profile that does not spell features");
     }));
 
   it("a profile whose features list omits simd turns the tier off over [build]'s on list", () =>
     inScratch(async (dir) => {
       // The drop direction of the replace law: [build] keeps the default
       // surface, a portable profile spells a features list without "simd",
-      // and the SIMD call refuses at its site (E0300). A baseline build of
+      // and the SIMD call refuses at its site (E0318). A baseline build of
       // the same source under the profile records no tier at all.
       const project = makeProject(
         dir,
@@ -658,7 +658,7 @@ describe("build features: the wasm tier law in the manifest", () => {
       );
       const off = rhoIn(project, "build", "--profile", "portable");
       assert.equal(off.status, 1, "the profile's list replaced the base's, simd gone");
-      assert.match(off.stderr, /error\[E0300\]: SIMD method 'f32x4Splat' is disabled by this build/);
+      assert.match(off.stderr, /error\[E0318\]: SIMD method 'f32x4Splat' is disabled by this build/);
       const plain = makeProject(dir, "portable-scalar", '[build]\nfeatures = ["simd"]\n', SMALL);
       writeFileSync(
         join(plain, "rho.toml"),

@@ -991,13 +991,13 @@ describe("VS Code extension against the real language server", () => {
     await waitFor(
       () =>
         (fake.diagnostics.get(lintUri) ?? []).some(
-          (d) => codeOf(d) === "W0213" || codeOf(d) === "W0214",
+          (d) => codeOf(d) === "W0015" || codeOf(d) === "W0016",
         ),
       "the lint warnings",
     );
     const published = fake.diagnostics.get(lintUri);
-    const discarded = published.find((d) => codeOf(d) === "W0213");
-    const floatEq = published.find((d) => codeOf(d) === "W0214");
+    const discarded = published.find((d) => codeOf(d) === "W0015");
+    const floatEq = published.find((d) => codeOf(d) === "W0016");
     assert.ok(discarded !== undefined, "the discarded statement warns");
     assert.equal(discarded.severity, fake.vscode.DiagnosticSeverity.Warning, "warnings, never errors");
     assert.deepEqual([discarded.range.start.line, discarded.range.start.character], [4, 2]);
@@ -1011,11 +1011,11 @@ describe("VS Code extension against the real language server", () => {
     );
   });
 
-  it("carries the echoed diagnostic's code into the code-action request, so the E0230 rewrite answers", async () => {
+  it("carries the echoed diagnostic's code into the code-action request, so the E0231 rewrite answers", async () => {
     // VS Code echoes the diagnostics it holds into every code-action
     // request's context. The server takes the echo first (its dedupe key —
     // line, character, message — matches the document's own finding), and
-    // the E0230 qualified-call rewrite keys on the diagnostic's CODE: the
+    // the E0231 qualified-call rewrite keys on the diagnostic's CODE: the
     // echo must carry it, or the rewrite dies in exactly the real-editor
     // path while surviving a request whose context carries no diagnostics.
     const qualifiedUri = "file:///workspace/examples/qualified.rho";
@@ -1032,9 +1032,9 @@ describe("VS Code extension against the real language server", () => {
     await waitFor(
       () =>
         (fake.diagnostics.get(qualifiedUri) ?? []).some(
-          (d) => codeOf(d) === "E0230" && /is a free function of an imported unit/.test(d.message),
+          (d) => codeOf(d) === "E0231" && /is a free function of an imported unit/.test(d.message),
         ),
-      "the E0230 no-method refusal with the singular hint",
+      "the E0231 no-method refusal with the singular hint",
     );
     const published = fake.diagnostics.get(qualifiedUri);
     const doc = document(qualifiedUri, qualifiedSource);
@@ -1765,7 +1765,7 @@ describe("VS Code extension against the real language server", () => {
     ].join("\n");
     fake.events.open.emit(document(cfgUri, cfgSource));
     await waitFor(
-      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0213"),
+      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0015"),
       "the discarded-result warning",
     );
     const inlayProvider = fake.providers.inlayHints[0];
@@ -1779,19 +1779,19 @@ describe("VS Code extension against the real language server", () => {
       "the parameter hints answer while the knob is on",
     );
 
-    // rho.lint.disabled = ["W0213"]: the push goes out, and the server
+    // rho.lint.disabled = ["W0015"]: the push goes out, and the server
     // re-publishes every open document under the new filter — no buffer
     // edit touched (the collection holds the newest publish's list).
-    fake.config["disabled"] = ["W0213"];
+    fake.config["disabled"] = ["W0015"];
     fake.events.configChange.emit({
       affectsConfiguration: (section) => section === "rho.lint" || section === "rho",
     });
     await waitFor(
-      () => (fake.diagnostics.get(cfgUri) ?? []).every((d) => d.code !== "W0213"),
+      () => (fake.diagnostics.get(cfgUri) ?? []).every((d) => d.code !== "W0015"),
       "the republish under the narrowed lint filter",
     );
     assert.ok(
-      (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0214"),
+      (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0016"),
       "the untouched lint survives the filter",
     );
 
@@ -1840,7 +1840,7 @@ describe("VS Code extension against the real language server", () => {
       affectsConfiguration: () => true,
     });
     await waitFor(
-      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0213"),
+      () => (fake.diagnostics.get(cfgUri) ?? []).some((d) => codeOf(d) === "W0015"),
       "the warning restored after the filter empties",
     );
     fake.diagnostics.delete(cfgUri);

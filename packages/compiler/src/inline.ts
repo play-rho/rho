@@ -326,7 +326,7 @@ interface CalleeShape {
    * the OIR seal's loop-leave hand-off does not model yet. The evidence
    * pair: examples/toml-config.rho's `TomlValue__findEntry` (a `return
    * Some(...)` in a `for` beside a mid-body `return` in an arm's `if` and
-   * the trailing relay) refused the balance verifier with E0900 on its
+   * the trailing relay) refused the balance verifier with E9000 on its
    * carrier the moment the raised body budget admitted it — and MASTER's
    * own dist refuses identically at the same admission, so this is the
    * splice machinery's latent edge, not this tree's — while the shapes
@@ -2161,7 +2161,7 @@ function inlineOnePass(module: IrModule, startSizes: Map<string, number>, ctx: R
     if (shape.strayControl) continue;
     // The loop-return-beside-mid-body-return relay shape keeps its call:
     // the OIR seal's loop-leave hand-off mis-models it (the balance
-    // verifier refuses the spliced carrier with E0900 —
+    // verifier refuses the spliced carrier with E9000 —
     // examples/toml-config.rho's TomlValue__findEntry; master's own dist
     // refuses identically at the same admission, so this is the splice
     // machinery's latent edge, not this tree's). The refusal is the whole

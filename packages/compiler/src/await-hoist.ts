@@ -17,7 +17,7 @@
 // never moved: the hoister only lifts await-bearing `if`/`block` value
 // expressions (whose own awaits sit at statement positions inside their
 // blocks). A direct await in value position stays where it was written, so
-// the checker's E0252 position-law refusal still fires unchanged.
+// the checker's E0316 position-law refusal still fires unchanged.
 //
 // No AST node that already occupies a supported statement shape is moved:
 // the pass is a no-op for the async programs the walker carries today, and

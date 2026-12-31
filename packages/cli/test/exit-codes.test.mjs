@@ -214,7 +214,7 @@ const runningAsRoot = typeof process.getuid === "function" && process.getuid() =
 
 /** A minimal main for a *.rho file. */
 const HELLO_MAIN = "fn main() -> i32 {\n  0\n}\n";
-/** A type error the checker refuses with E0207. */
+/** A type error the checker refuses with E0208. */
 const TYPE_ERROR = 'fn main() -> i32 {\n  let x: i32 = "no";\n  0\n}\n';
 /** A runtime trap: integer division by zero. */
 const DIVISION_TRAP = "fn main() -> i32 {\n  let a: i32 = 1;\n  let b: i32 = 0;\n  a / b\n}\n";
@@ -222,7 +222,7 @@ const DIVISION_TRAP = "fn main() -> i32 {\n  let a: i32 = 1;\n  let b: i32 = 0;\
 const PARSE_ERROR = "fn main( -> i32 {\n  0\n}\n";
 /** Canonical formatting apart from the indentation — `rho fmt --check` fails it. */
 const UNFORMATTED = "fn main() -> i32 {\n    0\n}\n";
-/** A pub fn with no doc paragraph — the W0208 missing-doc finding. */
+/** A pub fn with no doc paragraph — the W0010 missing-doc finding. */
 const DOCLESS_PUB = "pub fn greet() -> i32 {\n  0\n}\n\nfn main() -> i32 {\n  0\n}\n";
 
 /** The manifest-only project skeleton, without sources. */
@@ -428,7 +428,7 @@ describe("the failure-mode matrix — every command's stated failure class is a 
       command: "lint",
       args: ["m.rho"],
       setup: (dir) => writeFileSync(join(dir, "m.rho"), DOCLESS_PUB),
-      pattern: /warning\[W0208\]/,
+      pattern: /warning\[W0010\]/,
     },
     {
       command: "doc",

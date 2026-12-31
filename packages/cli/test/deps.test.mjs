@@ -1041,7 +1041,7 @@ describe("the transitive walk's route isolation", () => {
  * of one package: the loader registered the package's units once per tree
  * under colliding module stems (`complex`, then `complex$2`), and the
  * checker's per-module type identity refused every type that crossed the
- * seam (E0207/E0230) where one shared instance compiles. The walk shares:
+ * seam (E0208/E0231) where one shared instance compiles. The walk shares:
  * the first resolution of a package name — the consuming project's own
  * install, the one this compile is for — stands for every later one, and a
  * later scope whose own resolution answers a different tree keeps its route

@@ -128,11 +128,11 @@ describe("rho configuration: the carriers and the knobs", () => {
       analysis: { analysisTimeoutMs: 30000, requestTimeoutMs: 10000, maxDocumentBytes: 1048576 },
     });
     const seeded: RhoServerConfig = mergeRhoConfig(DEFAULT_RHO_CONFIG, {
-      lint: { disabled: ["W0214"] },
+      lint: { disabled: ["W0016"] },
     });
     assert.deepEqual(seeded, {
       inlay: { typeHints: true, parameterHints: true },
-      lint: { disabled: ["W0214"] },
+      lint: { disabled: ["W0016"] },
       format: { enabled: true },
       analysis: { analysisTimeoutMs: 30000, requestTimeoutMs: 10000, maxDocumentBytes: 1048576 },
     }, "one namespace's value never resets the others");
@@ -171,7 +171,7 @@ describe("rho configuration: the carriers and the knobs", () => {
       capabilities: {},
       initializationOptions: {
         inlay: { parameterHints: false },
-        lint: { disabled: ["W0213"] },
+        lint: { disabled: ["W0015"] },
         format: { enabled: false },
       },
     });
@@ -197,26 +197,26 @@ describe("rho configuration: the carriers and the knobs", () => {
     h.open(URI, LINT_SOURCE);
     const withLints = h.diagnosticsFor(URI).at(-1)!;
     const codes = withLints.diagnostics.map((d) => d.code);
-    assert.ok(codes.includes("W0213"), JSON.stringify(codes));
-    assert.ok(codes.includes("W0214"), JSON.stringify(codes));
+    assert.ok(codes.includes("W0015"), JSON.stringify(codes));
+    assert.ok(codes.includes("W0016"), JSON.stringify(codes));
 
     const publishesBefore = h.diagnosticsFor(URI).length;
     h.notify("workspace/didChangeConfiguration", {
-      settings: { rho: { lint: { disabled: ["W0213"] } } },
+      settings: { rho: { lint: { disabled: ["W0015"] } } },
     });
     const after = h.diagnosticsFor(URI);
     assert.equal(after.length, publishesBefore + 1, "the change re-publishes without a buffer edit");
     const republished = after.at(-1)!;
     const afterCodes = republished.diagnostics.map((d) => d.code);
-    assert.ok(!afterCodes.includes("W0213"), "the disabled warning is gone");
-    assert.ok(afterCodes.includes("W0214"), "the other lint survives the filter");
+    assert.ok(!afterCodes.includes("W0015"), "the disabled warning is gone");
+    assert.ok(afterCodes.includes("W0016"), "the other lint survives the filter");
 
     // Re-enabling restores it: a narrowed list is a replacement.
     h.notify("workspace/didChangeConfiguration", {
       settings: { rho: { lint: { disabled: [] } } },
     });
     const restored = h.diagnosticsFor(URI).at(-1)!;
-    assert.ok(restored.diagnostics.map((d) => d.code).includes("W0213"));
+    assert.ok(restored.diagnostics.map((d) => d.code).includes("W0015"));
   });
 
   it("applies the whole settings tree and the bare section alike on didChangeConfiguration", () => {
@@ -264,7 +264,7 @@ describe("rho configuration: the carriers and the knobs", () => {
     h.notify("initialized", {});
     assert.equal(h.outgoingRequests.length, 0, "no channel, no pull — the push channels carry the config");
     // A response to an id nothing waits on is dropped, not an error.
-    h.respond(9999, { lint: { disabled: ["W0214"] } });
+    h.respond(9999, { lint: { disabled: ["W0016"] } });
     assert.deepEqual(h.server.rhoConfig.lint.disabled, [], "a stray answer configures nothing");
   });
 });

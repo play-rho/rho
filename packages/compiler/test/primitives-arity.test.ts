@@ -100,7 +100,7 @@ function expectedMethodArity(
   switch (surface) {
     case "Option[T]":
     case "Result[T, E]":
-      return { message: `method '${method}' expects ${want} ${tail}`, code: "E0230" };
+      return { message: `method '${method}' expects ${want} ${tail}`, code: "E0231" };
     case "Range":
       // step/len/rev answer through the range's own dispatch in the bare
       // voice; the synthesized walk's `next` resolves through the ordinary
@@ -108,22 +108,22 @@ function expectedMethodArity(
       if (method === "next") {
         return {
           message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`,
-          code: "E0230",
+          code: "E0231",
         };
       }
-      return { message: `method '${method}' expects ${want} ${tail}`, code: "E0230" };
+      return { message: `method '${method}' expects ${want} ${tail}`, code: "E0231" };
     case "i32":
     case "i64":
       if (method.startsWith("checked_")) {
-        return { message: `checked method '${method}' expects ${want} ${tail}`, code: "E0230" };
+        return { message: `checked method '${method}' expects ${want} ${tail}`, code: "E0231" };
       }
-      return { message: `int method '${method}' expects ${want} ${tail}`, code: "E0230" };
+      return { message: `int method '${method}' expects ${want} ${tail}`, code: "E0231" };
     case "f32":
     case "f64":
       if (method === "toBits") {
-        return { message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`, code: "E0230" };
+        return { message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`, code: "E0231" };
       }
-      return { message: `float method '${method}' expects ${want} ${tail}`, code: "E0230" };
+      return { message: `float method '${method}' expects ${want} ${tail}`, code: "E0231" };
     default:
       // The byte carriers' scalar loads/stores answer in their own dispatch
       // voice (checkScalarMemMethodCall names the method, not the
@@ -133,9 +133,9 @@ function expectedMethodArity(
         (surface === "Array[byte]" || surface === "Slice[byte]" || surface === "Bytes") &&
         SCALAR_MEM_METHODS.has(method)
       ) {
-        return { message: `Typed scalar method '${method}' expects ${want} ${tail}`, code: "E0230" };
+        return { message: `Typed scalar method '${method}' expects ${want} ${tail}`, code: "E0231" };
       }
-      return { message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`, code: "E0230" };
+      return { message: `method '${RECEIVERS[surface]!.tname}.${method}' expects ${want} ${tail}`, code: "E0231" };
   }
 }
 
@@ -204,14 +204,14 @@ describe("primitives: the builtin method surface's arity sweep", () => {
     );
     const hit = result.diagnostics.find((d) => d.message === "type 'Array[i32]' has no method 'pushh' — did you mean 'push'?");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
-    assert.equal(hit.code, "E0230");
+    assert.equal(hit.code, "E0231");
   });
 });
 
 describe("primitives: the user-visible builtin functions' arity sweep", () => {
   // The fixed-arity entries of RHO_BUILTIN_FUNCTIONS, called bare, one
   // under and one over: the refusal names the primitive and its count
-  // (E0224). The variadic render family (`...values`) has no arity law to
+  // (E0225). The variadic render family (`...values`) has no arity law to
   // pin and is skipped by its own detail line.
   it("every fixed-arity builtin function refuses a miscounted call, naming its count", () => {
     let probed = 0;
@@ -247,7 +247,7 @@ describe("primitives: the user-visible builtin functions' arity sweep", () => {
             result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
           )}`,
         );
-        assert.equal(hit.code, "E0224", `${fn.name}: wrong code`);
+        assert.equal(hit.code, "E0225", `${fn.name}: wrong code`);
         probed++;
       }
     }
@@ -266,22 +266,22 @@ describe("primitives: the constructor sugar and static twins' arity laws", () =>
       [
         "fn main() -> i32 { let a: Array[i32] = Array.new(1, 2, 3, 4); return 0; }",
         "Array.new expects 0, 1 or 2 argument(s), found 4",
-        "E0224",
+        "E0225",
       ],
       [
         "fn main() -> i32 { let m: Map[i32, i32] = Map.new(1, 2); return 0; }",
         "Map.new expects 0 or 1 argument, found 2",
-        "E0224",
+        "E0225",
       ],
       [
         "fn main() -> i32 { let s: Set[i32] = Set.new(1, 2); return 0; }",
         "Set.new expects 0 or 1 argument, found 2",
-        "E0224",
+        "E0225",
       ],
       [
         "fn main() -> i32 { let b: Bytes = Bytes.new(1, 2, 3); return 0; }",
         "Bytes.new expects 0, 1 or 2 argument(s), found 3",
-        "E0224",
+        "E0225",
       ],
     ];
     for (const [source, message, code] of cases) {
@@ -317,7 +317,7 @@ describe("primitives: the constructor sugar and static twins' arity laws", () =>
       ],
     ];
     for (const [source, message] of cases) {
-      expectArityDiag(source, { message, code: "E0224" }, message);
+      expectArityDiag(source, { message, code: "E0225" }, message);
     }
   });
 });
@@ -328,7 +328,7 @@ describe("primitives: the core/raw intrinsic surface's arity sweep", () => {
   // The sweep parses the module's own signatures and drives each with a
   // miscounted call: the ordinary function-call arity law names the
   // qualified spelling (`function 'raw.load32' expects 1 argument(s),
-  // found 2`, E0224).
+  // found 2`, E0225).
   interface RawFn {
     name: string;
     params: number;
@@ -371,7 +371,7 @@ describe("primitives: the core/raw intrinsic surface's arity sweep", () => {
           source,
           {
             message: `function 'raw.${fn.name}' expects ${fn.params} argument(s), found ${got}`,
-            code: "E0224",
+            code: "E0225",
           },
           `raw.${fn.name}`,
         );
@@ -539,7 +539,7 @@ const arityMessage = (row: Row, found: number): string =>
     ? row.message(found)
     : `${row.display ?? row.name} expects ${row.arity} ${row.arity === 1 ? "argument" : "arguments"}, found ${found}`;
 
-/** One wrong-arity call's assertion: the exact message, E0224, the call's span, alone. */
+/** One wrong-arity call's assertion: the exact message, E0225, the call's span, alone. */
 function assertArityRefusal(row: Row, args: number): void {
   const call = `${row.name}(${Array.from({ length: args }, () => "0").join(", ")})`;
   const src = `fn main() -> i32 {\n  ${call};\n  0\n}\n`;
@@ -550,7 +550,7 @@ function assertArityRefusal(row: Row, args: number): void {
     hit !== undefined,
     `expected '${message}' in: ${JSON.stringify(diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
   );
-  assert.equal(hit.code, "E0224", `wrong code for '${message}'`);
+  assert.equal(hit.code, "E0225", `wrong code for '${message}'`);
   const callStart = src.indexOf(call);
   assert.equal(hit.start, callStart, `wrong span start for '${message}'`);
   assert.equal(hit.end, callStart + call.length, `wrong span end for '${message}'`);

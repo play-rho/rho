@@ -14,7 +14,7 @@
  *
  * `rho --explain <CODE>`, `rho check`'s code notes and the LSP's
  * "more information" links all point at this page's anchors
- * (`docs/errors.md#E0207`).
+ * (`docs/errors.md#E0208`).
  */
 
 import { writeFileSync } from "node:fs";
@@ -50,7 +50,7 @@ function compileRepro(repro) {
     ...(repro.libInstantiate !== undefined ? { libInstantiate: repro.libInstantiate } : {}),
   };
   // The module-example lint's one selection is the lint command's
-  // --std-profile root; a W0209 reproducer compiles as a profiled unit —
+  // --std-profile root; a W0011 reproducer compiles as a profiled unit —
   // the repro source's own directory — exactly the way the census
   // compiles it.
   const lints =
@@ -119,7 +119,7 @@ export function renderErrorsPage() {
   );
   out.push("");
   out.push(
-    "Reach a code from everywhere: `rho --explain E0207` prints its row in the",
+    "Reach a code from everywhere: `rho --explain E0208` prints its row in the",
     "terminal, `rho check` names this page's anchor under every code it reports, and",
     "the language server attaches the same anchor to each diagnostic as the code's",
     "\"more information\" link.",

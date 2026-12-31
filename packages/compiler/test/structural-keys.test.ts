@@ -8,7 +8,7 @@ import { check, compile, instantiateRho } from "../src/index.js";
  * path. The laws under test:
  * - the key-type law: the primitive leaves and `Bytes`, plus tuples, structs
  *   (`value struct` included) and enums (Option/Result included) whose
- *   members are all key types; a user `impl Eq` is not a key (E0218 names
+ *   members are all key types; a user `impl Eq` is not a key (E0219 names
  *   the reason), and neither are floats, dyn, closures, collections, weak,
  *   slices, V128, unit or a self-referential shape;
  * - the runtime law: insert, lookup, remove and iterate over composite
@@ -118,9 +118,9 @@ describe("structural keys: the key-type law", () => {
     const set = check("fn main() -> i32 { let s: Set[f64] = Set.new(); return 0; }");
     assert.equal(set.ok, false);
     assert.ok(set.diagnostics.some((d) => d.message.startsWith("Set elements: ")));
-    // The refusal is an E0218 (the key-type law).
+    // The refusal is an E0219 (the key-type law).
     const errs = errorsOf("fn main() -> i32 { let m: Map[f64, i32] = Map.new(); return 0; }");
-    assert.ok(errs.some((e) => e.code === "E0218" && e.message.includes("cannot be hashed")));
+    assert.ok(errs.some((e) => e.code === "E0219" && e.message.includes("cannot be hashed")));
   });
 
   it("refuses a self-referential key shape instead of emitting an unbounded walk", () => {

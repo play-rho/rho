@@ -40,7 +40,7 @@ async function runMain(source: string, expected: number | bigint): Promise<void>
 function expectCheckerError(
   source: string,
   message: string,
-  code = "E0207",
+  code = "E0208",
 ): void {
   const result = check(source);
   assert.equal(result.ok, false, "expected the program to be rejected");
@@ -206,7 +206,7 @@ describe("overloads: collection-literal arguments re-infer under a candidate", (
       fn take(a: i64) -> i32 { 2 }
       fn main() -> i32 { return take(1); }`,
       "call to 'take' is ambiguous between 'take(byte) -> i32' and 'take(i64) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -229,7 +229,7 @@ describe("overloads: the collection-literal refusals keep their voices", () => {
       fn take(s: string) -> i32 { 2 }
       fn main() -> i32 { return take([true, false]); }`,
       "no overload of 'take' matches the argument types (Array[bool]); declared as 'take(Array[i64]) -> i32', 'take(string) -> i32'",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -239,7 +239,7 @@ describe("overloads: the collection-literal refusals keep their voices", () => {
       fn take(n: i64) -> i32 { 2 }
       fn main() -> i32 { return take({true, false}); }`,
       "no overload of 'take' matches the argument types (Set[bool]); declared as 'take(Set[i64]) -> i32', 'take(i64) -> i32'",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -249,7 +249,7 @@ describe("overloads: the collection-literal refusals keep their voices", () => {
       fn take(n: i64) -> i32 { 2 }
       fn main() -> i32 { return take({"a": true}); }`,
       "no overload of 'take' matches the argument types (Map[string, bool]); declared as 'take(Map[string, i64]) -> i32', 'take(i64) -> i32'",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -259,7 +259,7 @@ describe("overloads: the collection-literal refusals keep their voices", () => {
       fn take(n: i64) -> i32 { 2 }
       fn main() -> i32 { return take((1, true)); }`,
       "no overload of 'take' matches the argument types ((i32, bool)); declared as 'take((i32, i32)) -> i32', 'take(i64) -> i32'",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -272,7 +272,7 @@ describe("overloads: the collection-literal refusals keep their voices", () => {
       fn take(a: i64) -> i32 { 2 }
       fn main() -> i32 { return take(1); }`,
       "call to 'take' is ambiguous between 'take(i32) -> i32' and 'take(i64) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -282,7 +282,7 @@ describe("overloads: the collection-literal refusals keep their voices", () => {
       fn take(a: f64) -> i32 { 2 }
       fn main() -> i32 { return take(1.5); }`,
       "call to 'take' is ambiguous between 'take(f32) -> i32' and 'take(f64) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches",
-      "E0224",
+      "E0225",
     );
   });
 

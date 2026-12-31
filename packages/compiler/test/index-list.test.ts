@@ -24,15 +24,15 @@ import {
  * - the resolution law: an exact match beats a member reachable only by
  *   widening, two widening-only members are the ambiguity, and a list no
  *   overload takes is refused at the call naming the candidate signatures
- *   (E0224);
+ *   (E0225);
  * - the one refusal that holds for every index form: no overload's answer is
- *   a `Result` or an `Option` (E0255), the required `get` included;
+ *   a `Result` or an `Option` (E0238), the required `get` included;
  * - the typed-call gate's precedence: a bracket list before the call's `(`
  *   whose entries spell types is the explicit-type-argument reading
  *   (`pair[i32, f64](1, 2.0)`), while an index list before a call stays an
  *   index (`grids[0, 1](3)`);
  * - the builtin surfaces keep the one-index law (a list on `Array` refuses,
- *   E0207) and the parser's pointed refusals (a trailing comma, a list and a
+ *   E0208) and the parser's pointed refusals (a trailing comma, a list and a
  *   slice mixed) hold;
  * - the formatter round-trips the new forms without losing a comment.
  */
@@ -298,7 +298,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
         return s[a, b];
       }`,
       "call to 'S.get' is ambiguous between 'S.get(i16, i16) -> i32' and 'S.get(i64, i64) -> i32'; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -327,7 +327,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
         return c[0, 1];
       }`,
       "no overload of 'Cell.get' takes 2 argument(s) beside the receiver; declared as 'Cell.get(i32) -> i32' — give the arguments types one member takes, or declare the missing overload in the impl",
-      "E0224",
+      "E0225",
     );
     expectExactError(
       `${PAIR_ONLY}
@@ -337,7 +337,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
         return 0;
       }`,
       "no overload of 'Cell.set' takes 3 argument(s) beside the receiver; declared as 'Cell.set(i32, i32) -> unit' — give the arguments types one member takes, or declare the missing overload in the impl",
-      "E0224",
+      "E0225",
     );
     // The single arity match whose slots refuse the arguments keeps the
     // ordinary argument voice — the same law the written `g.get(x, y)` call
@@ -351,11 +351,11 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
         return g[x, x];
       }`,
       "argument 1 of 'get': expected 'i32', found 'i64'",
-      "E0207",
+      "E0208",
     );
   });
 
-  it("no overload's answer is a Result or an Option: the overload refuses (E0255)", () => {
+  it("no overload's answer is a Result or an Option: the overload refuses (E0238)", () => {
     // A further overload answering Option refuses at the impl, naming the
     // trait, the overload and the trap law — and never registers (the list
     // and the written call cannot reach it).
@@ -378,7 +378,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
       }
       fn main() -> i32 { 0 }`,
       "an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
-      "E0255",
+      "E0238",
     );
     // The required single-index `get` answers the trait's `Item` — spelled
     // as an `Option` directly, the same refusal.
@@ -398,7 +398,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
       }
       fn main() -> i32 { 0 }`,
       "an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
-      "E0255",
+      "E0238",
     );
     // A `Result` answer refuses the same way.
     expectExactError(
@@ -420,7 +420,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
       }
       fn main() -> i32 { 0 }`,
       "an Index impl's 'get' cannot answer 'Result[i32, i32]': no overload of an index form answers Result — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
-      "E0255",
+      "E0238",
     );
     // The `set` branch answers the same refusal: a write's overload cannot
     // answer an Option either.
@@ -441,7 +441,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
       }
       fn main() -> i32 { 0 }`,
       "an Index impl's 'set' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
-      "E0255",
+      "E0238",
     );
     // Nor a Result answer on `set`.
     expectExactError(
@@ -461,7 +461,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
       }
       fn main() -> i32 { 0 }`,
       "an Index impl's 'set' cannot answer 'Result[i32, i32]': no overload of an index form answers Result — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
-      "E0255",
+      "E0238",
     );
     // The generic template's required pair resolves per instantiation: the
     // written return is the impl's parameter (`-> T`), and the instantiation
@@ -487,7 +487,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
         return 0;
       }`,
       "an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
-      "E0255",
+      "E0238",
     );
   });
 
@@ -584,7 +584,7 @@ describe("bracket index lists: the list rides the impl's overload call", () => {
         return xs[0, 1];
       }`,
       "an Array takes one index per bracket — write 'a[i]'; a nested read chains the brackets ('grid[i][j]'), and a comma list is the impl-Index overload surface",
-      "E0207",
+      "E0208",
     );
   });
 

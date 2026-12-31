@@ -348,7 +348,7 @@ describe("i64 values in collections", () => {
   describe("boxed i64 payloads inside collections", () => {
     expectMain(`
       // a heap payload keeps the enum boxed (the array holds pointers): the
-      // inline law refuses collection slots for a qualifying enum (E0222),
+      // inline law refuses collection slots for a qualifying enum (E0223),
       // so the boxed twin carries the same value laws through the slots
       enum Hold {
         Big(i64),

@@ -796,7 +796,7 @@ return class extends Base {
 
   /**
    * A fixed-array index target `a[i]` / `g.cells[i]` / `heap.grid.cells[i]` /
-   * `pairs[1][0]`: the checker's E0220 law already proved every index a
+   * `pairs[1][0]`: the checker's E0221 law already proved every index a
    * literal in range, so the place resolves like the value-struct member
    * law's — a chain over group BINDINGS writes the binding's own member
    * slots (`groupMember`, the groupSet path, the member start accumulated

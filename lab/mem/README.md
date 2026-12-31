@@ -324,7 +324,7 @@ so the unboxed win's claim stays scoped to arena/exact-size populations
 step is the in-place element write (`ps[k].x = ...`), representation-neutral
 by construction; the get/mutate/set dance on an inline array is the
 lost-write refusal (a `get` boxes a fresh twin per read) and the checker
-says so at E0217.
+says so at E0218.
 
 The non-pow2-straddle answer rides with the enabler below (the array
 grow-to-class cap fill); the landing scoped its claim without it.

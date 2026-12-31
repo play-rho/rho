@@ -987,7 +987,7 @@ describe("collections: iteration rejections", () => {
       (d) => d.severity === "error" && d.message === "type 'Set[i32]' has no method 'insert'",
     );
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
-    assert.equal(hits[0]!.code, "E0230");
+    assert.equal(hits[0]!.code, "E0231");
   });
 
   it("rejects map_keys over a non-map", () => {

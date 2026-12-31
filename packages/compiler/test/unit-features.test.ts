@@ -154,7 +154,7 @@ describe("unit features: the selection law", () => {
     // error naming the variant — not a type error against a live signature.
     const result = compile('#[cfg(png)]\nfn decode() -> string { "x" }\nfn main() -> i32 { decode() }\n', { unitFeatures: noPng });
     assert.equal(result.ok, false);
-    const row = result.diagnostics.find((d) => d.code === "E0224");
+    const row = result.diagnostics.find((d) => d.code === "E0225");
     assert.ok(row !== undefined, `expected the undefined-name refusal, got: ${result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`);
     assert.match(row.message, /declared only under #\[cfg\(png\)\], which this build does not select/);
     assert.match(row.message, /a \[features\] name this build does not enable; --features 'png' turns it on/);
@@ -165,7 +165,7 @@ describe("unit features: the selection law", () => {
     compileOk('#[cfg(not(png))]\nfn baseline() -> i32 { 1 }\nfn main() -> i32 { baseline() }\n', noPng);
     const withPng = compile('#[cfg(not(png))]\nfn baseline() -> i32 { 1 }\nfn main() -> i32 { baseline() }\n', { unitFeatures: DECLARED });
     assert.equal(withPng.ok, false);
-    const row = withPng.diagnostics.find((d) => d.code === "E0224");
+    const row = withPng.diagnostics.find((d) => d.code === "E0225");
     assert.ok(row !== undefined, `expected the undefined-name refusal, got: ${withPng.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`);
     assert.match(row.message, /^undefined function 'baseline' — the name is declared only under #\[cfg\(not\(png\)\)\], which this build does not select/);
     assert.match(row.message, /a \[features\] name this build does not enable; --features 'png' turns it on/);
@@ -221,7 +221,7 @@ describe("unit features: the selection law", () => {
     assert.equal(on.ok, true);
     const useOff = compile('import "codec";\nfn main() -> i32 {\n  codec.decodePng()\n}\n', options);
     assert.equal(useOff.ok, false);
-    const row = useOff.diagnostics.find((d) => d.code === "E0224");
+    const row = useOff.diagnostics.find((d) => d.code === "E0225");
     assert.ok(row !== undefined);
     assert.match(row.message, /declared only under #\[cfg\(png\)\]/);
   });

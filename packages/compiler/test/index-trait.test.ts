@@ -125,7 +125,7 @@ describe("the Index trait: reads, writes and the trap law", () => {
       fn main() -> i32 { return 0; }
     `,
       "an Index impl cannot bind 'type Item = Option[i32]': indexing never answers Option — 't[i]' is the trapping read, and the non-trapping one is an ordinary method the type's author writes ('tryGet(i) -> Option[i32]', 'getOr(i, fallback)')",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -140,7 +140,7 @@ describe("the Index trait: reads, writes and the trap law", () => {
       fn main() -> i32 { return 0; }
     `,
       "cannot impl 'Index' for 'Array[i32]': the built-in index surface is the compiler's own — 't[i]' and 't[i] = v' already answer for this type, and a user impl could only shadow them (Map.get stays a lookup answering Option[V], never an index form)",
-      "E0230",
+      "E0231",
     );
     for (const target of ["Bytes", "[i32; 4]", "Map[string, i32]", "Set[i32]", "string"]) {
       // The refusal's message spells the target exactly as the header wrote
@@ -155,7 +155,7 @@ describe("the Index trait: reads, writes and the trap law", () => {
         fn main() -> i32 { return 0; }
       `,
         `cannot impl 'Index' for '${target}': the built-in index surface is the compiler's own — 't[i]' and 't[i] = v' already answer for this type, and a user impl could only shadow them (Map.get stays a lookup answering Option[V], never an index form)`,
-        "E0230",
+        "E0231",
       );
     }
   });
@@ -164,7 +164,7 @@ describe("the Index trait: reads, writes and the trap law", () => {
     expectExactError(
       "trait Index { type Item; fn get(self, i: i32) -> i32; }\nfn main() -> i32 { return 0; }",
       "trait 'Index' is the compiler's indexing trait — write 'impl Index for T { type Item = ...; fn get(self, i: i32) -> Item; fn set(mut self, i: i32, v: Item); }' to make 't[i]' and 't[i] = v' legal; the trait itself cannot be re-declared",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -179,7 +179,7 @@ describe("the Index trait: reads, writes and the trap law", () => {
       }
     `,
       "receiver of an index write must be a mutable place: 'r' is immutable, and an index write ('r[i] = v') writes through the caller's object — change its declaration to 'let mut r'",
-      "E0216",
+      "E0217",
     );
     const value = await runMain(`
       ${RING}

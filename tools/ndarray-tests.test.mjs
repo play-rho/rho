@@ -52,7 +52,7 @@ const TESTS_DIR = fileURLToPath(new URL("../tests/ndarray/", import.meta.url));
  * bodies none), the handle's layout carries no value of its dtype
  * parameter (the same five fields at the same offsets across two rows),
  * the borrowing doors' scope law refuses the second root and the
- * temporary buffer at compile time (E0207/E0221, straight-line and
+ * temporary buffer at compile time (E0208/E0222, straight-line and
  * generic bodies alike), and the pin door answers both cfg(fixed-memory)
  * arms and copies nothing. The build-variant legs run the same suites
  * under the SIMD-off, fixed-memory and threads builds; the pending-drain
@@ -905,8 +905,8 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     ]);
     assert.equal(second.result.ok, false, "the second root view in one scope refuses");
     assert.ok(
-      second.result.diagnostics.some((d) => d.code === "E0207"),
-      "the second root view names the one-root law (E0207)",
+      second.result.diagnostics.some((d) => d.code === "E0208"),
+      "the second root view names the one-root law (E0208)",
     );
     // A temporary buffer argument: the view would borrow a region that
     // dies with the call.
@@ -929,8 +929,8 @@ describe("ndarray test suites (tests/ndarray/*.test.rho)", () => {
     ]);
     assert.equal(temp.result.ok, false, "a temporary buffer argument refuses");
     assert.ok(
-      temp.result.diagnostics.some((d) => d.code === "E0221"),
-      "the temporary buffer names the owning-snapshot law (E0221)",
+      temp.result.diagnostics.some((d) => d.code === "E0222"),
+      "the temporary buffer names the owning-snapshot law (E0222)",
     );
   });
 
@@ -1260,7 +1260,7 @@ describe("the borrowing doors inside generic bodies (the pending-drain cure)", (
     }
   });
 
-  it("two asSlice calls over one binding in a generic body still refuse E0207", async () => {
+  it("two asSlice calls over one binding in a generic body still refuse E0208", async () => {
     const compiled = await compileDriver(
       [
         'import "ndarray/array";',
@@ -1288,13 +1288,13 @@ describe("the borrowing doors inside generic bodies (the pending-drain cure)", (
     assert.equal(compiled.result.ok, false, "two root views over one buffer refuse");
     assert.ok(
       compiled.result.diagnostics.some(
-        (d) => d.code === "E0207" && d.message.includes("one binding yields one root view"),
+        (d) => d.code === "E0208" && d.message.includes("one binding yields one root view"),
       ),
       JSON.stringify(compiled.result.diagnostics.map((d) => [d.code, d.message])),
     );
   });
 
-  it("a temporary buffer in a generic asSlice caller still refuses E0221", async () => {
+  it("a temporary buffer in a generic asSlice caller still refuses E0222", async () => {
     const compiled = await compileDriver(
       [
         'import "ndarray/array";',
@@ -1318,7 +1318,7 @@ describe("the borrowing doors inside generic bodies (the pending-drain cure)", (
     );
     assert.equal(compiled.result.ok, false, "a temporary buffer argument refuses");
     assert.ok(
-      compiled.result.diagnostics.some((d) => d.code === "E0221"),
+      compiled.result.diagnostics.some((d) => d.code === "E0222"),
       JSON.stringify(compiled.result.diagnostics.map((d) => [d.code, d.message])),
     );
   });

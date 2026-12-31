@@ -37,12 +37,12 @@ import {
 import { ConstDef } from "./records.js";
 
 /**
- * The E0212 family's voice: the const-generic law's refusals, each naming
+ * The E0213 family's voice: the const-generic law's refusals, each naming
  * what the slot needed and the shapes that satisfy it. One code per family,
  * the registry row spells the whole set.
  */
 const CONST_ARG_LAW =
-  "a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0212)";
+  "a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0213)";
 
 /**
  * The value of a folded constant, as the expression a synthesized binding's
@@ -202,9 +202,9 @@ return class extends Base {
     if (t.kind === "error") return undefined;
     if (t.kind !== "prim" || !isConstScalarName(t.name)) {
       this.error(
-        `the const parameter of '${declName}' declares '${typeName(t)}' — a const parameter takes an integer type, bool or char: its argument compares by value, and a float's bit pattern (or a string's heap reference) has none (E0212)`,
+        `the const parameter of '${declName}' declares '${typeName(t)}' — a const parameter takes an integer type, bool or char: its argument compares by value, and a float's bit pattern (or a string's heap reference) has none (E0213)`,
         span,
-        "E0212",
+        "E0213",
       );
       return undefined;
     }
@@ -230,9 +230,9 @@ return class extends Base {
         case "IntLitExpr": {
           if (family === "bool" || family === "char") {
             this.error(
-              `${what}: expected a ${family === "bool" ? "'true' or 'false'" : "a character literal"}, found the integer '${(e as IntLitExpr).raw}' (E0212)`,
+              `${what}: expected a ${family === "bool" ? "'true' or 'false'" : "a character literal"}, found the integer '${(e as IntLitExpr).raw}' (E0213)`,
               e.span,
-              "E0212",
+              "E0213",
             );
             return undefined;
           }
@@ -241,9 +241,9 @@ return class extends Base {
         case "BoolLitExpr": {
           if (family !== "bool") {
             this.error(
-              `${what}: expected a ${typeName(paramType)} constant, found '${e.value ? "true" : "false"}' (E0212)`,
+              `${what}: expected a ${typeName(paramType)} constant, found '${e.value ? "true" : "false"}' (E0213)`,
               e.span,
-              "E0212",
+              "E0213",
             );
             return undefined;
           }
@@ -252,9 +252,9 @@ return class extends Base {
         case "CharLitExpr": {
           if (family !== "char") {
             this.error(
-              `${what}: expected a ${typeName(paramType)} constant, found the character literal (E0212)`,
+              `${what}: expected a ${typeName(paramType)} constant, found the character literal (E0213)`,
               e.span,
-              "E0212",
+              "E0213",
             );
             return undefined;
           }
@@ -262,13 +262,13 @@ return class extends Base {
         }
         case "UnaryExpr": {
           if (e.op !== "-") {
-            this.error(`${what}: '!' is not a constant form — ${CONST_ARG_LAW}`, e.span, "E0212");
+            this.error(`${what}: '!' is not a constant form — ${CONST_ARG_LAW}`, e.span, "E0213");
             return undefined;
           }
           const inner = fold(e.operand);
           if (inner === undefined) return undefined;
           if (typeof inner.raw !== "bigint") {
-            this.error(`${what}: '-' negates an integer constant, not '${inner.raw ? "true" : "false"}' (E0212)`, e.span, "E0212");
+            this.error(`${what}: '-' negates an integer constant, not '${inner.raw ? "true" : "false"}' (E0213)`, e.span, "E0213");
             return undefined;
           }
           return { raw: -inner.raw };
@@ -279,7 +279,7 @@ return class extends Base {
           const right = fold(e.right);
           if (right === undefined) return undefined;
           if (typeof left.raw !== "bigint" || typeof right.raw !== "bigint") {
-            this.error(`${what}: '${e.op}' is an integer form, and a bool is not an integer (E0212)`, e.span, "E0212");
+            this.error(`${what}: '${e.op}' is an integer form, and a bool is not an integer (E0213)`, e.span, "E0213");
             return undefined;
           }
           const a = left.raw;
@@ -292,9 +292,9 @@ return class extends Base {
             case "%": {
               if (b === 0n) {
                 this.error(
-                  `${what}: '${e.op}' divides by zero — the constant must be computable at compile time, and there is no runtime to trap in (E0212)`,
+                  `${what}: '${e.op}' divides by zero — the constant must be computable at compile time, and there is no runtime to trap in (E0213)`,
                   e.span,
-                  "E0212",
+                  "E0213",
                 );
                 return undefined;
               }
@@ -307,9 +307,9 @@ return class extends Base {
             case "^": return { raw: a ^ b };
             default:
               this.error(
-                `${what}: '${e.op}' is a comparison or short-circuit form — a constant answers a value, not a condition (E0212)`,
+                `${what}: '${e.op}' is a comparison or short-circuit form — a constant answers a value, not a condition (E0213)`,
                 e.span,
-                "E0212",
+                "E0213",
               );
               return undefined;
           }
@@ -328,7 +328,7 @@ return class extends Base {
               return undefined; // the evaluator reported
             }
           }
-          this.error(`${what}: a call has a runtime answer — ${CONST_ARG_LAW}`, e.span, "E0212");
+          this.error(`${what}: a call has a runtime answer — ${CONST_ARG_LAW}`, e.span, "E0213");
           return undefined;
         }
         case "IdentExpr":
@@ -342,9 +342,9 @@ return class extends Base {
           if (bound !== undefined) {
             if (!this.constArgFamilyMatches(bound.type, paramType)) {
               this.error(
-                `${what}: the const parameter '${name}' carries ${constArgText(bound)} of type '${typeName(bound.type)}', but this slot takes a ${typeName(paramType)} (E0212)`,
+                `${what}: the const parameter '${name}' carries ${constArgText(bound)} of type '${typeName(bound.type)}', but this slot takes a ${typeName(paramType)} (E0213)`,
                 e.span,
-                "E0212",
+                "E0213",
               );
               return undefined;
             }
@@ -355,17 +355,17 @@ return class extends Base {
             const scalar = constScalarValue(cnst);
             if (scalar === undefined) {
               this.error(
-                `${what}: the constant '${name}' is a ${typeName(cnst.type)} — a const argument reads the integer, bool and char constants only (E0212)`,
+                `${what}: the constant '${name}' is a ${typeName(cnst.type)} — a const argument reads the integer, bool and char constants only (E0213)`,
                 e.span,
-                "E0212",
+                "E0213",
               );
               return undefined;
             }
             if (!this.constArgFamilyMatches(scalar.type, paramType)) {
               this.error(
-                `${what}: the constant '${name}' is a ${typeName(scalar.type)}, but this slot takes a ${typeName(paramType)} (E0212)`,
+                `${what}: the constant '${name}' is a ${typeName(scalar.type)}, but this slot takes a ${typeName(paramType)} (E0213)`,
                 e.span,
-                "E0212",
+                "E0213",
               );
               return undefined;
             }
@@ -374,12 +374,12 @@ return class extends Base {
           this.error(
             `${what}: ${shapeName(e)} — ${CONST_ARG_LAW}`,
             e.span,
-            "E0212",
+            "E0213",
           );
           return undefined;
         }
         default:
-          this.error(`${what}: ${shapeName(e)} — ${CONST_ARG_LAW}`, e.span, "E0212");
+          this.error(`${what}: ${shapeName(e)} — ${CONST_ARG_LAW}`, e.span, "E0213");
           return undefined;
       }
     };
@@ -393,16 +393,16 @@ return class extends Base {
     if (family === "char") {
       const v = raw.raw;
       if (v < 0n || v > 0x10ffffn) {
-        this.error(`${what}: ${v} is no character code point (E0212)`, expr.span, "E0212");
+        this.error(`${what}: ${v} is no character code point (E0213)`, expr.span, "E0213");
         return undefined;
       }
       return { type: paramType, value: Number(v) };
     }
     if (!intFits(raw.raw, family)) {
       this.error(
-        `${what}: the constant ${raw.raw} does not fit in ${family} (${familyRangeText(family)}) (E0212)`,
+        `${what}: the constant ${raw.raw} does not fit in ${family} (${familyRangeText(family)}) (E0213)`,
         expr.span,
-        "E0212",
+        "E0213",
       );
       return undefined;
     }
@@ -539,15 +539,15 @@ return class extends Base {
           }
           if (spelled !== undefined) {
             this.error(
-              `${what}: '${slot.name}' is a ${typeName(spelled.type)} constant, but '${paramName}' takes a ${typeName(paramType)} (E0212)`,
+              `${what}: '${slot.name}' is a ${typeName(spelled.type)} constant, but '${paramName}' takes a ${typeName(paramType)} (E0213)`,
               slot.span,
-              "E0212",
+              "E0213",
             );
           } else {
             this.error(
-              `${what}: '${slot.name}' names no constant here — the slot fills '${paramName}', a const parameter of '${decl.name}', and takes a constant expression: a literal, a const item, or arithmetic over those (E0212)`,
+              `${what}: '${slot.name}' names no constant here — the slot fills '${paramName}', a const parameter of '${decl.name}', and takes a constant expression: a literal, a const item, or arithmetic over those (E0213)`,
               slot.span,
-              "E0212",
+              "E0213",
             );
           }
           ok = false;
@@ -556,9 +556,9 @@ return class extends Base {
           continue;
         }
         this.error(
-          `${what}: the slot fills '${paramName}', a const parameter of '${decl.name}', and takes a constant expression of type '${typeName(paramType)}' — a type names nothing there (E0212)`,
+          `${what}: the slot fills '${paramName}', a const parameter of '${decl.name}', and takes a constant expression of type '${typeName(paramType)}' — a type names nothing there (E0213)`,
           slot.span,
-          "E0212",
+          "E0213",
         );
         ok = false;
         args.push({ kind: "error" });
@@ -568,9 +568,9 @@ return class extends Base {
       // A plain type-parameter slot.
       if (slot.kind === "ConstArgTypeExpr") {
         this.error(
-          `${what}: the slot fills '${paramName}', a type parameter of '${decl.name}', and takes a type — a constant expression names a value, not a type (E0212)`,
+          `${what}: the slot fills '${paramName}', a type parameter of '${decl.name}', and takes a type — a constant expression names a value, not a type (E0213)`,
           slot.span,
-          "E0212",
+          "E0213",
         );
         ok = false;
         args.push({ kind: "error" });

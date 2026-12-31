@@ -241,12 +241,12 @@ describe("packed structs: the layout law", () => {
   it("a generic packed struct re-runs the field law at the instantiation", () => {
     expectError(
       "#[repr(packed)] struct Wrap[T] { v: T }\nfn main() -> i32 { let w = Wrap[string] { v: \"x\" }; 0 }",
-      "E0219",
+      "E0220",
       "field 'v' of packed struct 'Wrap[string]'",
     );
     expectError(
       "#[repr(packed)] struct Box[T] { v: T }\nfn main() -> i32 { let w = Box[Array[i32]] { v: Array.new() }; 0 }",
-      "E0219",
+      "E0220",
       "is never a heap type",
     );
   });
@@ -266,17 +266,17 @@ describe("packed structs: the refusals", () => {
   it("refuses a heap-typed field, naming the field and the packed law", () => {
     expectError(
       "#[repr(packed)] struct V { name: string }\nfn main() -> i32 { 0 }",
-      "E0219",
+      "E0220",
       "field 'name' of packed struct 'V' cannot hold 'string'",
     );
     expectError(
       "#[repr(packed)] struct V { xs: Array[i32] }\nfn main() -> i32 { 0 }",
-      "E0219",
+      "E0220",
       "is never a heap type",
     );
     expectError(
       "struct Plain { x: i32 }\n#[repr(packed)] struct V { p: Plain }\nfn main() -> i32 { 0 }",
-      "E0219",
+      "E0220",
       "field 'p' of packed struct 'V' cannot hold 'Plain'",
     );
   });
@@ -284,12 +284,12 @@ describe("packed structs: the refusals", () => {
   it("refuses a non-packed value-struct field and an inline-enum field", () => {
     expectError(
       "value struct P { x: i32 }\n#[repr(packed)] struct V { p: P }\nfn main() -> i32 { 0 }",
-      "E0219",
+      "E0220",
       "the word-slot group has no byte offsets to embed; mark it '#[repr(packed)]'",
     );
     expectError(
       "enum E { A, B(i32) }\n#[repr(packed)] struct V { e: E }\nfn main() -> i32 { 0 }",
-      "E0219",
+      "E0220",
       "field 'e' of packed struct 'V'",
     );
   });
@@ -297,12 +297,12 @@ describe("packed structs: the refusals", () => {
   it("refuses self-containment and V128 fields through the value law's own voice", () => {
     expectError(
       "#[repr(packed)] struct V { v: V }\nfn main() -> i32 { 0 }",
-      "E0219",
+      "E0220",
       "a packed struct cannot contain itself",
     );
     expectError(
       "#[repr(packed)] struct V { v: V128 }\nfn main() -> i32 { 0 }",
-      "E0219",
+      "E0220",
       "field 'v' of packed struct 'V'",
     );
   });
@@ -312,26 +312,26 @@ describe("packed structs: the refusals", () => {
       '#[repr(packed)] struct Vertex { x: f32, u: u16 }\nfn main() -> i32 { println(offsetOf(Vertex, "z")); 0 }',
     );
     assert.ok(
-      errs.some((e) => e.code === "E0213" && e.message.includes("has no field 'z'")),
+      errs.some((e) => e.code === "E0214" && e.message.includes("has no field 'z'")),
       JSON.stringify(errs),
     );
     const errs2 = errorsOf(
       'fn main() -> i32 { println(offsetOf(i32, "z")); 0 }',
     );
     assert.ok(
-      errs2.some((e) => e.code === "E0213" && e.message.includes("has no fields to name")),
+      errs2.some((e) => e.code === "E0214" && e.message.includes("has no fields to name")),
       JSON.stringify(errs2),
     );
     const errs3 = errorsOf(
       'fn main() -> i32 { println(offsetOf(Vertex, "u")); 0 }',
     );
     assert.ok(
-      errs3.some((e) => e.code === "E0213" && e.message.includes("answers a type's layout")),
+      errs3.some((e) => e.code === "E0214" && e.message.includes("answers a type's layout")),
       JSON.stringify(errs3),
     );
   });
 
-  it("refuses offsetOf's value form: the field name is a compile-time question (E0213)", () => {
+  it("refuses offsetOf's value form: the field name is a compile-time question (E0214)", () => {
     // A value in the field-name slot has no constant to answer: the refusal
     // names the quoted-literal spelling, spanned on the callee the caller
     // wrote.
@@ -340,7 +340,7 @@ describe("packed structs: the refusals", () => {
       "'offsetOf' takes a type and a field name in quotes — offsetOf(Vertex, \"u\"); the field name is a compile-time question, no string value crosses here";
     const hit = check(source).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
-    assert.equal(hit.code, "E0213");
+    assert.equal(hit.code, "E0214");
     const start = source.indexOf("offsetOf");
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + "offsetOf".length);
@@ -475,7 +475,7 @@ describe("packed structs: the host boundary (the packed bytes cross whole)", () 
       "#[repr(packed)] struct V { a: byte, b: u16 }\n#[export]\npub fn take(vs: Array[V]) -> i32 { vs.len() as i32 }\nfn main() -> i32 { 0 }",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0236" && e.message.includes("crosses OUT only") && e.message.includes("Bytes")),
+      errs.some((e) => e.code === "E0300" && e.message.includes("crosses OUT only") && e.message.includes("Bytes")),
       JSON.stringify(errs),
     );
     // A struct field carrying the array refuses on the parameter side too
@@ -485,7 +485,7 @@ describe("packed structs: the host boundary (the packed bytes cross whole)", () 
       "#[repr(packed)] struct V { a: byte, b: u16 }\nstruct Holder { xs: Array[V] }\n#[export]\npub fn take(h: Holder) -> i32 { h.n }\nfn main() -> i32 { 0 }",
     );
     assert.ok(
-      errs2.some((e) => e.code === "E0236" && e.message.includes("crosses OUT only")),
+      errs2.some((e) => e.code === "E0300" && e.message.includes("crosses OUT only")),
       JSON.stringify(errs2),
     );
   });
@@ -495,7 +495,7 @@ describe("packed structs: the host boundary (the packed bytes cross whole)", () 
       "#[repr(packed)] struct V { a: byte, b: u16 }\nextern \"env\" fn give() -> Array[V];\nfn main() -> i32 { 0 }",
     );
     assert.ok(
-      errs.some((e) => e.code === "E0237" && e.message.includes("crosses OUT of a module only")),
+      errs.some((e) => e.code === "E0301" && e.message.includes("crosses OUT of a module only")),
       JSON.stringify(errs),
     );
     // The module -> host direction (an extern parameter) is a read: the
@@ -647,19 +647,19 @@ describe("packed structs: the zero-copy views", () => {
     // A call result has no owner this scope protects.
     expectError(
       '#[repr(packed)] struct V { a: byte }\nfn make() -> Bytes { Bytes.new() }\nfn main() -> i32 { let v = V.view(make(), 0); 0 }',
-      "E0221",
+      "E0222",
       "borrows a named Bytes binding",
     );
     // A second root view over a moved binding refuses.
     expectError(
       '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let w = V.view(hdr, 0); 0 }',
-      "E0207",
+      "E0208",
       "moved into a slice view",
     );
     // A view capture refuses.
     expectError(
       '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let f = fn() -> i32 { v.a as i32 }; 0 }',
-      "E0221",
+      "E0222",
       "cannot capture a view",
     );
     // The view type has no written spelling: an annotation naming it refuses
@@ -671,13 +671,13 @@ describe("packed structs: the zero-copy views", () => {
     // A view into an outer binding refuses.
     expectError(
       '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let mut outer: V; { let hdr = Bytes.new(); outer = V.view(hdr, 0); } 0 }',
-      "E0221",
+      "E0222",
       "view's life is the block that created it",
     );
     // == on views refuses: the words are an address, not a value.
     expectError(
       '#[repr(packed)] struct V { a: byte }\nfn main() -> i32 { let hdr = Bytes.new(); let v = V.view(hdr, 0); let mut w = v; if v == w { return 1; } 0 }',
-      "E0230",
+      "E0231",
       "is not defined for a view",
     );
   });

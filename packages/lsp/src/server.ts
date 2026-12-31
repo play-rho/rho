@@ -32,7 +32,7 @@ export interface StdioServerOptions {
    * `rho.analysis.*` section overrides them per value at the handshake):
    * the analysis budget in ms, the deferred-request wait in ms (0
    * disables either), and the document size above which analysis is
-   * skipped (W0216). Defaults: 30s / 10s / 1 MiB.
+   * skipped (W0018). Defaults: 30s / 10s / 1 MiB.
    */
   analysisTimeoutMs?: number;
   requestTimeoutMs?: number;

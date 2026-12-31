@@ -192,7 +192,7 @@ describe("the widened raw memory group (plain loads/stores, lane windows)", () =
     const off = compile(laneDriver, { build: { features: [] } });
     assert.equal(off.ok, false, "the simd-off build refuses the window spelling");
     assert.ok(
-      off.diagnostics.some((d) => d.code === "E0300"),
+      off.diagnostics.some((d) => d.code === "E0318"),
       `the refusal names the feature gate, got: ${JSON.stringify(off.diagnostics.map((d) => d.code))}`,
     );
   });

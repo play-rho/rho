@@ -343,7 +343,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "The lint codes (W02xx) whose warnings the language server drops from its diagnostics. Changing this republishes every open document."
+          "description": "The lint codes (W00xx) whose warnings the language server drops from its diagnostics. Changing this republishes every open document."
         },
         "rho.format.enabled": {
           "type": "boolean",
@@ -366,7 +366,7 @@
           "type": "number",
           "default": 1048576,
           "minimum": 0,
-          "description": "The document size (bytes) above which the language server skips analysis and publishes the single W0216 'too large to analyze' diagnostic instead of serving a half-answer. 0 disables the skip. Applies to the next change."
+          "description": "The document size (bytes) above which the language server skips analysis and publishes the single W0018 'too large to analyze' diagnostic instead of serving a half-answer. 0 disables the skip. Applies to the next change."
         },
         "rho.cli.path": {
           "type": "string",

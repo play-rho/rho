@@ -68,7 +68,7 @@ export function traitMethodTemplateOf(
     if (wantTrait !== undefined && trait !== wantTrait) continue;
     const params = chk.genericStructs.get(base)?.typeParams ?? chk.genericEnums.get(base)?.typeParams ?? [];
     // Per entry: the bounds gate first (a bound-dropped block is no
-    // candidate at all — the E0254 voice names the missing bound at the
+    // candidate at all — the E0237 voice names the missing bound at the
     // call), then the binding match when the caller carries a `wantRhs`.
     const candidates: { entry: ImplDecl; rhs: RhoType; explicit: boolean }[] = [];
     for (const entry of entries) {
@@ -231,7 +231,7 @@ export function traitMethodSlotOf(
       chk.error(
         `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
         method.nameSpan,
-        "E0230",
+        "E0231",
       );
     }
     return { taken: true, mangled, existing };
@@ -245,7 +245,7 @@ export function traitMethodSlotOf(
   if (traitDecl === undefined) return undefined;
   // The materializer answers requirement names only. A name the trait
   // does not declare is an extra impl method — refused at the declaration
-  // (E0233) — and materializing it would dereference a requirement
+  // (E0234) — and materializing it would dereference a requirement
   // signature that does not exist; fall through instead, and the call
   // site reads the ordinary no-method diagnostic.
   const req = traitDecl.methods.find((m) => m.name === methodName);

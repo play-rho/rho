@@ -567,7 +567,7 @@ return class extends Base {
       // own completions stay unboxed (rho-to-rho, both sides ride the
       // s-family); only this crossing sees the boxed form (see
       // lower/returns.ts). Today's Promise face admits the word-sized answers
-      // alone (the checker's E0252), so the branch guards the law for the
+      // alone (the checker's E0316), so the branch guards the law for the
       // day the face widens.
       const answer = boundaryReachesUnboxedArray(plan.resultType)
         ? this.liftBoundaryAnswerLocal(value, plan.resultType, "done")

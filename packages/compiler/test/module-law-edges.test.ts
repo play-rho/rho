@@ -20,8 +20,8 @@
  *   resolver is not consulted), its name's use names the variant and the
  *   --features fix; the cross-file variant law — opposite cfg variants of
  *   one shared name in two files of one module are one definition per
- *   build, co-selected duplicates still refuse (E0207), and the target-arm
- *   groups now cover the cross-file shape (E0303, the registry's code for
+ *   build, co-selected duplicates still refuse (E0208), and the target-arm
+ *   groups now cover the cross-file shape (E0321, the registry's code for
  *   the target-arm coverage family); contradictory feature values across
  *   two units answer one way per build;
  * - binary dependencies: a link dependency answers its EXACT bare name
@@ -364,7 +364,7 @@ describe("module law edges: features x resolution", () => {
       "main.rho": main,
       "codec.rho": "pub fn version() -> i32 { return 1; }",
     }, { unitFeatures: { declared: ["png"], enabled: [] } });
-    assert.equal(error.code, "E0207");
+    assert.equal(error.code, "E0208");
     assert.match(error.message, /declared only under #\[cfg\(png\)\], which this build does not select/);
     assert.match(error.message, /--features 'png' turns it on/);
   });
@@ -394,7 +394,7 @@ describe("module law edges: features x resolution", () => {
     assert.equal(on.value, 1);
   });
 
-  it("two cross-file declarations the build keeps still refuse as the duplicate (E0207)", () => {
+  it("two cross-file declarations the build keeps still refuse as the duplicate (E0208)", () => {
     const main = 'import "pair";\nfn main() -> i32 { return pair.f(); }';
     const error = firstError(main, {
       "main.rho": main,
@@ -402,12 +402,12 @@ describe("module law edges: features x resolution", () => {
       "pair/a.rho": "pub fn f() -> i32 { return 1; }",
       "pair/b.rho": "pub fn f() -> i32 { return 2; }",
     });
-    assert.equal(error.code, "E0207");
+    assert.equal(error.code, "E0208");
     assert.match(error.message, /duplicate name 'f' in module 'pair'/);
     assert.match(error.message, /both declare it/);
   });
 
-  it("cross-file target arms join one group: the hole refuses E0303, the served target compiles", async () => {
+  it("cross-file target arms join one group: the hole refuses E0321, the served target compiles", async () => {
     const main = 'import "pair";\nfn main() -> i32 { return pair.f(); }';
     const map = {
       "main.rho": main,
@@ -416,9 +416,9 @@ describe("module law edges: features x resolution", () => {
       "pair/b.rho": "#[cfg(target(node))]\npub fn f() -> i32 { return 2; }",
     };
     // The wasm build keeps no arm: the coverage refusal is the target-arm
-    // coverage family's own code (E0303), naming both arms and the target.
+    // coverage family's own code (E0321), naming both arms and the target.
     const hole = firstError(main, map, { build: { target: "wasm" } });
-    assert.equal(hole.code, "E0303");
+    assert.equal(hole.code, "E0321");
     assert.match(hole.message, /no arm of 'f' survives this build/);
     assert.match(hole.message, /target\(browser\), target\(node\)/);
     assert.match(hole.message, /the build's target is 'wasm'/);
@@ -432,7 +432,7 @@ describe("module law edges: features x resolution", () => {
     // unit off carries the opposite arm under the negative cfg. The
     // threads build compiles on's surface and drops off's variant whole
     // (the drop-to-nothing law); the plain build refuses on's contract by
-    // name (E0300) and keeps off's item — no one program serves both.
+    // name (E0318) and keeps off's item — no one program serves both.
     const threadsMain = 'import "on";\nimport "off";\nfn main() -> i32 { return on.make(); }';
     const threadsMap = {
       "main.rho": threadsMain,
@@ -450,13 +450,13 @@ describe("module law edges: features x resolution", () => {
       { ...threadsMap, "main.rho": 'import "on";\nimport "off";\nfn main() -> i32 { return off.fallback(); }' },
       { build: { features: ["threads"] } },
     );
-    assert.equal(droppedUse.code, "E0224");
+    assert.equal(droppedUse.code, "E0225");
     assert.match(droppedUse.message, /declared only under #\[cfg\(not\(threads\)\)\]/);
 
     // The plain build: on's contract refuses by name, naming the fix,
     // before anything type-checks.
     const plain = firstError(threadsMain, threadsMap, { build: { features: [] } });
-    assert.equal(plain.code, "E0300");
+    assert.equal(plain.code, "E0318");
     assert.match(plain.message, /this module states #!\[requires\(threads\)\] and this build does not provide it/);
     assert.match(plain.message, /add "threads" to the build's \[build\]\.features list/);
   });

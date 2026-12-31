@@ -225,7 +225,7 @@ describe("LSP: the bracket index list surface", () => {
     }
   });
 
-  it("the list no overload takes publishes E0224 naming the candidate signatures", () => {
+  it("the list no overload takes publishes E0225 naming the candidate signatures", () => {
     const h = createHarness();
     const refused = [
       "struct Cell {",
@@ -250,8 +250,8 @@ describe("LSP: the bracket index list surface", () => {
     const { uri, dir } = openFixture(h, "refused.rho", refused);
     try {
       const published = h.lastDiagnostics(uri)!;
-      const hit = published.diagnostics.find((d) => d.code === "E0224");
-      assert.ok(hit !== undefined, `expected E0224, got: ${JSON.stringify(published.diagnostics)}`);
+      const hit = published.diagnostics.find((d) => d.code === "E0225");
+      assert.ok(hit !== undefined, `expected E0225, got: ${JSON.stringify(published.diagnostics)}`);
       assert.ok(
         hit.message.includes("no overload of 'Cell.get' takes 2 argument(s)"),
         `the refusal names the call: ${hit.message}`,
@@ -265,7 +265,7 @@ describe("LSP: the bracket index list surface", () => {
     }
   });
 
-  it("an impl member answering Option publishes E0255 naming the trap law", () => {
+  it("an impl member answering Option publishes E0238 naming the trap law", () => {
     const h = createHarness();
     const refused = [
       "struct Grid {",
@@ -290,8 +290,8 @@ describe("LSP: the bracket index list surface", () => {
     const { uri, dir } = openFixture(h, "option-answer.rho", refused);
     try {
       const published = h.lastDiagnostics(uri)!;
-      const hit = published.diagnostics.find((d) => d.code === "E0255");
-      assert.ok(hit !== undefined, `expected E0255, got: ${JSON.stringify(published.diagnostics)}`);
+      const hit = published.diagnostics.find((d) => d.code === "E0238");
+      assert.ok(hit !== undefined, `expected E0238, got: ${JSON.stringify(published.diagnostics)}`);
       assert.ok(
         hit.message.includes("no overload of an index form answers Option"),
         `the refusal names the trap law: ${hit.message}`,

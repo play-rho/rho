@@ -565,7 +565,7 @@ fn main() -> i32 {
           { kind: "p", key: "guide.comptime.body2" },
           {
             kind: "code",
-            text: `main.rho:8:13: error[E0211]: comptime evaluation of 'FIB' exceeded the step budget (4000000 steps — raise [build.comptime] max-steps or simplify the computation)`,
+            text: `main.rho:8:13: error[E0212]: comptime evaluation of 'FIB' exceeded the step budget (4000000 steps — raise [build.comptime] max-steps or simplify the computation)`,
           },
           { kind: "p", key: "guide.comptime.body3" },
         ],
@@ -690,7 +690,7 @@ fn main() -> i32 {
   let n = data.len();
 
   // The root view: everything below re-slices it. After the move the
-  // array's own name answers reads only — writes are refused (E0207).
+  // array's own name answers reads only — writes are refused (E0208).
   let all = data[0..n];
 
   // The best 4-hour window: every start re-slices the same view; ties

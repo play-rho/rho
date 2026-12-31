@@ -1367,7 +1367,7 @@ function cloneLocalOf(fn: IrFunc, orig: number): number {
  * write side below renames any temp row's destination whatever its kind,
  * so a kind whose reads skipped the map would leave the copy's reads
  * pointing at the ORIGINAL's rows — rows the copy never writes. That
- * mismatch was exactly the E0900 the oir counting unroll hit on a
+ * mismatch was exactly the E9000 the oir counting unroll hit on a
  * fn-value-call body (the substrate's recognition admits `loadField` and
  * `callIndirect` where the legacy MIR recognition admitted only scalars
  * and element gets, and this map predated them): the callee's loadLocal

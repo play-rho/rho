@@ -1190,7 +1190,7 @@ return class extends Base {
     for (const param of fnType.params) {
       const value = invokeSetValue(param);
       if (value === undefined) {
-        // The checker refuses this shape (E0249); the lowering still builds
+        // The checker refuses this shape (E0313); the lowering still builds
         // a body the walk keeps whole — read the parameter as its plain
         // wasm width so every later stage sees a consistent function.
         values.push({ kind: "scalar", name: "i32" });

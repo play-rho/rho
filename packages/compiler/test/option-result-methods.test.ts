@@ -157,7 +157,7 @@ describe("Option/Result methods: the runtime laws", () => {
   });
 
   it("the fallback evaluates eagerly: its effect lands even when the value carries", async () => {
-    // The law the W0211 rewrite stands on: the method materializes its
+    // The law the W0013 rewrite stands on: the method materializes its
     // argument on EVERY call, the match only on the absent arm — so a
     // side-effecting fallback is observed even on the carrying path, and
     // the rewrite must never suggest itself there.

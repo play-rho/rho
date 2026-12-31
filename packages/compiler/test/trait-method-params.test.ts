@@ -313,7 +313,7 @@ describe("trait method type parameters: the positive law", () => {
 });
 
 describe("trait method type parameters: the refusal laws", () => {
-  it("own parameters against a concrete requirement refuse (E0227)", () => {
+  it("own parameters against a concrete requirement refuse (E0228)", () => {
     expectDiag(
       `
       trait Plain { fn hit(self) -> i32; }
@@ -326,12 +326,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'hit' of a trait impl cannot declare its own type parameters — the requirement signature of 'Plain.hit' is concrete, and the impl must match it exactly; the own-parameter form belongs to an inherent 'impl W' method or an 'ext' block",
-        code: "E0227",
+        code: "E0228",
       },
     );
   });
 
-  it("a generic requirement demands the impl's own parameters (E0230)", () => {
+  it("a generic requirement demands the impl's own parameters (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T](self, seed: T) -> T; }
@@ -344,12 +344,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' must declare its own type parameters: trait 'Make' spells the generic requirement 'fn make[T](...)' — the impl's method declares one parameter per requirement parameter (its own local names), and the call infers them from its arguments",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("a parameter-count mismatch between the two lists refuses (E0230)", () => {
+  it("a parameter-count mismatch between the two lists refuses (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T, S](self, seed: T, alt: S) -> S; }
@@ -362,12 +362,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' declares 1 own type parameter(s), but trait 'Make' spells 2 on its requirement 'fn make[T, S](...)' — the impl's list maps onto the requirement's positionally",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("a bound the requirement spells that the impl drops refuses (E0230)", () => {
+  it("a bound the requirement spells that the impl drops refuses (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T: Show](self, seed: T) -> T; }
@@ -380,12 +380,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' declares parameter 'U' without the bound 'Show' the requirement spells: trait 'Make' bounds 'T' with 'Show', and the impl must satisfy the requirement's bounds at the impl site — write 'fn make[U: Show](...)'",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("a parameter type off the requirement's shape refuses (E0230)", () => {
+  it("a parameter type off the requirement's shape refuses (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T](self, seed: T) -> T; }
@@ -398,12 +398,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' parameter 'seed' does not match the requirement's shape: trait 'Make' spells 'fn make[T]' with parameter 'seed', and the impl's signature must match it (each requirement parameter reads the impl method's corresponding own parameter) — align the signature of 'make' on 'W' with the trait's",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("a return type off the requirement's shape refuses (E0230)", () => {
+  it("a return type off the requirement's shape refuses (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T](self, seed: T) -> T; }
@@ -416,12 +416,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' return type does not match the requirement's shape: trait 'Make' spells 'fn make[T]' answering under its own parameters, and the impl's answer must read the same with its own parameters in the requirement's positions",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("the value-parameter count still reads the trait's shape (E0230)", () => {
+  it("the value-parameter count still reads the trait's shape (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T](self, seed: T) -> T; }
@@ -433,12 +433,12 @@ describe("trait method type parameters: the refusal laws", () => {
     `,
       {
         message: "method 'make' has 1 parameter(s), but trait 'Make' expects 2",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("the receiver-mutability agreement runs through the shape law (E0216)", () => {
+  it("the receiver-mutability agreement runs through the shape law (E0217)", () => {
     expectDiag(
       `
       trait Make { fn make[T](mut self, seed: T) -> T; }
@@ -451,12 +451,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' must declare 'mut self': trait 'Make' spells the mutating receiver, and every dispatch through the bound hands the impl the borrowed place — write 'fn make[U](mut self)'",
-        code: "E0216",
+        code: "E0217",
       },
     );
   });
 
-  it("a duplicate type parameter on the trait's requirement refuses (E0227)", () => {
+  it("a duplicate type parameter on the trait's requirement refuses (E0228)", () => {
     expectDiag(
       `
       trait Make { fn make[T, T](self, a: T, b: T) -> T; }
@@ -464,12 +464,12 @@ describe("trait method type parameters: the refusal laws", () => {
     `,
       {
         message: "duplicate type parameter 'T' on trait method 'Make.make'",
-        code: "E0227",
+        code: "E0228",
       },
     );
   });
 
-  it("a const parameter on the trait's requirement refuses (E0212)", () => {
+  it("a const parameter on the trait's requirement refuses (E0213)", () => {
     expectDiag(
       `
       trait Make { fn make[const N: i32](self) -> i32; }
@@ -481,13 +481,13 @@ describe("trait method type parameters: the refusal laws", () => {
     `,
       {
         message:
-          "trait method 'make' cannot declare its own const parameter 'N' — a method's own parameters infer from the call's arguments, and a constant is a value no runtime argument carries (E0212); spell the parameter as a type parameter",
-        code: "E0212",
+          "trait method 'make' cannot declare its own const parameter 'N' — a method's own parameters infer from the call's arguments, and a constant is a value no runtime argument carries (E0213); spell the parameter as a type parameter",
+        code: "E0213",
       },
     );
   });
 
-  it("a trait with a generic requirement method has no trait-object form (E0230)", () => {
+  it("a trait with a generic requirement method has no trait-object form (E0231)", () => {
     expectDiag(
       `
       ${TRAIT_AND_IMPL}
@@ -499,12 +499,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "'dyn Make' has no trait-object form: its method 'make' declares type parameters of its own ([T]), and a flat vtable cannot spell a generic signature — one slot would have to serve every call's binding, and dispatch pins nothing at run time; bound a type parameter with '[T: Make]' instead — 'dyn' is for traits whose signatures stay concrete",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("an unknown type in the requirement's generic signature refuses at the declaration (E0207)", () => {
+  it("an unknown type in the requirement's generic signature refuses at the declaration (E0208)", () => {
     expectDiag(
       `
       trait Make { fn make[T](self, seed: Bogus) -> T; }
@@ -512,12 +512,12 @@ describe("trait method type parameters: the refusal laws", () => {
     `,
       {
         message: "unknown type 'Bogus' in parameter 'seed' of trait method 'Make.make'",
-        code: "E0207",
+        code: "E0208",
       },
     );
   });
 
-  it("a method with its own parameters has no value form until they are named (E0226)", () => {
+  it("a method with its own parameters has no value form until they are named (E0227)", () => {
     expectDiag(
       `
       ${TRAIT_AND_IMPL}
@@ -530,12 +530,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' declares its own type parameters, so it has no value form until they are named — call it ('recv.make[U](...)') or bind it at a call site",
-        code: "E0226",
+        code: "E0227",
       },
     );
   });
 
-  it("an own parameter nothing binds refuses at the call naming the valve (E0225)", () => {
+  it("an own parameter nothing binds refuses at the call naming the valve (E0226)", () => {
     expectDiag(
       `
       trait Make { fn make[T](self) -> T; }
@@ -553,12 +553,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "cannot infer type parameter 'U' at this call; pass it explicitly — write 'w.make[U](...)' — or annotate the arguments",
-        code: "E0225",
+        code: "E0226",
       },
     );
   });
 
-  it("an explicit list longer than the declaration refuses (E0226)", () => {
+  it("an explicit list longer than the declaration refuses (E0227)", () => {
     expectDiag(
       `
       ${TRAIT_AND_IMPL}
@@ -572,12 +572,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'Widget.make' declares 1 type parameter(s), found 2 explicit type argument(s)",
-        code: "E0226",
+        code: "E0227",
       },
     );
   });
 
-  it("a call violating the impl's stronger bound refuses at the call site (E0230)", () => {
+  it("a call violating the impl's stronger bound refuses at the call site (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T](self, seed: T) -> T; }
@@ -595,12 +595,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "'Weird' does not implement 'Cmp' (bound of parameter 'U' in 'make')",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("the template collector enforces the same laws on `impl Trait for Box[T]` (E0230)", () => {
+  it("the template collector enforces the same laws on `impl Trait for Box[T]` (E0231)", () => {
     expectDiag(
       `
       trait Make { fn make[T: Show](self, seed: T) -> T; }
@@ -613,12 +613,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' declares parameter 'U' without the bound 'Show' the requirement spells: trait 'Make' bounds 'T' with 'Show', and the impl must satisfy the requirement's bounds at the impl site — write 'fn make[U: Show](...)'",
-        code: "E0230",
+        code: "E0231",
       },
     );
   });
 
-  it("the inherited default's own parameters stay nameable apart from the impl's (E0227)", () => {
+  it("the inherited default's own parameters stay nameable apart from the impl's (E0228)", () => {
     expectDiag(
       `
       trait Make {
@@ -631,12 +631,12 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' declares type parameter 'T', shadowing the impl's own parameter of the same name — the two families must stay nameable apart; rename the method's parameter",
-        code: "E0227",
+        code: "E0228",
       },
     );
   });
 
-  it("an ext method naming a trait impl's generic method refuses (E0235)", () => {
+  it("an ext method naming a trait impl's generic method refuses (E0236)", () => {
     expectDiag(
       `
       ${TRAIT_AND_IMPL}
@@ -648,7 +648,7 @@ describe("trait method type parameters: the refusal laws", () => {
       {
         message:
           "method 'make' of this ext block is already defined on 'Widget' by the type's own impl — a method name is unique per type across its impls and exts, and the inherent method wins the lookup; rename the ext method",
-        code: "E0235",
+        code: "E0236",
       },
     );
   });

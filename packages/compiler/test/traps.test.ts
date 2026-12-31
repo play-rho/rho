@@ -844,7 +844,7 @@ fn main() -> i32 {
     assert.equal(result.ok, false);
     const diag = result.diagnostics.find((d) => d.message.includes("assert messages must be string templates"));
     assert.ok(diag, JSON.stringify(result.diagnostics));
-    assert.equal(diag.code, "E0207", "the refusal names the template law, not a call-arity voice");
+    assert.equal(diag.code, "E0208", "the refusal names the template law, not a call-arity voice");
     assert.ok(diag.message.includes("${x} out of range"), "the fix names the template spelling");
   });
 

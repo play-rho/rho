@@ -22,7 +22,7 @@ import { SCRATCH_ROOT } from "../../../packages/cli/test/scratch-root.mjs";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
-/** The SIMD-using module the gate questions: on, it answers 0; off, its calls refuse with E0300. */
+/** The SIMD-using module the gate questions: on, it answers 0; off, its calls refuse with E0318. */
 const SIMD_RHO = [
   "fn main() -> i32 {",
   "  let v = 1.0f32.f32x4Splat();",
@@ -77,14 +77,14 @@ function simdApp(dir, { browserslist = undefined, manifest = undefined } = {}) {
 }
 
 describe("@play-rho/webpack-plugin, the feature gates", () => {
-  it("a browserslist that can select engines without wasm SIMD turns the tier off: E0300, with the INFO line naming the query", async () => {
+  it("a browserslist that can select engines without wasm SIMD turns the tier off: E0318, with the INFO line naming the query", async () => {
     const out = outDir("auto-off");
     try {
       const entry = simdApp(join(out, "src"), { browserslist: "safari < 16" });
       const json = await webpackBuild(entry, out);
       assert.ok(json.errors.length > 0, "the build carries the gate refusal");
       const text = json.errors.map((e) => e.message).join("\n");
-      assert.match(text, /E0300/);
+      assert.match(text, /E0318/);
       const lines = rhoLogLines(json).join("\n");
       assert.match(lines, /selected engines without the wasm 'simd' tier/);
       assert.match(lines, /safari < 16/);
@@ -135,7 +135,7 @@ describe("@play-rho/webpack-plugin, the feature gates", () => {
       const entry = simdApp(join(out, "src"), { manifest });
       const json = await webpackBuild(entry, out);
       assert.ok(json.errors.length > 0, "the manifest's gate refused the SIMD calls");
-      assert.match(json.errors.map((e) => e.message).join("\n"), /E0300/);
+      assert.match(json.errors.map((e) => e.message).join("\n"), /E0318/);
       // No FEATURE opinion to log — but the automatic mode decision always
       // speaks: its mode, its signal, its profile.
       assert.deepEqual(rhoLogLines(json), [

@@ -1105,7 +1105,7 @@ describe("async: the checked laws", () => {
     const source = 'extern "host" async fn fetch(url: string) -> string;\nfn main() -> i32 { let x = await fetch("u"); 0 }';
     const result = check(source);
     assert.equal(result.ok, false);
-    assert.deepEqual(result.diagnostics.map((d) => d.code), ["E0252"], JSON.stringify(result.diagnostics));
+    assert.deepEqual(result.diagnostics.map((d) => d.code), ["E0316"], JSON.stringify(result.diagnostics));
     assert.match(result.diagnostics[0]!.message, /'main' is not async/);
   });
 
@@ -1123,7 +1123,7 @@ describe("async: the checked laws", () => {
     const result = check(source);
     assert.equal(result.ok, false);
     assert.ok(
-      result.diagnostics.some((d) => d.code === "E0252" && d.message.includes("fills a statement")),
+      result.diagnostics.some((d) => d.code === "E0316" && d.message.includes("fills a statement")),
       JSON.stringify(result.diagnostics),
     );
   });
@@ -1145,7 +1145,7 @@ describe("async: the checked laws", () => {
     const result = check(source);
     assert.equal(result.ok, false);
     assert.ok(
-      result.diagnostics.some((d) => d.code === "E0252" && d.message.includes("match arm")),
+      result.diagnostics.some((d) => d.code === "E0316" && d.message.includes("match arm")),
       JSON.stringify(result.diagnostics),
     );
   });
@@ -1175,7 +1175,7 @@ describe("async: the checked laws", () => {
     for (const [what, body] of bodies) {
       const result = check([...header, ...body, ...footer].join("\n"));
       assert.equal(result.ok, false, `${what}: expected a refusal`);
-      const hit = result.diagnostics.find((d) => d.code === "E0252");
+      const hit = result.diagnostics.find((d) => d.code === "E0316");
       assert.ok(hit !== undefined, `${what}: ${JSON.stringify(result.diagnostics)}`);
       assert.ok(
         hit.message.startsWith(
@@ -1201,7 +1201,7 @@ describe("async: the checked laws", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.equal(ifLet.ok, false);
-    const ifLetHit = ifLet.diagnostics.find((d) => d.code === "E0252");
+    const ifLetHit = ifLet.diagnostics.find((d) => d.code === "E0316");
     assert.ok(ifLetHit !== undefined, JSON.stringify(ifLet.diagnostics));
     assert.equal(
       ifLetHit.message,
@@ -1220,7 +1220,7 @@ describe("async: the checked laws", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.equal(guard.ok, false);
-    const guardHit = guard.diagnostics.find((d) => d.code === "E0252");
+    const guardHit = guard.diagnostics.find((d) => d.code === "E0316");
     assert.ok(guardHit !== undefined, JSON.stringify(guard.diagnostics));
     assert.equal(
       guardHit.message,
@@ -1241,7 +1241,7 @@ describe("async: the checked laws", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.ok(
-      arm.diagnostics.some((d) => d.code === "E0252" && d.message.includes("match arm")),
+      arm.diagnostics.some((d) => d.code === "E0316" && d.message.includes("match arm")),
       JSON.stringify(arm.diagnostics),
     );
     const destructure = check([
@@ -1253,7 +1253,7 @@ describe("async: the checked laws", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.ok(
-      destructure.diagnostics.some((d) => d.code === "E0252" && d.message.includes("destructuring 'let'")),
+      destructure.diagnostics.some((d) => d.code === "E0316" && d.message.includes("destructuring 'let'")),
       JSON.stringify(destructure.diagnostics),
     );
     const loop = check([
@@ -1267,7 +1267,7 @@ describe("async: the checked laws", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.ok(
-      loop.diagnostics.some((d) => d.code === "E0252" && d.message.includes("'loop' expression")),
+      loop.diagnostics.some((d) => d.code === "E0316" && d.message.includes("'loop' expression")),
       JSON.stringify(loop.diagnostics),
     );
   });
@@ -1299,18 +1299,18 @@ describe("async: the checked laws", () => {
     ].join("\n");
     const result = check(source);
     assert.equal(result.ok, false);
-    // The single-delivery law rides the move machinery (E0229): the second
+    // The single-delivery law rides the move machinery (E0230): the second
     // await reads a consumed binding, and the refusal names the await as the
     // mover.
     assert.ok(
       result.diagnostics.some(
-        (d) => d.code === "E0229" && /'f'/.test(d.message) && d.message.includes("an await already consumed this future"),
+        (d) => d.code === "E0230" && /'f'/.test(d.message) && d.message.includes("an await already consumed this future"),
       ),
       JSON.stringify(result.diagnostics),
     );
   });
 
-  it("a future never awaited warns by name (W0205) with the leak check named", () => {
+  it("a future never awaited warns by name (W0006) with the leak check named", () => {
     const source = [
       "enum Fail { Bad }",
       "",
@@ -1327,7 +1327,7 @@ describe("async: the checked laws", () => {
     ].join("\n");
     const result = check(source, { lints: { all: true } });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    const warn = result.diagnostics.find((d) => d.code === "W0206");
+    const warn = result.diagnostics.find((d) => d.code === "W0007");
     assert.ok(warn !== undefined, JSON.stringify(result.diagnostics));
     assert.match(warn.message, /'f' is never awaited/);
     assert.match(warn.message, /leak check/);
@@ -1434,16 +1434,16 @@ describe("async: the checked laws", () => {
 
   it("the registration laws refuse the async shapes the machinery does not carry yet", () => {
     const generic = check("async fn pick[T](v: T) -> T { v }\nfn main() -> i32 { 0 }");
-    assert.ok(generic.diagnostics.some((d) => d.code === "E0252" && d.message.includes("generic")));
+    assert.ok(generic.diagnostics.some((d) => d.code === "E0316" && d.message.includes("generic")));
 
     const unitExtern = check('extern "host" async fn ping() -> ();\nfn main() -> i32 { 0 }');
-    assert.ok(unitExtern.diagnostics.some((d) => d.code === "E0252" && d.message.includes("unit")));
+    assert.ok(unitExtern.diagnostics.some((d) => d.code === "E0316" && d.message.includes("unit")));
 
     const both = check('extern "host" async optional fn ping() -> i32;\nfn main() -> i32 { 0 }');
-    assert.ok(both.diagnostics.some((d) => d.code === "E0252" && d.message.includes("optional")));
+    assert.ok(both.diagnostics.some((d) => d.code === "E0316" && d.message.includes("optional")));
 
     const asyncMain = check("async fn main() -> i32 { 0 }");
-    assert.ok(asyncMain.diagnostics.some((d) => d.code === "E0252" && d.message.includes("'main'")));
+    assert.ok(asyncMain.diagnostics.some((d) => d.code === "E0316" && d.message.includes("'main'")));
 
     const method = check(
       "struct S { x: i32 }\nimpl S {\n  async fn get(self) -> i32 { self.x }\n}\nfn main() -> i32 { 0 }",
@@ -1453,7 +1453,7 @@ describe("async: the checked laws", () => {
     assert.ok(method.diagnostics.some((d) => d.code === "E0100" && d.message.includes("impl block")), JSON.stringify(method.diagnostics));
 
     const defer = check('extern "host" async fn work(n: i32) -> i32;\nasync fn one() -> i32 {\n  defer println("x");\n  let v = await work(1);\n  v\n}\nfn main() -> i32 { 0 }');
-    assert.ok(defer.diagnostics.some((d) => d.code === "E0252" && d.message.includes("defer")));
+    assert.ok(defer.diagnostics.some((d) => d.code === "E0316" && d.message.includes("defer")));
   });
 
   it("the loop-carrying refusals name their fixes: while let, the zip for, the index binding", () => {
@@ -1475,7 +1475,7 @@ describe("async: the checked laws", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.ok(
-      whileLet.diagnostics.some((d) => d.code === "E0252" && d.message.includes("'while let'")),
+      whileLet.diagnostics.some((d) => d.code === "E0316" && d.message.includes("'while let'")),
       JSON.stringify(whileLet.diagnostics),
     );
 
@@ -1496,7 +1496,7 @@ describe("async: the checked laws", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.ok(
-      zip.diagnostics.some((d) => d.code === "E0252" && d.message.includes("two sequences")),
+      zip.diagnostics.some((d) => d.code === "E0316" && d.message.includes("two sequences")),
       JSON.stringify(zip.diagnostics),
     );
   });
@@ -1530,7 +1530,7 @@ describe("async: the operand and entry laws, exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "'await' needs a future — the operand must answer an async fn's future (the call itself: 'await fetch(u)') or an async extern's completion (an async-marked extern call), found 'i32'",
-      "E0252",
+      "E0316",
       32,
       33,
     );
@@ -1552,7 +1552,7 @@ describe("async: the operand and entry laws, exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "this await's operand shape cannot prove single delivery — a future read out of a field, an index or a call result may have copies elsewhere, and a second delivery would silently drop the first awaiter; await a binding ('let f = fetch(); await f;'), an async fn call ('await fetch(u)'), or an async extern call ('await fetch(u)')",
-      "E0252",
+      "E0316",
       127,
       133,
     );
@@ -1574,7 +1574,7 @@ describe("async: the operand and entry laws, exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "this await's operand shape cannot prove single delivery — a future read out of a field, an index or a call result may have copies elsewhere, and a second delivery would silently drop the first awaiter; await a binding ('let f = fetch(); await f;'), an async fn call ('await fetch(u)'), or an async extern call ('await fetch(u)')",
-      "E0252",
+      "E0316",
       133,
       136,
     );
@@ -1592,7 +1592,7 @@ describe("async: the operand and entry laws, exact pins", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "cancelled probes a future — an async fn call's answer ('let f = load(); cancelled(f)') — found 'i32'",
-      "E0224",
+      "E0225",
       44,
       45,
     );
@@ -1612,7 +1612,7 @@ describe("async: the operand and entry laws, exact pins", () => {
         "}",
       ].join("\n"),
       "'make' is an async fn and has no first-class value — its call runs the state machine and answers the future the call site's 'await' must consume ('await make(...)' or 'let f = make(...); await f;'); a fn value could be copied and called twice, and a second delivery would silently drop the first awaiter",
-      "E0252",
+      "E0316",
       66,
       70,
     );
@@ -1659,7 +1659,7 @@ describe("async: the future's designed type surface", () => {
   it("the mismatch diagnostic spells the designed name, never the internal frame form", () => {
     const result = check(FIXTURE);
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0207");
+    const hit = result.diagnostics.find((d) => d.code === "E0208");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
     assert.equal(hit.message, "initializing 'x': expected 'i32', found 'Future[i32]'", hit.message);
     // No user-facing message ever spells the mangled frame name.
@@ -1685,7 +1685,7 @@ describe("async: the future's designed type surface", () => {
       "}",
     ].join("\n"));
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0207");
+    const hit = result.diagnostics.find((d) => d.code === "E0208");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
     assert.equal(hit.message, "initializing 'x': expected 'i32', found 'Future[Result[i32, Fail]]'", hit.message);
   });
@@ -1693,7 +1693,7 @@ describe("async: the future's designed type surface", () => {
   it("a field read on a future refuses: the frame's words are the machine's own", () => {
     const result = check(FIXTURE.replace("let x: i32 = f;", "let s = f.__state;"));
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0207" && d.message.includes("a future exposes no fields"));
+    const hit = result.diagnostics.find((d) => d.code === "E0208" && d.message.includes("a future exposes no fields"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
     assert.match(hit.message, /cancelled\(f\)/);
   });
@@ -1701,7 +1701,7 @@ describe("async: the future's designed type surface", () => {
   it("a field write on a future refuses with the same voice", () => {
     const result = check(FIXTURE.replace("let x: i32 = f;", "f.__state = 3;").replace("let f = compute(3);", "let mut f = compute(3);"));
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0207" && d.message.includes("a future exposes no fields"));
+    const hit = result.diagnostics.find((d) => d.code === "E0208" && d.message.includes("a future exposes no fields"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
   });
 
@@ -2134,7 +2134,7 @@ describe("async: the exported Promise face", () => {
       "struct Pt { x: i32 }\npub async fn bad() -> Pt {\n  Pt { x: 1 }\n}\nfn main() -> i32 { 0 }",
     );
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0252");
+    const hit = result.diagnostics.find((d) => d.code === "E0316");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
     assert.ok(
       hit.message.includes("the Promise face carries the scalars, string and unit"),
@@ -2161,7 +2161,7 @@ describe("async: the exported Promise face", () => {
     ].join("\n");
     const result = check(source);
     assert.equal(result.ok, false);
-    const hit = result.diagnostics.find((d) => d.code === "E0252");
+    const hit = result.diagnostics.find((d) => d.code === "E0316");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
     assert.ok(
       hit.message.includes(

@@ -123,7 +123,7 @@ const WORKLOADS = [
 // the shared disk resolver. The resolver is load-bearing: a std unit that
 // became a directory module (its `mod.rho` plus sibling files) must answer
 // with the whole merged tree — a bare readFileSync string answer hides the
-// siblings and strands their pub functions undefined (E0224 in the probes
+// siblings and strands their pub functions undefined (E0225 in the probes
 // that import std), exactly the drift the shared resolver's header warns
 // against.
 const resolveStd = diskResolver();

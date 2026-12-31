@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { check, compile, instantiateRho } from "../src/index.js";
 
 /**
- * The float literal fit law (E0208): a literal that rounds — IEEE
+ * The float literal fit law (E0209): a literal that rounds — IEEE
  * round-to-nearest, ties to even — to infinity, or a non-zero literal that
  * rounds to zero, refuses at compile time instead of silently compiling to
  * `inf` or `0.0` (where an out-of-range integer literal already refused).
@@ -30,9 +30,9 @@ async function printOf(expr: string): Promise<string> {
   return printed;
 }
 
-/** The E0208 diagnostics of a compile, asserted non-empty. */
+/** The E0209 diagnostics of a compile, asserted non-empty. */
 function fitErrors(result: { ok: boolean; diagnostics: readonly { code?: string; message: string }[] }): readonly { code?: string; message: string }[] {
-  const hits = result.diagnostics.filter((d) => d.code === "E0208");
+  const hits = result.diagnostics.filter((d) => d.code === "E0209");
   assert.ok(hits.length > 0, JSON.stringify(result.diagnostics));
   return hits;
 }
@@ -174,7 +174,7 @@ describe("float literal fit: the law reaches every literal position", () => {
       "fn main() -> i32 { return match 1.0 { 1e999 => 1, _ => 0 }; }",
     );
     assert.equal(result.ok, false);
-    const hits = result.diagnostics.filter((d) => d.code === "E0208");
+    const hits = result.diagnostics.filter((d) => d.code === "E0209");
     assert.equal(hits.length, 1, JSON.stringify(result.diagnostics));
     assert.equal(hits[0]!.message, F64_OVERFLOW);
   });

@@ -255,7 +255,7 @@ export interface RhoPluginOptions {
   /**
    * The wasm feature tiers the build declares, spelled exactly. The list
    * is handed to the compiler as `build.features`: omitting `"simd"`
-   * rejects every SIMD call at its site with a pointed E0300 diagnostic
+   * rejects every SIMD call at its site with a pointed E0318 diagnostic
    * (the baseline build for engines without wasm SIMD — a module carrying
    * v128 instructions does not even load in one); naming a reserved tier
    * records it into every compiled module's `rho_abi` section so hosts
@@ -299,8 +299,8 @@ export interface RhoPluginOptions {
    * text the compiler parses against the constant's declared type at
    * compile time: an int, float or bool constant takes the matching literal
    * spelling, a string constant takes the text verbatim, a mismatch is a
-   * compile error naming both (E0210), and a key naming no declared
-   * constant is a warning (W0204). The defines are identity inputs: two
+   * compile error naming both (E0211), and a key naming no declared
+   * constant is a warning (W0005). The defines are identity inputs: two
    * builds of one source with the same table are byte-identical, and two
    * builds with different values differ exactly where the values reach.
    */

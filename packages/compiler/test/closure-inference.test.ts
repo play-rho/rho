@@ -6,13 +6,13 @@
  * `iter.map`'s `(T) -> U` reads `(i32) -> ?`, and the closure's body is what
  * binds U). Before this the expected type reached light closures only from an
  * annotated let, a return position or a concrete fn-typed parameter, and all
- * of these refused with the inference-family wall (then E0225, now the
- * closure-inference family's own E0228).
+ * of these refused with the inference-family wall (then E0226, now the
+ * closure-inference family's own E0229).
  *
  * The honest walls stay exactly where inference genuinely cannot decide: a
  * parameter type no argument binds (the identity bodies at a generic call),
  * and every place with no fn type at all whose body pins nothing keep the
- * pointed wall, E0228. Where no fn type is known the body now speaks: the
+ * pointed wall, E0229. Where no fn type is known the body now speaks: the
  * untyped-closure inference derives each bare parameter from the body's own
  * uses — a typed operand beside it, the parameter as a method-call receiver
  * over the concrete builtin surfaces in the table's order, the tail's own
@@ -289,7 +289,7 @@ describe("the free lazy producers' inference (std)", () => {
       }
       `,
       "argument 1 of 'filter': expected '(i32) -> bool', found '(Array[string]) -> bool'",
-      "E0207",
+      "E0208",
     );
   });
 });
@@ -445,7 +445,7 @@ describe("light closures at overload calls", () => {
     assert.equal(value, 42);
   });
 
-  it("an arity that matches no member's fn parameter list: the call refuses and the closure names the shape, E0229", () => {
+  it("an arity that matches no member's fn parameter list: the call refuses and the closure names the shape, E0230", () => {
     expectError(
       `${RUN_OVERLOADS}
       fn main() -> i32 {
@@ -453,7 +453,7 @@ describe("light closures at overload calls", () => {
       }
       `,
       "the '=>' closure takes 2 parameter(s), but the expected fn parameter list takes 1",
-      "E0229",
+      "E0230",
     );
   });
 
@@ -465,7 +465,7 @@ describe("light closures at overload calls", () => {
       }
       `,
       "expected 'i64', found 'string'",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -477,7 +477,7 @@ describe("light closures at overload calls", () => {
       }
       `,
       "call to 'run' is ambiguous between 'run((i32) -> i32, i32) -> i32' and 'run((i64) -> i64, i64) -> i64'",
-      "E0224",
+      "E0225",
     );
   });
 
@@ -497,13 +497,13 @@ describe("light closures at overload calls", () => {
       }
       `,
       "no overload of 'pick' matches the argument types",
-      "E0224",
+      "E0225",
     );
   });
 });
 
 describe("light closures: the honest walls stay pointed", () => {
-  it("wrong arity at a parameters-only expectation names the parameter list, E0229", () => {
+  it("wrong arity at a parameters-only expectation names the parameter list, E0230", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
@@ -512,11 +512,11 @@ describe("light closures: the honest walls stay pointed", () => {
       }
       `,
       "the '=>' closure takes 2 parameter(s), but the expected fn parameter list takes 1",
-      "E0229",
+      "E0230",
     );
   });
 
-  it("wrong arity at a fully-known expectation still spells the fn type, E0229", () => {
+  it("wrong arity at a fully-known expectation still spells the fn type, E0230", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
@@ -525,7 +525,7 @@ describe("light closures: the honest walls stay pointed", () => {
       }
       `,
       "the '=>' closure takes 1 parameter(s), but the expected fn type '(i32, i32) -> bool' takes 2",
-      "E0229",
+      "E0230",
     );
   });
 
@@ -540,11 +540,11 @@ describe("light closures: the honest walls stay pointed", () => {
       }
       `,
       "the '=>' closure takes 2 parameter(s), but the expected fn parameter list takes 1",
-      "E0229",
+      "E0230",
     );
   });
 
-  it("a parameter type nothing binds keeps the honest closure-inference wall, E0228", () => {
+  it("a parameter type nothing binds keeps the honest closure-inference wall, E0229", () => {
     const result = check(`
       fn both[T](f: (T) -> i32, g: (T) -> i32) -> i32 {
         f(g(0))
@@ -607,7 +607,7 @@ describe("light closures: the honest walls stay pointed", () => {
     assert.equal(value, 142434);
   });
 
-  it("a non-fn argument at mapErr keeps the E0230 function voice, untyped expectations intact", () => {
+  it("a non-fn argument at mapErr keeps the E0231 function voice, untyped expectations intact", () => {
     expectStdError(
       `${STD_IMPORTS}
       fn main() -> i32 {
@@ -618,7 +618,7 @@ describe("light closures: the honest walls stay pointed", () => {
       }
       `,
       "method 'mapErr' takes a function 'parse.ParseErr -> R' (a closure or a first-class fn), found 'i32'",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -746,7 +746,7 @@ describe("untyped closures infer from the body (no expected fn type)", () => {
     assert.equal(result.ok, false, "expected a compile error");
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
-    assert.equal(errors[0]!.code, "E0228");
+    assert.equal(errors[0]!.code, "E0229");
     assert.match(errors[0]!.message, /closure parameter 'x' has nothing to pin its type/);
   });
 
@@ -760,7 +760,7 @@ describe("untyped closures infer from the body (no expected fn type)", () => {
     assert.equal(result.ok, false, "expected a compile error");
     const errors = result.diagnostics.filter((d) => d.severity === "error");
     assert.equal(errors.length, 1, `exactly one diagnostic, got: ${JSON.stringify(errors)}`);
-    assert.equal(errors[0]!.code, "E0228");
+    assert.equal(errors[0]!.code, "E0229");
     assert.match(
       errors[0]!.message,
       /pinned to two different types by its body — 'i32' \(the left operand of '\*'\) and 'string' \(the right operand of '\+'\)/,

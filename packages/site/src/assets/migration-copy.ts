@@ -54,7 +54,7 @@ export const MIGRATION_COPY: Copy = {
     "migration.ts.trap2":
       "<code>+</code> never mixes types: <code>\"1\" + 1</code> is a compile error, <code>as</code> is the only conversion, and it widens only where nothing is lost.",
     "migration.ts.trap3":
-      "Every binding is single-assignment until <code>let mut</code> — including through methods; the write through a plain <code>let</code> is E0216 naming the declaration to change.",
+      "Every binding is single-assignment until <code>let mut</code> — including through methods; the write through a plain <code>let</code> is E0217 naming the declaration to change.",
     "migration.ts.trap4":
       "Closures capture by value: two closures share nothing unless the program hands both the same object — no implicit shared state, no <code>this</code>.",
     "migration.ts.trap5":
@@ -164,7 +164,7 @@ export const MIGRATION_COPY: Copy = {
     "migration.ts.trap2":
       "<code>+</code> 从不混合类型：<code>\"1\" + 1</code> 是编译错误，<code>as</code> 是唯一的转换，而且只在毫无损失时拓宽。",
     "migration.ts.trap3":
-      "每个绑定在 <code>let mut</code> 之前都是单赋值——穿过方法也一样；穿过 plain <code>let</code> 的写入是 E0216，点名要改的声明。",
+      "每个绑定在 <code>let mut</code> 之前都是单赋值——穿过方法也一样；穿过 plain <code>let</code> 的写入是 E0217，点名要改的声明。",
     "migration.ts.trap4":
       "闭包按值捕获：两个闭包之间不共享任何东西，除非程序把同一个对象递给双方——没有隐式共享状态，没有 <code>this</code>。",
     "migration.ts.trap5":

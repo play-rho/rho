@@ -271,7 +271,7 @@ pub fn genBytes() -> Gen[Bytes] {
         let mut half = Bytes.new();
         // The two candidate walks keep the indexed form: each slice of `v`
         // takes the binding's one root view for the enclosing closure
-        // (E0207), so the second slice is refused — the indices stay.
+        // (E0208), so the second slice is refused — the indices stay.
         for i in 0..n / 2 {
           half.push(v[i]);
         }

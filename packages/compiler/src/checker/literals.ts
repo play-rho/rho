@@ -47,7 +47,7 @@ return class extends Base {
           : undefined;
       const elemType = this.checkExpr(expr.elems[i]!, expectedElem);
       // A slice element is a struct field of the tuple's anonymous def
-      // (E0221): the tuple is a heap object no one scope protects, and the
+      // (E0222): the tuple is a heap object no one scope protects, and the
       // view holds no reference of its own. A packed-struct view is the
       // same borrowed-address law (its two words address the Bytes's
       // region, and the tuple object outlives one scope).
@@ -59,7 +59,7 @@ return class extends Base {
         this.error(
           `tuples cannot hold '${typeName(elemType)}': the view's words are a borrowed address over the Bytes it was created from, and a tuple is a heap object no one scope protects — copy the fields out ('let x = view.field;') and store those`,
           expr.elems[i]!.span,
-          "E0221",
+          "E0222",
         );
         elemTypes.push({ kind: "error" });
         continue;
@@ -79,7 +79,7 @@ return class extends Base {
    * element unifies against it. There is no heterogeneous fallback — mixed
    * element types are reported against the second mismatching element, and
    * an empty literal with no expectation refuses with the constructor's own
-   * type-information error (E0223) — the two spellings answer identically,
+   * type-information error (E0224) — the two spellings answer identically,
    * and nothing defaults silently to i32.
    */
   checkArrayLitExpr(expr: ArrayLitExpr, expected: RhoType | undefined): RhoType {
@@ -131,9 +131,9 @@ return class extends Base {
       // family's wording.
       if (count < 0) {
         this.error(
-          `the repeat count folds to ${count} — a fixed array holds at least one element (E0212)`,
+          `the repeat count folds to ${count} — a fixed array holds at least one element (E0213)`,
           expr.span,
-          "E0212",
+          "E0213",
         );
         this.checkExpr(expr.elems[0]!, undefined);
         return { kind: "error" };
@@ -142,7 +142,7 @@ return class extends Base {
         this.error(
           `'[v; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or repeat at least once`,
           expr.span,
-          "E0219",
+          "E0220",
         );
         this.checkExpr(expr.elems[0]!, undefined);
         return { kind: "error" };
@@ -176,7 +176,7 @@ return class extends Base {
         this.error(
           `'[${typeName(firstType)}; ${count}]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array.new(${count}, v)' for heap-typed fills`,
           value.span,
-          "E0219",
+          "E0220",
         );
         return { kind: "error" };
       }
@@ -214,12 +214,12 @@ return class extends Base {
     if (expr.elems.length === 0) {
       // No type information, no allocation: the empty literal needs the
       // annotation (or the constructor spellings' explicit type arguments) —
-      // nothing defaults silently to i32 (E0227).
+      // nothing defaults silently to i32 (E0228).
       if (expected === undefined) {
         this.error(
           "an empty array literal has no element type: collections do not default to i32 — annotate the binding ('let xs: Array[i32] = []'), or write the elements",
           expr.span,
-          "E0223",
+          "E0224",
         );
         return { kind: "error" };
       }
@@ -259,7 +259,7 @@ return class extends Base {
    * the array literal's element type: the expectation's `Map[K, V]` when one
    * is written, otherwise the FIRST entry's key and value types; every other
    * entry unifies against those. The empty `{}` with no expectation refuses
-   * with `map_new()`'s own type-information error (E0227). Entries insert in
+   * with `map_new()`'s own type-information error (E0228). Entries insert in
    * written order, so a repeated key leaves the last write in the map —
    * exactly what the equivalent `set` calls produce.
    */
@@ -271,12 +271,12 @@ return class extends Base {
     if (expr.entries.length === 0) {
       // The empty braces are the empty map — with the annotation typing it.
       // Without one nothing names the key or value type and nothing is
-      // allocated: no silent i32 default (E0227).
+      // allocated: no silent i32 default (E0228).
       if (expected === undefined) {
         this.error(
           "an empty map literal has no key or value type: collections do not default to i32 — annotate the binding ('let m: Map[string, i32] = {}'), or write the entries",
           expr.span,
-          "E0223",
+          "E0224",
         );
         return { kind: "error" };
       }
@@ -422,7 +422,7 @@ return class extends Base {
       this.error(
         "a slice has no literal or constructor: a slice is a borrowing three-i32 view built by slicing — write 'xs[start..end]' over an Array[T]/Bytes binding",
         expr.nameSpan,
-        "E0221",
+        "E0222",
       );
       for (const field of expr.fields) this.checkExpr(field.value, undefined);
       checkBase(undefined);
@@ -435,7 +435,7 @@ return class extends Base {
         this.error(
           `struct '${expr.name}' is not generic and takes no type arguments`,
           expr.nameSpan,
-          "E0226",
+          "E0227",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);
@@ -445,7 +445,7 @@ return class extends Base {
         this.error(
           `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${expr.typeArgs.length}`,
           expr.nameSpan,
-          "E0226",
+          "E0227",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         checkBase(undefined);
@@ -539,7 +539,7 @@ return class extends Base {
             this.error(
               `cannot infer the type arguments of generic struct '${expr.name}' from its fields; add a type annotation such as 'let p: ${expr.name}[${params}]' or write '${expr.name}[${params}] { ... }'`,
               expr.nameSpan,
-              "E0225",
+              "E0226",
             );
           }
           const instantiated = this.instantiateUserType(

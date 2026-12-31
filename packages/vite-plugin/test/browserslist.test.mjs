@@ -9,7 +9,7 @@
  *
  * The unit tests pin the decision table; the build tests run real `vite
  * build`s over a SIMD-using fixture and a captured logger, so the INFO
- * lines and the E0300 diagnostics are the ones a user would see.
+ * lines and the E0318 diagnostics are the ones a user would see.
  */
 
 import { describe, it } from "node:test";
@@ -224,13 +224,13 @@ describe("browserslist auto-config in a vite build", () => {
     }
   });
 
-  it("a pre-SIMD browserslist disables the surface: the SIMD fixture fails with E0300, and the INFO log says so", async () => {
+  it("a pre-SIMD browserslist disables the surface: the SIMD fixture fails with E0318, and the INFO log says so", async () => {
     const dir = makeApp({ ".browserslistrc": "safari < 16.4\n" });
     try {
       const logger = captureLogger();
       await assert.rejects(
         () => buildFixture(dir, {}, logger),
-        /E0300.*SIMD method 'f32x4Splat' is disabled by this build/,
+        /E0318.*SIMD method 'f32x4Splat' is disabled by this build/,
         "the build must fail at the SIMD call site",
       );
       assert.match(captured(logger), /selected engines without the wasm 'simd' tier/);
@@ -255,7 +255,7 @@ describe("browserslist auto-config in a vite build", () => {
       const logger = captureLogger();
       await assert.rejects(
         () => buildFixture(dir, {}, logger),
-        /E0300/,
+        /E0318/,
         "the browserslist's off decision beats the manifest's spelled tier",
       );
       assert.match(captured(logger), /'chrome 88' includes versions before Chrome 91/);
@@ -296,7 +296,7 @@ describe("browserslist auto-config in a vite build", () => {
       const logger = captureLogger();
       await assert.rejects(
         () => buildFixture(dir, { features: [] }, logger),
-        /E0300/,
+        /E0318/,
         "the explicit gate must reject the SIMD call",
       );
       assert.doesNotMatch(captured(logger), /browserslist/, "no config exists, so no browserslist talk");
@@ -309,7 +309,7 @@ describe("browserslist auto-config in a vite build", () => {
     const dir = makeApp({ "package.json": JSON.stringify({ name: "app", browserslist: ["chrome 88"] }) });
     try {
       const logger = captureLogger();
-      await assert.rejects(() => buildFixture(dir, {}, logger), /E0300/);
+      await assert.rejects(() => buildFixture(dir, {}, logger), /E0318/);
       assert.match(captured(logger), /package\.json.*selected engines without the wasm 'simd' tier/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

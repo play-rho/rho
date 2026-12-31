@@ -707,7 +707,7 @@ return class extends Base {
    * fill. A bare frame-local source copies through an explicit `dup`: a
    * plain `loadLocal` read is the shape rc-insert's borrowed-receiver and
    * last-use rewrites consume (they would elide the fill and strand the
-   * cure's post-call drop — the audit's E0900), while the dup is a real
+   * cure's post-call drop — the audit's E9000), while the dup is a real
    * reference nothing rewrites. Every other source (a field hop's
    * loadField, a cell read, an element get) already lands its own retained
    * word, so the ordinary walk fills the temp directly.

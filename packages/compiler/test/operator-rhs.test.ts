@@ -118,7 +118,7 @@ describe("operator right-hand types: the pair law", () => {
       }
     `,
       "no impl of 'Mul' for 'Row' accepts the operand pair ('Row', 'i32')",
-      "E0230",
+      "E0231",
     );
     expectError(
       `
@@ -130,7 +130,7 @@ describe("operator right-hand types: the pair law", () => {
       }
     `,
       "bind 'Rhs' to 'f64' and 'Self' ('Row')",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -234,7 +234,7 @@ describe("operator right-hand types: coherence", () => {
       fn main() -> i32 { return 0; }
     `,
       "two impls of trait 'Mul' for 'V' bind 'Rhs' to the same type ('f64')",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -247,7 +247,7 @@ describe("operator right-hand types: coherence", () => {
       fn main() -> i32 { return 0; }
     `,
       "two impls of trait 'Mul' for 'V' overlap — coherence: one trait has one impl per type",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -260,7 +260,7 @@ describe("operator right-hand types: coherence", () => {
       fn main() -> i32 { return 0; }
     `,
       "bind 'Rhs' to the same type ('V')",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -273,7 +273,7 @@ describe("operator right-hand types: coherence", () => {
       fn main() -> i32 { return 0; }
     `,
       "bind 'Rhs' to the same type",
-      "E0207",
+      "E0208",
     );
     const res = check(
       `
@@ -297,7 +297,7 @@ describe("operator right-hand types: coherence", () => {
       fn main() -> i32 { return 0; }
     `,
       "bind 'Rhs' to the same type ('f64')",
-      "E0207",
+      "E0208",
     );
     // A different binding (the Self one) is the second legal impl.
     const res = check(
@@ -334,7 +334,7 @@ describe("operator right-hand types: coherence", () => {
       }
     `,
       "matches two impls of 'Mul' for 'A[f64]'",
-      "E0207",
+      "E0208",
     );
     // A different element type keeps the bindings apart and the operator
     // resolves.
@@ -363,7 +363,7 @@ describe("operator right-hand types: the impl header's laws", () => {
       fn main() -> i32 { return 0; }
     `,
       "takes its right operand by 'V', but this impl's header binds 'Rhs' to 'f64'",
-      "E0230",
+      "E0231",
     );
     expectError(
       `
@@ -372,7 +372,7 @@ describe("operator right-hand types: the impl header's laws", () => {
       fn main() -> i32 { return 0; }
     `,
       "binds 'Rhs' to 'Self'",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -384,7 +384,7 @@ describe("operator right-hand types: the impl header's laws", () => {
       fn main() -> i32 { return 0; }
     `,
       "takes at most one type argument on the impl header",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -399,7 +399,7 @@ describe("operator right-hand types: the impl header's laws", () => {
       fn main() -> i32 { return 0; }
     `,
       "'type Rhs = ...;' is not the spelling that binds a binary operator trait's right-hand type",
-      "E0234",
+      "E0235",
     );
   });
 
@@ -423,7 +423,7 @@ describe("operator right-hand types: the impl header's laws", () => {
       fn main() -> i32 { return 0; }
     `,
       "'Rhs' is not a constraint on a 'Mul' bound",
-      "E0234",
+      "E0235",
     );
   });
 
@@ -435,7 +435,7 @@ describe("operator right-hand types: the impl header's laws", () => {
       fn main() -> i32 { let d = 5 as dyn Mul; return 0; }
     `,
       "the operator traits declare their methods over 'Self'",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -447,7 +447,7 @@ describe("operator right-hand types: the impl header's laws", () => {
       fn main() -> i32 { return 0; }
     `,
       "takes no type arguments on the impl header",
-      "E0230",
+      "E0231",
     );
   });
 });

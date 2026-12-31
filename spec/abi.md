@@ -595,7 +595,7 @@ renders a record resolves that word to file:line:col the same way it
 resolves the offset word of every other kind. The entry's call lowers as
 the record fill itself (the call never becomes a call), so a kind outside
 the closed set is a type error at the argument and the entry has no
-first-class value form (E0253): a dispatch could not name a site. Input a
+first-class value form (E0317): a dispatch could not name a site. Input a
 caller can validate never takes this door — that is a typed error
 (`docs/errors.md`, the entry's kinds section).
 
@@ -918,8 +918,8 @@ crossing; the JS-facing shapes carry a `release()` and ride a
 `FinalizationRegistry` as the fallback. The fn kind's OWN slots carry the
 **invoke set** only — the boundary scalars, `string`, `Bytes` and
 `Array[byte]`, packed within the area's 512 bytes; anything richer
-refuses at the declaration naming the set (E0249), and an `fn` value at
-an export position refuses naming the cure (E0248 — the door serves the
+refuses at the declaration naming the set (E0313), and an `fn` value at
+an export position refuses naming the cure (E0312 — the door serves the
 extern side only). An `optional` extern never carries an `fn` parameter
 (the funcref-table dispatch and the registration pair are different
 laws). Both specification names are **frozen now** (chapter 7), and the
@@ -1115,7 +1115,7 @@ into the module's own storage before the body reads it). A table
 whose VALUES reach such an array is the one edge the crossing cannot
 serve — the module would have to rebuild the table entry by entry and
 the entry protocol has no spelling there — so the signature refuses
-at compile time (E0236 on an export, E0237 on an extern, the cure
+at compile time (E0300 on an export, E0301 on an extern, the cure
 named), the same move the `array-packed` kind's OUT-only law makes:
 a shape the boundary admits always crosses exactly as the rows spell,
 in both directions, and a broken shape never compiles to silent
@@ -1128,7 +1128,7 @@ compare by content: the integer scalars, `bool`, `char`, `string`,
 rho hashes by content, JavaScript identity is reference equality — so
 a Map or Set keyed (or elemented) by a struct, tuple, enum, Option,
 Result, another table, a float (the float keys' equality is not the
-table's), or an array refuses (E0241's clause, the fix spelled: key
+table's), or an array refuses (E0305's clause, the fix spelled: key
 the entries by a scalar or a string, or export the pairs as a plain
 struct). Map VALUES and Set-shaped anything else face no key law: any
 boundary value recurses, a `Map[string, Point]` as legal as a
@@ -1326,13 +1326,13 @@ each has its own law:
   is unlisted refuses naming the two fixes (E0204: depend on the
   package's sources, or ask its owner to list the instantiation). A listed
   key that is not an instantiation spelling of the package refuses
-  (E0242), and one whose signature leaves the instantiation keys' own gate
+  (E0306), and one whose signature leaves the instantiation keys' own gate
   — the flat set, the kinds a shared-heap call hands over raw (the
-  scalars, string, Bytes, the scalar arrays) — refuses (E0243). The doors
+  scalars, string, Bytes, the scalar arrays) — refuses (E0307). The doors
   of the package's plain exports carry the export boundary's own set on
   both positions — the surface spells the composites whole, the named
   shapes as the `pub` declarations the signatures need — and an fn value
-  has no door spelling anywhere (E0248). Chapter 9 carries the link
+  has no door spelling anywhere (E0312). Chapter 9 carries the link
   path's loading mechanics.
 - **(c) rho against a foreign module with no section.** A C-shaped
   signature under `extern "ns" fn ...` (chapter 8): the foreign module
@@ -1538,8 +1538,8 @@ The export surface has three classes, and the law separates them:
   specification names, and the capability list records `handles`. Only
   the type's own inherent methods cross — a trait impl's stay internal —
   and a method's parameters keep the fn kind's laws: an `fn` parameter
-  refuses at the position law (E0248; the callable is the extern side's
-  kind, the invoke set E0249's alone).
+  refuses at the position law (E0312; the callable is the extern side's
+  kind, the invoke set E0313's alone).
 - **The worker mark** — `#[export(worker)]` on an exported `pub fn`
   (or the second argument of a rename, `#[export("jsName", worker)]`) —
   is the long-export law: the generated glue answers the export's call
@@ -1554,10 +1554,10 @@ The export surface has three classes, and the law separates them:
   no host function — its import table carries the WASI shims (whose
   writes discard) and the built-in groups' defaults, and a JavaScript
   function cannot cross postMessage — so an export marked worker beside
-  a REQUIRED extern refuses at the checker (E0250); an `optional` extern
+  a REQUIRED extern refuses at the checker (E0314); an `optional` extern
   stays legal, its worker-side slot null (the documented absent-binding
   law: an optional call in the worker traps naming the extern). A direct
-  print in the worker-marked body warns (W0205) — the worker's stdout is
+  print in the worker-marked body warns (W0006) — the worker's stdout is
   discarded, the main thread owns the program's output channel — and a
   `[web.views]` entry naming a worker-marked export refuses the build
   (a view wraps the main instance's memory; the worker instance's
@@ -1587,22 +1587,22 @@ the module's declared surface) and must carry only boundary members, the
 table of chapter 5. An annotated type runs the same walk on its own
 members. The refusals spell the path that reaches the trouble —
 `decode → Image.pixels → Slice[byte]`, one segment per container crossing,
-the offending member last: E0240 for a reached type that is not pub, E0241
+the offending member last: E0304 for a reached type that is not pub, E0305
 for a member outside the boundary set (a closure or fn value, a trait
 object, a slice view, a weak reference, an array over enum values, a table
 keyed or elemented outside the key law, a nested Result, an Option inside
 an Option, a recursive shape),
-E0219 for the inline groups (a value struct, a fixed array, an inline enum
+E0220 for the inline groups (a value struct, a fixed array, an inline enum
 — groups of wasm locals with no heap object to record).
 
-**Placement.** The mark refuses wherever the boundary cannot exist (E0238):
+**Placement.** The mark refuses wherever the boundary cannot exist (E0302):
 on a non-pub item, on an item kind with no export slot (a trait, a
 constant, an extern, an impl or trait method), on a generic type (no
 concrete shape exists to record), on a face the kind cannot carry (the
 handle face on an enum or a value struct — no pointer exists to hold),
 and on a rename that no declaration file
 could spell — a reserved word or a non-identifier. Two exports resolving to
-one JavaScript name refuse (E0239): the wasm export section, the generated
+one JavaScript name refuse (E0303): the wasm export section, the generated
 declarations and the glue each carry one entry per name, so a rename
 landing on a name another export already carries — its rho name or another
 rename — is refused naming both sides. The handle face runs the same law
@@ -1662,8 +1662,8 @@ group without the mark keeps the default law, the exception propagating
 out of the export call uncaptured. The mark refuses beside `optional`
 (the optional dispatch runs inside the module, no boundary to catch at)
 and beside a source-declared Result return (the wrap is the mark's own
-doing — a double wrap refuses, E0245). An `fn` value refuses here with
-the position law, E0248 — the kind rides a PARAMETER only. An extern's
+doing — a double wrap refuses, E0309). An `fn` value refuses here with
+the position law, E0312 — the kind rides a PARAMETER only. An extern's
 PARAMETERS carry the
 export side's set (chapter 5's table): the flat kinds, the typed scalar
 arrays, and the composite kinds — structs, enums, Option, the tuples
@@ -1677,7 +1677,7 @@ boundary thunk's table slot, then the closure object pointer), the host
 receives a callable that enters `rho_invoke`, and the module-side
 registration table keeps the environment alive until the host calls
 `rho_js_release`. The fn kind's own slots keep to the invoke set (the
-checkered refusal names it, E0249). And, since abi 1.6, the
+checkered refusal names it, E0313). And, since abi 1.6, the
 `extern-handle` kind: a parameter whose rho type is an `extern "ns"
 type/class` declaration's value crosses as the opaque module-side
 record chapter 5 spells (the `[RC header][namespace][id]` pointer), the
@@ -1765,7 +1765,7 @@ key existed). `none` offers no WASI; `streams` the fd 0/1/2 tier; `fs`
 that plus the file functions; `full` everything the seam declares —
 today the fs set and the blocking wait, the spelling naming the whole
 surface so a future tier needs no new word. The compiler
-enforces the named surface at every need (E0302):
+enforces the named surface at every need (E0320):
 `print`/`println`/`eprint`/`eprintln` and `readLine` refuse at their
 call sites under `none` (their emitted `fd_write`/`fd_read`), a
 status-returning `main` refuses at the entry point under `none` (its

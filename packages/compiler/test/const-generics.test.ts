@@ -170,7 +170,7 @@ describe("const generics: types and impls", () => {
       `struct Mat[const R: i32, const C: i32] { d: Array[f64] }
        fn mul[R](a: Mat[R, 2]) -> i32 { return 0; }
        fn main() -> i32 { return 0; }`,
-      "E0212",
+      "E0213",
     );
     expectError(
       `struct Mat[const R: i32, const C: i32] { d: Array[f64] }
@@ -270,7 +270,7 @@ describe("const generics: the argument grammar", () => {
     assert.equal(value, 36);
   });
 
-  it("a non-constant argument refuses by name (E0212)", () => {
+  it("a non-constant argument refuses by name (E0213)", () => {
     expectCode(
       `struct Row[const N: i32] { xs: [f64; N] }
        fn main() -> i32 {
@@ -278,7 +278,7 @@ describe("const generics: the argument grammar", () => {
          let r: Row[n] = Row { xs: [0.0; 4] };
          return 0;
        }`,
-      "E0212",
+      "E0213",
     );
     expectError(
       `struct Row[const N: i32] { xs: [f64; N] }
@@ -291,7 +291,7 @@ describe("const generics: the argument grammar", () => {
     );
   });
 
-  it("a form the const-argument law cannot fold refuses in type position (E0212)", () => {
+  it("a form the const-argument law cannot fold refuses in type position (E0213)", () => {
     // The declaration-time walk: a constant expression in a type position
     // may read the literals, a const item, a const parameter, or arithmetic
     // over those — anything else (a string literal here) refuses with the
@@ -299,10 +299,10 @@ describe("const generics: the argument grammar", () => {
     // no use site ever instantiates.
     const source = 'struct Row[const N: i32] { xs: [f64; N * "x"] }\nfn main() -> i32 { 0 }';
     const message =
-      "this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0212)";
+      "this is not a constant form — a constant expression in a type position takes the literals, a const item, a const parameter, or arithmetic over those (E0213)";
     const hit = check(source).diagnostics.find((d) => d.message === message);
     assert.ok(hit !== undefined, `expected '${message}' in: ${JSON.stringify(check(source).diagnostics)}`);
-    assert.equal(hit.code, "E0212");
+    assert.equal(hit.code, "E0213");
     const start = source.indexOf('"x"');
     assert.equal(hit.start, start);
     assert.equal(hit.end, start + '"x"'.length);
@@ -316,7 +316,7 @@ describe("const generics: the argument grammar", () => {
          let r: Row[FLAG] = Row { xs: [0.0; 4] };
          return 0;
        }`,
-      "E0212",
+      "E0213",
     );
     expectError(
       `struct Row[const N: byte] { xs: [f64; N] }
@@ -328,14 +328,14 @@ describe("const generics: the argument grammar", () => {
     );
   });
 
-  it("a constant expression dividing by zero refuses (E0212), and an unpinned const parameter names the valve", () => {
+  it("a constant expression dividing by zero refuses (E0213), and an unpinned const parameter names the valve", () => {
     expectCode(
       `struct Row[const N: i32] { xs: [f64; N] }
        fn main() -> i32 {
          let r: Row[4 / 0] = Row { xs: [0.0; 4] };
          return 0;
        }`,
-      "E0212",
+      "E0213",
     );
     expectCode(
       `fn sumOf[const N: i32](xs: [f64; N]) -> f64 {
@@ -347,31 +347,31 @@ describe("const generics: the argument grammar", () => {
          let a: [f64; 3] = [1.0, 2.0, 3.0];
          return sumOf(a) == 6.0 ? 1 : 0;
        }`,
-      "E0225",
+      "E0226",
     );
   });
 
-  it("a const parameter declared over a non-scalar family refuses at the declaration (E0212)", () => {
+  it("a const parameter declared over a non-scalar family refuses at the declaration (E0213)", () => {
     expectCode(
       `fn f[const W: f64]() -> i32 { return 0; }
        fn main() -> i32 { return f[1.5](); }`,
-      "E0212",
+      "E0213",
     );
     expectCode(
       `fn f[const S: string]() -> i32 { return 0; }
        fn main() -> i32 { return f["x"](); }`,
-      "E0212",
+      "E0213",
     );
   });
 
-  it("a method cannot declare its own const parameter (E0212)", () => {
+  it("a method cannot declare its own const parameter (E0213)", () => {
     expectCode(
       `struct Tile { v: i32 }
        impl Tile {
          fn grow[const N: i32](self) -> i32 { return N; }
        }
        fn main() -> i32 { return 0; }`,
-      "E0212",
+      "E0213",
     );
   });
 
@@ -396,7 +396,7 @@ describe("const generics: the argument grammar", () => {
          let a: [i32; ZERO] = [1];
          return a[0];
        }`,
-      "E0212",
+      "E0213",
     );
   });
 });
@@ -526,7 +526,7 @@ describe("const generics: the width boundaries", () => {
           `fn take[const N: ${w.family}]() -> i64 { return 0; }
            fn main() -> i32 { return 0; }
            fn caller() -> i64 { return take[${over}]() as i64; }`,
-          "E0212",
+          "E0213",
         );
       }
     }
@@ -681,7 +681,7 @@ describe("const generics: enum positions", () => {
     expectCode(
       `${ENUM_GRID}
        fn main() -> i32 { return count(Grid.Part([1, 2, 3, 4])); }`,
-      "E0225",
+      "E0226",
     );
   });
 });

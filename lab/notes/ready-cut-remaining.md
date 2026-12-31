@@ -376,7 +376,7 @@ survey found no drift from this law.
 
 All four patterns are adopted on master: the owner-decision re-voice (the
 numeric surface record carries the neutral Decisions wording — the map's
-D12 row records it, nothing to do), the comment cure (the E0243 seed-gate
+D12 row records it, nothing to do), the comment cure (the E0307 seed-gate
 note and the codec Performance notes cured through the voice waves), the
 ledger voice (the walls-ledger voice wave landed, hashes/loads/verdicts
 byte-kept), and the de-numbering wave law (every retirement in the waves

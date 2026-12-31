@@ -197,7 +197,7 @@ command selects one with `--profile <name>` (`rho build`, `rho run`,
 `rho test`, `rho package`). A profile carries the same keys as `[build]` —
 `oom`, `initial-pages`, `max-pages`, `fixed-memory`, `stack-budget`,
 `module-name`, `dts`, `features`, `debug`, `overflow` — where `features = []`
-rejects every SIMD call at its site with E0300 (for engines without wasm
+rejects every SIMD call at its site with E0318 (for engines without wasm
 SIMD support) and `debug = true` compiles the `debug_assert` checks.
 `overflow = "trap"` keeps the `i32`/`i64` `+`/`-`/`*` overflow traps in a
 release build (the default `"wrap"` keeps wasm's silent wrap). The

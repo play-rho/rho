@@ -43,11 +43,11 @@ async function inScratch(body) {
 }
 
 describe("rho --explain", () => {
-  it("E0207 prints the registry entry: name, cause, fix, example, notes, reproducer and the page anchor", () => {
-    const entry = registryEntry("E0207");
-    const r = rho("--explain", "E0207");
+  it("E0208 prints the registry entry: name, cause, fix, example, notes, reproducer and the page anchor", () => {
+    const entry = registryEntry("E0208");
+    const r = rho("--explain", "E0208");
     assert.equal(r.status, 0);
-    assert.ok(r.stdout.includes("E0207 — type-error"), r.stdout);
+    assert.ok(r.stdout.includes("E0208 — type-error"), r.stdout);
     assert.ok(r.stdout.includes(entry.summary));
     assert.ok(r.stdout.includes("Cause:") && r.stdout.includes(entry.cause));
     assert.ok(r.stdout.includes("Fix:") && r.stdout.includes(entry.fix));
@@ -62,7 +62,7 @@ describe("rho --explain", () => {
     }
     // The reproducer prints as rho source, one line of the registry's snippet.
     assert.ok(r.stdout.includes(entry.repro.source.trim()));
-    assert.ok(r.stdout.includes(errorsAnchor("E0207")));
+    assert.ok(r.stdout.includes(errorsAnchor("E0208")));
     assert.ok(r.stdout.includes(ERRORS_PAGE));
   });
 
@@ -85,9 +85,9 @@ describe("rho --explain", () => {
   });
 
   it("a lowercase code is accepted: the code is case-insensitive on input", () => {
-    const r = rho("--explain", "w0201");
+    const r = rho("--explain", "w0002");
     assert.equal(r.status, 0);
-    assert.ok(r.stdout.startsWith("W0201 — naming-style"), r.stdout);
+    assert.ok(r.stdout.startsWith("W0002 — naming-style"), r.stdout);
   });
 
   it("an unallocated code refuses, naming the code, a close match and the reserved blocks", () => {
@@ -95,7 +95,9 @@ describe("rho --explain", () => {
     assert.equal(r.status, 2);
     assert.match(r.stderr, /error: unknown diagnostic code 'E9999'/);
     assert.match(r.stderr, /allocated codes: /);
-    assert.match(r.stderr, /reserved blocks: E04xx/);
+    // The E04 reserved block is gone (the renumber deleted it): the note
+    // names no reserved blocks.
+    assert.ok(!/reserved blocks/.test(r.stderr), r.stderr);
     // A near miss suggests the real code.
     const near = rho("--explain", "E020");
     assert.equal(near.status, 2);
@@ -110,7 +112,7 @@ describe("rho --explain", () => {
     assert.equal(help.status, 0);
     assert.match(help.stdout, /rho --explain <CODE>/);
     // One code only.
-    const extra = rho("--explain", "E0207", "E0236");
+    const extra = rho("--explain", "E0208", "E0300");
     assert.equal(extra.status, 2);
     assert.match(extra.stderr, /unexpected argument/);
   });
@@ -130,8 +132,8 @@ describe("rho check's code notes", () => {
       // page. A diagnostic's own secondary labels print as `note:` lines too
       // (the annotation this mismatch came from), so the count keys on the
       // code-link voice, which always names its code first.
-      assert.match(r.stderr, new RegExp(`note: E0207 type-error — ${ERRORS_PAGE}#E0207`));
-      assert.match(r.stderr, /rho --explain E0207/);
+      assert.match(r.stderr, new RegExp(`note: E0208 type-error — ${ERRORS_PAGE}#E0208`));
+      assert.match(r.stderr, /rho --explain E0208/);
       const notes = r.stderr.split("\n").filter((l) => /^note: [EW]\d{4} /.test(l));
       assert.equal(notes.length, 1, `one distinct code, one note:\n${notes.join("\n")}`);
       // The mismatch's own note rides the pretty diagnostic: the checker
@@ -152,14 +154,14 @@ describe("rho check's code notes", () => {
       writeFileSync(warn, "fn main() -> i32 {\n  let text_sub = 1;\n  text_sub\n}\n");
       const w = rho("check", warn);
       assert.equal(w.status, 0, `a warning passes: ${w.stderr}`);
-      assert.match(w.stderr, new RegExp(`note: W0201 naming-style — ${ERRORS_PAGE}#W0201`));
+      assert.match(w.stderr, new RegExp(`note: W0002 naming-style — ${ERRORS_PAGE}#W0002`));
 
       const broken = join(dir, "broken.rho");
       writeFileSync(broken, 'fn main() -> i32 {\n  let x: i32 = "s";\n  0\n}\n');
       const j = rho("check", "--diagnostics", "json", broken);
       assert.equal(j.status, 1);
       const parsed = JSON.parse(j.stdout);
-      assert.equal(parsed[0].code, "E0207");
+      assert.equal(parsed[0].code, "E0208");
       // Json mode keeps stdout pure and drops the CODE-LINK notes from
       // stderr (the pretty diagnostics themselves still print there, as
       // always — the diagnostic's own secondary labels with them).
@@ -211,14 +213,14 @@ describe("rho check's code notes", () => {
       const col = line.indexOf("tail_name") + 1;
       const r = rho("check", file);
       assert.equal(r.status, 1);
-      assert.match(r.stderr, new RegExp(`:2:${col}: error\\[E0207\\]`), "the header names the true deep column");
+      assert.match(r.stderr, new RegExp(`:2:${col}: error\\[E0208\\]`), "the header names the true deep column");
       assert.match(r.stderr, / \… \(\+\d+ chars\)$/m, "the clip names the omitted count");
       assert.ok(r.stderr.length < 4096, `the whole report is bounded, got ${r.stderr.length} chars`);
 
       const j = rho("check", "--diagnostics", "json", file);
       assert.equal(j.status, 1);
       const parsed = JSON.parse(j.stdout);
-      assert.equal(parsed[0].code, "E0207");
+      assert.equal(parsed[0].code, "E0208");
       assert.equal(parsed[0].line, 2);
       assert.equal(parsed[0].col, col, "the json form carries the full span");
       // The pretty leg of json mode clips the same way.

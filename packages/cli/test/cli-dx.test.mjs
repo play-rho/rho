@@ -426,7 +426,7 @@ describe("rho check error tally", () => {
       assert.doesNotMatch(result.stderr, /errors? in \d+ files?/);
       const parsed = JSON.parse(result.stdout);
       assert.equal(parsed.length, 1);
-      assert.equal(parsed[0].code, "E0207");
+      assert.equal(parsed[0].code, "E0208");
     }));
 
   it("a passing check prints no tally", () =>

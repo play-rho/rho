@@ -75,7 +75,7 @@ const SOURCE = [
   "pub fn echo(s: Shape) -> Shape { s }",
   // The Option record exercises a BOXED flavor (a string payload): the
   // scalar Option[i32] is an INLINE enum now and cannot cross the host
-  // boundary (E0222).
+  // boundary (E0223).
   "pub fn find(v: i32) -> Option[string] {",
   '  if v > 0 { Some("hit") } else { None }',
   "}",

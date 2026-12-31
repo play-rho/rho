@@ -17,7 +17,7 @@ import {
  * - the single spelling `g[a..b]` resolves the `get` overload taking the
  *   `Range` exactly as the bound spelling (`g[r]`) does — including the
  *   refusal: on an impl with no `Range` overload both spellings answer the
- *   byte-identical E0224;
+ *   byte-identical E0225;
  * - the multi-axis list `g[a..b, c..d]` — closed, stepped, reversed and
  *   inclusive components included — parses into the overload's
  *   `Array[Range]` shape, the same argument the method spelling's literal
@@ -30,7 +30,7 @@ import {
  *   existed, and the borrowing view itself still slices and re-slices;
  * - a bracket range on a type with no `Index` impl keeps the cannot-slice
  *   refusal, and the open forms keep the unset-endpoint value law in the
- *   overload reading (the same E0207 the method spelling's literal
+ *   overload reading (the same E0208 the method spelling's literal
  *   element answers);
  * - the trapping voice keeps its law: the overload's body reads through
  *   the builtin index and traps out of range per the index law through
@@ -211,7 +211,7 @@ describe("the bracket range spellings: the Slice-position law's overload reading
 
     // The same parity where the refusal is the overload set's own voice: an
     // impl whose `get` takes the arity (the Array[Range] door) but no Range
-    // refuses both spellings with the byte-identical E0224.
+    // refuses both spellings with the byte-identical E0225.
     const doorImpl = `
       struct Grid2 {
         cells: Array[i32],
@@ -241,8 +241,8 @@ describe("the bracket range spellings: the Slice-position law's overload reading
     `;
     const doorBound = check(`${doorImpl}\nfn main() -> i32 {\n  let g = Grid2 { cells: [1, 2, 3] };\n  let r = 0..1;\n  return g[r];\n}\n`);
     const doorLiteral = check(`${doorImpl}\nfn main() -> i32 {\n  let g = Grid2 { cells: [1, 2, 3] };\n  return g[0..1];\n}\n`);
-    const doorBoundHit = doorBound.diagnostics.find((d) => d.code === "E0224");
-    const doorLiteralHit = doorLiteral.diagnostics.find((d) => d.code === "E0224");
+    const doorBoundHit = doorBound.diagnostics.find((d) => d.code === "E0225");
+    const doorLiteralHit = doorLiteral.diagnostics.find((d) => d.code === "E0225");
     assert.ok(doorBoundHit !== undefined, "expected the overload mismatch on the bound spelling");
     assert.ok(doorLiteralHit !== undefined, "expected the overload mismatch on the literal spelling");
     assert.equal(doorLiteralHit.message, doorBoundHit.message, "the spellings must answer the same message");
@@ -271,7 +271,7 @@ describe("the bracket range spellings: the Slice-position law's overload reading
     expectExactError(
       "fn main() -> i32 {\n  let xs: Array[i32] = [1, 2, 3, 4];\n  let r = (0..4).step(2);\n  let _v = xs[r];\n  return 0;\n}\n",
       "a range value does not take a builtin index reading on an Array — the borrowing view is the two-bound spelling ('xs[start..end]', the open ends 'xs[..end]', 'xs[start..]', 'xs[..]' included), a stepped or reversed walk spells 'for v in <the range>' over the indices, and a bracket that answers a range value is the impl-Index overload surface ('fn get(self, r: Range) -> Item')",
-      "E0221",
+      "E0222",
     );
   });
 
@@ -279,7 +279,7 @@ describe("the bracket range spellings: the Slice-position law's overload reading
     expectExactError(
       "fn main() -> i32 {\n  let xs: Array[i32] = [1, 2, 3, 4];\n  let _v = xs[0..2, 1..3];\n  return 0;\n}\n",
       "an Array takes one index per bracket — write 'a[i]'; a nested read chains the brackets ('grid[i][j]'), and a comma list is the impl-Index overload surface",
-      "E0207",
+      "E0208",
     );
   });
 
@@ -308,7 +308,7 @@ describe("the bracket range spellings: the Slice-position law's overload reading
     expectExactError(
       "struct Blob {\n  n: i32,\n}\n\nfn main() -> i32 {\n  let b = Blob { n: 1 };\n  let _x = b[0..2];\n  return 0;\n}\n",
       "cannot slice a value of type 'Blob'; only an Array[T] or Bytes binding (or an existing slice) can be sliced",
-      "E0221",
+      "E0222",
     );
   });
 
@@ -340,9 +340,9 @@ describe("the bracket range spellings: the Slice-position law's overload reading
     `;
     const message =
       "a range with an unset endpoint has no iteration and no length outside a sized bracket — write both bounds ('a..b' or 'a..=b') as a value, or slice a sized collection with the open form ('xs[a..]')";
-    expectExactError(`${impl}\nfn main() -> i32 {\n  let g = Grid { cells: [1, 2, 3] };\n  return g[0..];\n}\n`, message, "E0207");
-    expectExactError(`${impl}\nfn main() -> i32 {\n  let g = Grid { cells: [1, 2, 3] };\n  return g[..1];\n}\n`, message, "E0207");
-    expectExactError(`${impl}\nfn main() -> i32 {\n  let g = Grid { cells: [1, 2, 3] };\n  return g[0..1, ..1];\n}\n`, message, "E0207");
+    expectExactError(`${impl}\nfn main() -> i32 {\n  let g = Grid { cells: [1, 2, 3] };\n  return g[0..];\n}\n`, message, "E0208");
+    expectExactError(`${impl}\nfn main() -> i32 {\n  let g = Grid { cells: [1, 2, 3] };\n  return g[..1];\n}\n`, message, "E0208");
+    expectExactError(`${impl}\nfn main() -> i32 {\n  let g = Grid { cells: [1, 2, 3] };\n  return g[0..1, ..1];\n}\n`, message, "E0208");
   });
 
   it("the range walk traps out of range per the index law, single and list spellings alike", async () => {
@@ -369,7 +369,7 @@ describe("the bracket range spellings: the Slice-position law's overload reading
       `${GRID}\nfn main() -> i32 {\n  let g = build();\n  let a = 0..2;\n  let b = 1..3;\n  return g[a, b];\n}\n`,
     );
     assert.equal(result.ok, false, "the arity overload set has no two-Range member");
-    const hit = result.diagnostics.find((d) => d.code === "E0224");
+    const hit = result.diagnostics.find((d) => d.code === "E0225");
     assert.ok(hit !== undefined, "expected the overload refusal");
     assert.equal(
       hit.message,
@@ -410,8 +410,8 @@ describe("the bracket range spellings: the Slice-position law's overload reading
     `;
     const literal = check(`${rangeOnly}\nfn main() -> i32 {\n  let g = build();\n  return g[0..2, 1..3];\n}\n`);
     const bound = check(`${rangeOnly}\nfn main() -> i32 {\n  let g = build();\n  return g[[0..2, 1..3]];\n}\n`);
-    const literalHit = literal.diagnostics.find((d) => d.code === "E0224");
-    const boundHit = bound.diagnostics.find((d) => d.code === "E0224");
+    const literalHit = literal.diagnostics.find((d) => d.code === "E0225");
+    const boundHit = bound.diagnostics.find((d) => d.code === "E0225");
     assert.ok(literalHit !== undefined, "expected the overload refusal on the list spelling");
     assert.ok(boundHit !== undefined, "expected the overload refusal on the bound literal list");
     assert.equal(literalHit.message, boundHit.message, "the spellings must answer the same message");
@@ -435,7 +435,7 @@ describe("the bracket range spellings: the Slice-position law's overload reading
     expectExactError(
       `${GRID}\nfn main() -> i32 {\n  let mut g = build();\n  g[0..2, 0..3] = 1;\n  return 0;\n}\n`,
       "no overload of 'Grid.set' takes 3 argument(s) beside the receiver; declared as 'Grid.set(i32, i32) -> unit' — give the arguments types one member takes, or declare the missing overload in the impl",
-      "E0224",
+      "E0225",
     );
     expectExactError(
       `${GRID}\nfn main() -> i32 {\n  let mut g = build();\n  g[0..2] = 1;\n  return 0;\n}\n`,

@@ -212,7 +212,7 @@ function legRunner(modules, tree) {
     },
     lints: () => {
       const r = api.check(LINT_SOURCE, { path: "perfcure2-lints.rho", lints: { all: true } });
-      const linted = r.diagnostics.filter((d) => d.code === "W0203" || d.code === "W0211").length;
+      const linted = r.diagnostics.filter((d) => d.code === "W0004" || d.code === "W0013").length;
       if (!r.ok) throw new Error("lints failed check");
       if (linted < 100) throw new Error(`lints leg went quiet: ${linted} lint sites`);
     },

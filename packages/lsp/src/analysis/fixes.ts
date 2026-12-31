@@ -85,7 +85,7 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     if (bareCtor !== null) fixes.push(bareCtor);
     const collectionInfo = collectionTypeInfoFix(doc, diagnostic);
     if (collectionInfo !== null) fixes.push(collectionInfo);
-    // W0210's opt-in range-loop conversion: the rule table's editor-only
+    // W0012's opt-in range-loop conversion: the rule table's editor-only
     // fix under the range-loop proof, re-derived against the current
     // buffer. The lint command never applies it; a failing proof (a grown
     // sequence, an aliased mutation, a comment in a rewritten region)
@@ -169,7 +169,7 @@ function declarationInsertOffset(doc: AnalysisDoc, name: string): number | undef
 }
 
 /**
- * The export-closure diagnostics' two quick fixes (E0240 — a type an export
+ * The export-closure diagnostics' two quick fixes (E0304 — a type an export
  * reaches that is not pub): "make 'T' pub" (the type joins the export
  * surface through the closure) and "add #[export] to 'T'" (the type joins
  * the annotated surface explicitly — the edit spells the `pub` the attribute
@@ -178,7 +178,7 @@ function declarationInsertOffset(doc: AnalysisDoc, name: string): number | undef
  * fix here (the message still names it and its path).
  */
 function exportClosureFixes(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix[] {
-  if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0240") return [];
+  if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0304") return [];
   const name = diagnostic.data.name;
   if (name === undefined) return [];
   const at = declarationInsertOffset(doc, name);
@@ -201,13 +201,13 @@ function exportClosureFixes(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickF
 }
 
 /**
- * The #[export]-on-a-non-pub-item fix (E0238): "make 'T' pub" — the
+ * The #[export]-on-a-non-pub-item fix (E0302): "make 'T' pub" — the
  * attribute then marks a pub item and compiles. The diagnostic's other
  * repair (drop the attribute) is a deletion the author spells; the pub
  * insertion is the one that keeps the export the author asked for.
  */
 function exportAttrPubFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0238") return null;
+  if (diagnostic.data?.fix !== "make-pub" || diagnostic.code !== "E0302") return null;
   const name = diagnostic.data.name;
   if (name === undefined) return null;
   const at = declarationInsertOffset(doc, name);
@@ -220,12 +220,12 @@ function exportAttrPubFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
   };
 }
 
-/** The E0223 refusal's annotation clause: `('let xs: Array[i32] = Array.new()')`. */
+/** The E0224 refusal's annotation clause: `('let xs: Array[i32] = Array.new()')`. */
 const COLLECTION_TYPE_INFO_ANNOTATION = /'let \w+: ((?:Array|Map|Set)\[[^\]]+\]) =/;
 
 /**
  * The `let` whose un-annotated initializer covers `offset` — the shape the
- * E0223 quick fix edits. Blocks recurse through the statement carriers the
+ * E0224 quick fix edits. Blocks recurse through the statement carriers the
  * language nests them in (while, for, if branches, match arms, block and
  * closure tails); the diagnostic's own offset anchors the walk.
  */
@@ -315,7 +315,7 @@ function findUntypedLetCovering(module: Module, offset: number): LetStmt | undef
 }
 
 /**
- * The E0223 quick fix: the type-less collection constructor or empty literal
+ * The E0224 quick fix: the type-less collection constructor or empty literal
  * under a `let` takes the annotation the diagnostic's own example spells
  * (`let xs: Array[i32] = Array.new()`), inserted at the binding name's end.
  * The edit always compiles — the annotation is exactly the expectation the
@@ -325,7 +325,7 @@ function findUntypedLetCovering(module: Module, offset: number): LetStmt | undef
  * repairs (explicit type arguments, a fill value) are hand spellings.
  */
 function collectionTypeInfoFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "E0223") return null;
+  if (diagnostic.code !== "E0224") return null;
   const match = COLLECTION_TYPE_INFO_ANNOTATION.exec(diagnostic.message);
   if (match === null) return null;
   const annotation = match[1]!;
@@ -344,7 +344,7 @@ function collectionTypeInfoFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): Qui
 }
 
 /**
- * The W0203 quick fix: the diagnostic spans exactly the removable text (the
+ * The W0004 quick fix: the diagnostic spans exactly the removable text (the
  * ` as T` suffix of the cast), so the fix is a plain deletion of that range.
  * The edit always yields compiling code — the checker fired only where the
  * implicit widening absorbs the removal — and it carries no text rewrite a
@@ -365,7 +365,7 @@ function redundantCastFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix
  * compiler's own mechanical fix (the table's carried fix, computed once in
  * the shared lint pass), and this builds the code action from it — the
  * editor's edit IS `rho lint --fix`'s edit, byte for byte. Only a fix the
- * table declares `carried` qualifies; an editor-only fix (W0210's
+ * table declares `carried` qualifies; an editor-only fix (W0012's
  * conversion) and a rule whose dedicated builder answered first get
  * nothing here.
  */
@@ -375,7 +375,7 @@ function carriedEditsFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix 
   const carried = code !== undefined ? lintCarriedFix(code) : undefined;
   if (carried === undefined) return null;
   // The dedicated builders (the cast deletion, the doc skeleton) answer for
-  // their rules first; the carried branch serves the rest (W0211).
+  // their rules first; the carried branch serves the rest (W0013).
   if (code === lintCode("redundant-widening-cast") || code === lintCode("missing-doc")) {
     return null;
   }
@@ -389,7 +389,7 @@ function carriedEditsFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix 
 }
 
 /**
- * W0210's opt-in range-loop conversion, the rule table's editor-only fix
+ * W0012's opt-in range-loop conversion, the rule table's editor-only fix
  * under the `range-loop` proof: the compiler's
  * `rangeLoopConversionEdits` re-derives the strict proof over the CURRENT
  * buffer (a stale diagnostic over an edited loop finds no hit) and hands
@@ -429,7 +429,7 @@ function rangeLoopFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | n
 }
 
 /**
- * The W0207 quick fix: the diagnostic spans exactly the qualified path
+ * The W0008 quick fix: the diagnostic spans exactly the qualified path
  * (`Option.Some`, `Result.Err`), so the fix rewrites the path only — the
  * `Base.` head is deleted and the bare variant name stays untouched, together
  * with every argument, payload field and surrounding expression. The edit
@@ -441,7 +441,7 @@ function rangeLoopFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | n
  * diagnostic or a three-segment path refuses.
  */
 function bareCtorFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
-  if (diagnostic.code !== "W0207") return null;
+  if (diagnostic.code !== "W0008") return null;
   const base = diagnostic.data?.base;
   const variant = diagnostic.data?.variant;
   if (base === undefined || variant === undefined) return null;
@@ -473,7 +473,7 @@ function bareCtorFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | nu
 }
 
 /**
- * The W0208 quick fix: insert the doc paragraph skeleton directly above the
+ * The W0010 quick fix: insert the doc paragraph skeleton directly above the
  * item, indented like it. The edit always yields compiling code — a comment
  * line above a declaration changes nothing the parser sees — and the lint
  * goes quiet the moment the author's own paragraph replaces the skeleton.
@@ -501,7 +501,7 @@ function missingDocFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | 
 }
 
 /**
- * The fix for the E0226 refusals whose repair is the same edit — the callee
+ * The fix for the E0227 refusals whose repair is the same edit — the callee
  * takes no list (`f[T](x)` on a non-generic function or an overload set): delete
  * the whole `[...]` group that follows the callee. The edit only happens when
  * the tokens really spell `name[...](` — a stale diagnostic or an ordinary
@@ -533,7 +533,7 @@ function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | n
 }
 
 /**
- * The E0230 no-method refusal whose hint names exactly one imported unit's
+ * The E0231 no-method refusal whose hint names exactly one imported unit's
  * free function (`'text.split' is a free function of an imported unit; call
  * it qualified with the receiver first: 'text.split(b, ...)'`): the dot call
  * rewrites into that qualified call — the receiver becomes argument 1, the
@@ -727,8 +727,8 @@ function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string)
 }
 
 /**
- * The fix for a naming warning — the checker's W0201 and the server's own
- * camelCase lint (W0212): rename the declaration to the spelling the warning
+ * The fix for a naming warning — the checker's W0002 and the server's own
+ * camelCase lint (W0014): rename the declaration to the spelling the warning
  * itself suggests (`(write 'textSub')`), every reference inside the document
  * included, through the same rename machinery the interactive rename runs on
  * (`renameEditsAt` — file-local references, declaration first).

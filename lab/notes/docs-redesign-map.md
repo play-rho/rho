@@ -216,7 +216,7 @@ it. No page answers a question another page owns.
 | How does the language work — learning | `/docs/guide/` | `/docs/migration/` for arrivals |
 | How does the language work — precise | `spec/reference/*` (+ `spec/overview.md` tour; the site renders the tour) | `/docs/cheatsheet/` for shapes only |
 | What does this std/library function do | the unit's `///` doc comments → `/std/<unit>/`, `/api/`, `/libs/*` | deep material: `spec/reference/stdlib.md` |
-| What does E0207 mean | the diagnostic registry → `docs/errors.md` + `/docs/errors/` (one registry, two renders) | `rho --explain`, `rho check` anchors, LSP links |
+| What does E0208 mean | the diagnostic registry → `docs/errors.md` + `/docs/errors/` (one registry, two renders) | `rho --explain`, `rho check` anchors, LSP links |
 | How do I structure a project, manage deps | `/docs/modules/` | the law: `spec/reference/modules.md`; tool view: `packages/resolver/README.md` |
 | How do I cross the JS boundary | `/docs/interop/` | the contract: `spec/abi.md`; wire protocol: `packages/runtime/README.md` |
 | How do I publish; where does it run | `/docs/publishing/` | matrices: `docs/hosts.md`, `docs/engine-matrix.md` |

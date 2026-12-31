@@ -1,6 +1,6 @@
 // The SIMD-off build's claims: a build whose features list is the EXACT
 // empty list ([] — simdSurfaceEnabled's spelled-default law) rejects every
-// SIMD spelling the typed and raw surfaces own through the E0300 gate at
+// SIMD spelling the typed and raw surfaces own through the E0318 gate at
 // the use site, and a scalar program compiles to a module whose rho_abi
 // section records NO feature — the recording is per byte, so an empty
 // record is the claim that no v128 byte slipped into the module.

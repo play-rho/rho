@@ -93,22 +93,22 @@ describe("the handle face: the mode spellings", () => {
     assert.equal(enumBare.capabilities.includes("handles"), false, "an enum never takes the face");
   });
 
-  it("the handle spelling on an enum or a value struct refuses (E0238); the face on a function refuses", () => {
+  it("the handle spelling on an enum or a value struct refuses (E0302); the face on a function refuses", () => {
     const onEnum = compile("#[export(handle)]\npub enum C { A, B }\nfn main() -> i32 { 0 }\n");
     assert.equal(onEnum.ok, false);
-    const enumHit = onEnum.diagnostics.find((d) => d.code === "E0238");
+    const enumHit = onEnum.diagnostics.find((d) => d.code === "E0302");
     assert.ok(enumHit, JSON.stringify(onEnum.diagnostics.map((d) => d.code)));
     assert.match(enumHit!.message, /an enum's instances are tagged values/);
 
     const onValue = compile("#[export(handle)]\npub value struct V { a: i32 }\nfn main() -> i32 { 0 }\n");
     assert.equal(onValue.ok, false);
-    const valueHit = onValue.diagnostics.find((d) => d.code === "E0238");
+    const valueHit = onValue.diagnostics.find((d) => d.code === "E0302");
     assert.ok(valueHit, JSON.stringify(onValue.diagnostics.map((d) => d.code)));
     assert.match(valueHit!.message, /no pointer to hold/);
 
     const onFn = compile("#[export(handle)]\npub fn f() -> i32 { 0 }\nfn main() -> i32 { f() }\n");
     assert.equal(onFn.ok, false);
-    const fnHit = onFn.diagnostics.find((d) => d.code === "E0238");
+    const fnHit = onFn.diagnostics.find((d) => d.code === "E0302");
     assert.ok(fnHit, JSON.stringify(onFn.diagnostics.map((d) => d.code)));
     assert.match(fnHit!.message, /the face form names a TYPE's crossing/);
   });
@@ -153,7 +153,7 @@ describe("the handle face: the method exports", () => {
     assert.equal(abi.types.length, 1, "the exported-type table carries the face's struct");
   });
 
-  it("the fn-value position law (E0248) and the invoke-set law (E0249) hold on the face's methods", () => {
+  it("the fn-value position law (E0312) and the invoke-set law (E0313) hold on the face's methods", () => {
     const fnParam = compile([
       "#[export(handle)]",
       "pub struct B { n: i32 }",
@@ -163,7 +163,7 @@ describe("the handle face: the method exports", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.equal(fnParam.ok, false);
-    assert.ok(fnParam.diagnostics.some((d) => d.code === "E0248"), JSON.stringify(fnParam.diagnostics.map((d) => d.code)));
+    assert.ok(fnParam.diagnostics.some((d) => d.code === "E0312"), JSON.stringify(fnParam.diagnostics.map((d) => d.code)));
 
     // The invoke-set law's own place is the extern side (an fn parameter is
     // legal only there); on the face's methods, ANY fn-typed parameter
@@ -178,7 +178,7 @@ describe("the handle face: the method exports", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.equal(badCallback.ok, false);
-    assert.ok(badCallback.diagnostics.some((d) => d.code === "E0248"), JSON.stringify(badCallback.diagnostics.map((d) => d.code)));
+    assert.ok(badCallback.diagnostics.some((d) => d.code === "E0312"), JSON.stringify(badCallback.diagnostics.map((d) => d.code)));
   });
 
   it("a private method stays internal; a trait impl's methods never join the face", () => {
@@ -196,7 +196,7 @@ describe("the handle face: the method exports", () => {
     assert.equal(abi.exports.some((e) => e.name === "B.hidden"), false);
   });
 
-  it("the class's own member namespace: dispose and a field-spelled method refuse (E0239)", () => {
+  it("the class's own member namespace: dispose and a field-spelled method refuse (E0303)", () => {
     const dispose = compile([
       "#[export(handle)]",
       "pub struct D { a: i32 }",
@@ -206,7 +206,7 @@ describe("the handle face: the method exports", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.equal(dispose.ok, false);
-    const disposeHit = dispose.diagnostics.find((d) => d.code === "E0239");
+    const disposeHit = dispose.diagnostics.find((d) => d.code === "E0303");
     assert.ok(disposeHit, JSON.stringify(dispose.diagnostics.map((d) => d.code)));
     assert.match(disposeHit!.message, /the handle face's own member/);
 
@@ -219,7 +219,7 @@ describe("the handle face: the method exports", () => {
       "fn main() -> i32 { 0 }",
     ].join("\n"));
     assert.equal(field.ok, false);
-    const fieldHit = field.diagnostics.find((d) => d.code === "E0239");
+    const fieldHit = field.diagnostics.find((d) => d.code === "E0303");
     assert.ok(fieldHit, JSON.stringify(field.diagnostics.map((d) => d.code)));
     assert.match(fieldHit!.message, /collides with the struct's own field/);
   });

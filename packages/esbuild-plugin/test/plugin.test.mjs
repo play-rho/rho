@@ -95,7 +95,7 @@ describe("@play-rho/esbuild-plugin", () => {
           const text = err.errors.map((e) => e.text).join("\n");
           assert.match(text, /bad\.rho does not compile:/);
           // The diagnostic names the file, the line:col and the caret line.
-          assert.match(text, /bad\.rho:6:3: error\[E0207\]: undefined variable 'nope'/);
+          assert.match(text, /bad\.rho:6:3: error\[E0208\]: undefined variable 'nope'/);
           assert.match(text, /6 \|   nope\n/);
           // And it is the compiler's diagnostic VERBATIM: byte-for-byte the
           // shared formatter's answer (the same string `rho check` and the
@@ -298,7 +298,7 @@ describe("@play-rho/esbuild-plugin", () => {
     }
   });
 
-  it("features: [] rejects every SIMD call at its site with E0300; the listed tier compiles", async () => {
+  it("features: [] rejects every SIMD call at its site with E0318; the listed tier compiles", async () => {
     const out = outDir("simd");
     try {
       const dir = join(out, "src");
@@ -322,7 +322,7 @@ describe("@play-rho/esbuild-plugin", () => {
         esbuild.build({ ...common, plugins: [rhoEsbuildPlugin({ features: [] })] }),
         (err) => {
           const text = err.errors.map((e) => e.text).join("\n");
-          assert.match(text, /E0300/);
+          assert.match(text, /E0318/);
           return true;
         },
       );

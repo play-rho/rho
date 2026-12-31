@@ -258,13 +258,13 @@ describe("float specials and literal pins", () => {
   });
 
   it("refuses the literal 1e309: the fit law names the neighbors (the run's inf comes from a division)", async () => {
-    // The literal fit law (E0208): a literal that rounds to infinity refuses
+    // The literal fit law (E0209): a literal that rounds to infinity refuses
     // instead of compiling to it — the printed `inf` values come from
     // runtime arithmetic (`1.0 / 0.0` above), where the engine's IEEE law
     // answers.
     const result = compile("fn main() -> i32 {\nprintln(1e309);\n}\n");
     assert.equal(result.ok, false, JSON.stringify(result.diagnostics));
-    const hit = result.diagnostics.find((d) => d.code === "E0208");
+    const hit = result.diagnostics.find((d) => d.code === "E0209");
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics));
     assert.equal(
       hit.message,
@@ -404,7 +404,7 @@ describe("format specs: flags, types, dynamic parts", () => {
         const src = `fn main() -> i32 {\n  let s = "\${${value}:${spec}}";\n  return 0;\n}\n`;
         const res = check(src);
         assert.equal(res.ok, false, `${value} with ${spec} must be refused`);
-        assert.ok(res.diagnostics.some((d) => d.code === "E0207"), JSON.stringify(res.diagnostics));
+        assert.ok(res.diagnostics.some((d) => d.code === "E0208"), JSON.stringify(res.diagnostics));
       }
     }
     // A precision truncates a string but not a bool or char.
@@ -412,7 +412,7 @@ describe("format specs: flags, types, dynamic parts", () => {
       const src = `fn main() -> i32 {\n  let s = "\${${value}:.2}";\n  return 0;\n}\n`;
       const res = check(src);
       assert.equal(res.ok, false, `${value} with .2 must be refused`);
-      assert.ok(res.diagnostics.some((d) => d.code === "E0207"), JSON.stringify(res.diagnostics));
+      assert.ok(res.diagnostics.some((d) => d.code === "E0208"), JSON.stringify(res.diagnostics));
     }
   });
 
@@ -430,7 +430,7 @@ describe("format specs: flags, types, dynamic parts", () => {
   it("refuses grouping on bool", () => {
     const res = check('fn main() -> i32 {\n  let t = true;\n  let s = "${t:,}";\n  return 0;\n}\n');
     assert.equal(res.ok, false);
-    assert.ok(res.diagnostics.some((d) => d.code === "E0207" && d.message.includes("grouping")));
+    assert.ok(res.diagnostics.some((d) => d.code === "E0208" && d.message.includes("grouping")));
   });
 
   it("prefixes the radix form with # on the integer types", async () => {
@@ -452,13 +452,13 @@ describe("format specs: flags, types, dynamic parts", () => {
       const src = `fn main() -> i32 {\n  let x = 255;\n  let s = "\${x:${spec}}";\n  return 0;\n}\n`;
       const res = check(src);
       assert.equal(res.ok, false, `${spec} must be refused`);
-      assert.ok(res.diagnostics.some((d) => d.code === "E0207"), JSON.stringify(res.diagnostics));
+      assert.ok(res.diagnostics.some((d) => d.code === "E0208"), JSON.stringify(res.diagnostics));
     }
     for (const value of ["255.0", 'true']) {
       const src = `fn main() -> i32 {\n  let v = ${value};\n  let s = "\${v:#x}";\n  return 0;\n}\n`;
       const res = check(src);
       assert.equal(res.ok, false, `#x on ${value} must be refused`);
-      assert.ok(res.diagnostics.some((d) => d.code === "E0207"), JSON.stringify(res.diagnostics));
+      assert.ok(res.diagnostics.some((d) => d.code === "E0208"), JSON.stringify(res.diagnostics));
     }
   });
 
@@ -498,10 +498,10 @@ describe("format specs: flags, types, dynamic parts", () => {
   it("refuses the exponent types on integers and the radix types on floats", () => {
     const eOnInt = check('fn main() -> i32 {\n  let x = 1;\n  let s = "${x:e}";\n  return 0;\n}\n');
     assert.equal(eOnInt.ok, false);
-    assert.ok(eOnInt.diagnostics.some((d) => d.code === "E0207"));
+    assert.ok(eOnInt.diagnostics.some((d) => d.code === "E0208"));
     const radixOnFloat = check('fn main() -> i32 {\n  let v = 1.0;\n  let s = "${v:x}";\n  return 0;\n}\n');
     assert.equal(radixOnFloat.ok, false);
-    assert.ok(radixOnFloat.diagnostics.some((d) => d.code === "E0207"));
+    assert.ok(radixOnFloat.diagnostics.some((d) => d.code === "E0208"));
   });
 
   it("rounds the exact scientific digits with a precision", async () => {
@@ -554,11 +554,11 @@ describe("format specs: flags, types, dynamic parts", () => {
       'fn main() -> i32 {\n  let w = 1.5;\n  let s = "${7:${w}}";\n  return 0;\n}\n',
     );
     assert.equal(wide.ok, false);
-    assert.ok(wide.diagnostics.some((d) => d.code === "E0207" && d.message.includes("width")));
+    assert.ok(wide.diagnostics.some((d) => d.code === "E0208" && d.message.includes("width")));
     const precise = check(
       'fn main() -> i32 {\n  let p = "x";\n  let s = "${1.0:.${p}}";\n  return 0;\n}\n',
     );
     assert.equal(precise.ok, false);
-    assert.ok(precise.diagnostics.some((d) => d.code === "E0207" && d.message.includes("precision")));
+    assert.ok(precise.diagnostics.some((d) => d.code === "E0208" && d.message.includes("precision")));
   });
 });

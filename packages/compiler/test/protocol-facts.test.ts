@@ -13,7 +13,7 @@ import type { IrInstr } from "../src/ir.js";
  * the ordering operators admitted in a body bounded by the union alone;
  * an associated type bound to a lane family and operators on
  * projection-typed values; the refusal of two user traits declaring one
- * method name for one type (E0230); the protocol member names enumerated
+ * method name for one type (E0231); the protocol member names enumerated
  * against the operator traits' method names and the builtin method
  * tables, per compute type; a receiverless member called through a
  * bounded parameter; the tag-dispatch pin — a match whose scrutinee folds
@@ -182,12 +182,12 @@ describe("numeric protocol facts: the language substrate", () => {
     `);
     assert.equal(res.ok, false, "the non-conforming binding must refuse");
     assert.ok(
-      res.diagnostics.some((d) => d.code === "E0230" && d.message.includes("does not implement 'Arith'")),
+      res.diagnostics.some((d) => d.code === "E0231" && d.message.includes("does not implement 'Arith'")),
       JSON.stringify(res.diagnostics.map((d) => [d.code, d.message])),
     );
   });
 
-  it("two user traits declaring one method name for one type refuse E0230", () => {
+  it("two user traits declaring one method name for one type refuse E0231", () => {
     expectExact(
       `
       trait A { fn m(self) -> i32; }
@@ -198,7 +198,7 @@ describe("numeric protocol facts: the language substrate", () => {
       fn main() -> i32 { return 0; }
     `,
       "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
-      "E0230",
+      "E0231",
     );
   });
 
@@ -248,7 +248,7 @@ describe("numeric protocol facts: the language substrate", () => {
       fn main() -> i32 { return tagOf[bool](); }
     `,
       "'bool' does not implement 'Dtype' (bound of parameter 'T' in 'tagOf')",
-      "E0230",
+      "E0231",
     );
   });
 });
@@ -277,7 +277,7 @@ describe("numeric protocol facts: the member-name disjointness", () => {
   });
 
   it("per compute type, no protocol member name is a builtin method name of that type", () => {
-    // The record's law is per type (the E0230 name law is per type): the
+    // The record's law is per type (the E0231 name law is per type): the
     // builtin method surfaces of the NUMERIC receivers — f64, f32, i32 and
     // i64 carry method tables; u32 and u64 carry none — match none of the
     // protocol's member names. Collection receivers are other types and

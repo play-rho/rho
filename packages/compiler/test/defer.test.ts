@@ -30,7 +30,7 @@ import type { Diagnostic } from "../src/span.js";
  */
 
 /** Compile failure with one diagnostic carrying `message` exactly, its code `code`. */
-function expectExactError(source: string, message: string, code = "E0207"): Diagnostic {
+function expectExactError(source: string, message: string, code = "E0208"): Diagnostic {
   const result = check(source);
   assert.equal(result.ok, false, `expected the program to be refused: ${source}`);
   const hit = result.diagnostics.find((d) => d.message === message);
@@ -437,7 +437,7 @@ describe("defer: the async frame law", () => {
         "fn main() -> i32 { return 0; }",
       ].join("\n"),
       "'defer' has no form inside an async fn — a suspension ends the step's frame, so the registration would neither fire at the completion nor keep its captured operands; run the effect before the await or inside the completion's continuation",
-      "E0252",
+      "E0316",
     );
     // The span covers the whole defer statement, semicolon included.
     assert.equal(hit.start, 70, "the span opens at the 'defer' keyword");

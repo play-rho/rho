@@ -286,7 +286,7 @@ describe("run: the failure law", () => {
   });
 
   it("a compile warning rides a good run in diagnostics", async () => {
-    // The naming lint (W0201): an underscore in a function name warns.
+    // The naming lint (W0002): an underscore in a function name warns.
     const ran = await run("fn helper_one() -> i32 { 1 }\nfn main() -> i32 { helper_one() }");
     assert.equal(ran.ok, true, ran.error);
     assert.ok(ran.diagnostics.length > 0);

@@ -142,12 +142,12 @@ describe("impl block bounds", () => {
         return b.v.plusOne();
       }
       `,
-      "E0230",
+      "E0231",
       "is not defined for 'Acc[Cell2]'",
     );
   });
 
-  it("refuses a non-carrying instance's call naming the missing bound and the block (E0254)", () => {
+  it("refuses a non-carrying instance's call naming the missing bound and the block (E0237)", () => {
     expectError(
       `
       trait Dtype {
@@ -171,7 +171,7 @@ describe("impl block bounds", () => {
         return a.tag();
       }
       `,
-      "E0254",
+      "E0237",
       "'Cell2' does not implement 'Dtype', so 'impl[T: Dtype] NdArray[T]' — which declares 'tag' — is no candidate for this instance",
     );
     expectError(
@@ -201,12 +201,12 @@ describe("impl block bounds", () => {
         return a.tag();
       }
       `,
-      "E0254",
+      "E0237",
       "'Cell2' does not implement 'Dtype', so 'impl[T: Dtype] Show2 for NdArray[T]' — which declares 'tag' — is no candidate for this instance",
     );
   });
 
-  it("refuses E0254 through a generic instantiation at the call inside the generic", () => {
+  it("refuses E0237 through a generic instantiation at the call inside the generic", () => {
     const decls = `
       trait Dtype { fn tag(self) -> i32; }
       impl Dtype for i32 { fn tag(self) -> i32 { return 1; } }
@@ -230,10 +230,10 @@ describe("impl block bounds", () => {
       }`;
     const res = check(source);
     assert.equal(res.ok, false, "the instantiation's call inside the generic must refuse");
-    const hit = res.diagnostics.find((d) => d.code === "E0254");
+    const hit = res.diagnostics.find((d) => d.code === "E0237");
     assert.ok(
       hit !== undefined,
-      `expected an E0254 diagnostic, got: ${JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`))}`,
+      `expected an E0237 diagnostic, got: ${JSON.stringify(res.diagnostics.map((d) => `${d.code}: ${d.message}`))}`,
     );
     assert.equal(
       hit.message,
@@ -246,7 +246,7 @@ describe("impl block bounds", () => {
     );
   });
 
-  it("keeps the E0254 voice one diagnostic per call site", () => {
+  it("keeps the E0237 voice one diagnostic per call site", () => {
     const res = check(`
       trait Dtype {
         fn tag(self) -> i32;
@@ -269,11 +269,11 @@ describe("impl block bounds", () => {
         return a.tag();
       }
     `);
-    const e0253 = res.diagnostics.filter((d) => d.code === "E0254");
-    assert.equal(e0253.length, 1, `expected exactly one E0254, got ${e0253.length}`);
+    const e0253 = res.diagnostics.filter((d) => d.code === "E0237");
+    assert.equal(e0253.length, 1, `expected exactly one E0237, got ${e0253.length}`);
   });
 
-  it("refuses a bounded and an unbounded trait impl of one head (E0207, naming both)", () => {
+  it("refuses a bounded and an unbounded trait impl of one head (E0208, naming both)", () => {
     expectError(
       `
       trait Fold { }
@@ -283,12 +283,12 @@ describe("impl block bounds", () => {
       trait Show2 { fn tag(self) -> i32; }
       fn main() -> i32 { return 0; }
       `,
-      "E0207",
+      "E0208",
       "two impls of trait 'Show2' for 'Box[T]' overlap",
     );
   });
 
-  it("refuses two bounded impls whose bounds coincide (E0207)", () => {
+  it("refuses two bounded impls whose bounds coincide (E0208)", () => {
     expectError(
       `
       trait Fold { }
@@ -297,7 +297,7 @@ describe("impl block bounds", () => {
       impl[T: Fold] Box[T] { fn b(self) -> i32 { return 2; } }
       fn main() -> i32 { return 0; }
       `,
-      "E0207",
+      "E0208",
       "spell the same pattern",
     );
   });
@@ -339,7 +339,7 @@ describe("impl block bounds", () => {
     assert.equal(live, 0);
   });
 
-  it("refuses the same method name on two blocks whose bounds differ (E0230, blocks do not overload)", () => {
+  it("refuses the same method name on two blocks whose bounds differ (E0231, blocks do not overload)", () => {
     expectError(
       `
       trait Fold { }
@@ -349,7 +349,7 @@ describe("impl block bounds", () => {
       impl[T: Tag] Box[T] { fn a(self) -> i32 { return 2; } }
       fn main() -> i32 { return 0; }
       `,
-      "E0230",
+      "E0231",
       "method 'a' is declared by two impl blocks of 'Box' whose bounds differ",
     );
   });
@@ -362,7 +362,7 @@ describe("impl block bounds", () => {
       impl[X: Fold] Box[X] { fn a(self) -> i32 { return 1; } }
       fn main() -> i32 { return 0; }
       `,
-      "E0230",
+      "E0231",
       "the impl block's parameter list binds the type's parameters",
     );
     expectError(
@@ -372,7 +372,7 @@ describe("impl block bounds", () => {
       impl[T: Fold] Box[i32] { fn a(self) -> i32 { return 1; } }
       fn main() -> i32 { return 0; }
       `,
-      "E0230",
+      "E0231",
       "the impl block's parameter list binds a generic type's parameters",
     );
     expectError(
@@ -382,7 +382,7 @@ describe("impl block bounds", () => {
       impl[T: Fold] Plain { fn a(self) -> i32 { return 1; } }
       fn main() -> i32 { return 0; }
       `,
-      "E0230",
+      "E0231",
       "the impl block's parameter list binds a generic type's parameters",
     );
   });
@@ -399,7 +399,7 @@ describe("impl block bounds", () => {
     );
   });
 
-  it("keeps the declaration's own bound law at the instantiation (E0230)", () => {
+  it("keeps the declaration's own bound law at the instantiation (E0231)", () => {
     expectError(
       `
       trait Fold { }
@@ -410,7 +410,7 @@ describe("impl block bounds", () => {
         return 0;
       }
       `,
-      "E0230",
+      "E0231",
       "'Cell2' does not implement 'Fold' (bound of parameter 'T' in 'Box')",
     );
   });
