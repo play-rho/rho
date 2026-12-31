@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile, instantiateRho } from "../src/index.js";
+import { check, compile, instantiateRho } from "../src/index.js";
 import type { IrModule } from "../src/ir.js";
 
 /**
@@ -603,5 +603,155 @@ describe("inline enums: the two-layout law", () => {
     `,
       21 + 9 - 1,
     );
+  });
+});
+
+describe("inline enums: the embedded guarded capture", () => {
+  // The shapes the type law allows: a value struct (through any finite
+  // depth of value-struct members) over a guarded inline enum, captured
+  // whole by an ordinary closure. The env span owns the group's words, so
+  // the closure drop arm releases every embedded handle word depth-first
+  // under its own group's tag — the uncured tree leaked the Node here
+  // (live == 1 after main) whenever the closure read no enum member, and
+  // dropped it early (before a second read) when it did. `runMain`'s
+  // zero-live pin plus the RC balance are the leak law.
+
+  it("releases a captured struct's embedded payload the closure never reads", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let cap = Cap { e: Hold.Some(Node { v: 7 }), n: 3 };
+        let f = fn() -> i32 { return cap.n; };
+        return f() + f();
+      }
+    `,
+      6,
+    );
+  });
+
+  it("releases a nested capture's embedded payload depth-first", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      value struct Outer { cap: Cap, m: i32 }
+      fn main() -> i32 {
+        let o = Outer { cap: Cap { e: Hold.Some(Node { v: 11 }), n: 3 }, m: 1 };
+        let f = fn() -> i32 { return o.cap.n + o.m; };
+        return f();
+      }
+    `,
+      4,
+    );
+  });
+
+  it("releases a mut capture's cell-held embedded payload", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let mut cap = Cap { e: Hold.Some(Node { v: 7 }), n: 3 };
+        let f = fn() -> i32 { return cap.n; };
+        let a = f();
+        let b = f();
+        return a * 100 + b;
+      }
+    `,
+      303,
+    );
+  });
+
+  it("keeps the loop's per-iteration reads balanced", async () => {
+    await runMain(
+      `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let cap = Cap { e: Hold.Some(Node { v: 3 }), n: 3 };
+        let f = fn() -> i32 {
+          return match cap.e {
+            Hold.Some(node) => node.v,
+            Hold.None => 0,
+            Hold.Pair(w) => w as i32,
+          };
+        };
+        let mut acc = 0;
+        for mut i in 0..5 {
+          acc += f();
+        }
+        return acc;
+      }
+    `,
+      15,
+    );
+  });
+
+  // The positive-value pin with the drop count: two reads of the captured
+  // enum through the closure — each read's copy takes its own count (the
+  // embedded copy bump), the copy's release consumes it, and the env's
+  // death releases the env's own — so the values stay exact, the handle
+  // dies exactly once (one NODE-DROP, at the env's death), and a second
+  // read answers the still-live payload.
+  it("reads the captured enum exactly twice and drops the payload once", async () => {
+    const src = `
+      struct Node { v: i32 }
+      impl Drop for Node {
+        fn drop(mut self) { print("NODE-DROP"); }
+      }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+      fn main() -> i32 {
+        let cap = Cap { e: Hold.Some(Node { v: 7 }), n: 3 };
+        let f = fn() -> i32 {
+          return match cap.e {
+            Hold.Some(node) => node.v,
+            Hold.None => 0,
+            Hold.Pair(w) => w as i32,
+          };
+        };
+        let a = f();
+        let b = f();
+        return a * 100 + b;
+      }
+    `;
+    const result = compile(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, JSON.stringify(result.rcVerify));
+    let stdout = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (t) => {
+      stdout += t;
+    });
+    assert.equal((instance.exports["main"] as () => number)(), 707);
+    assert.equal(stdout, "NODE-DROP", `the payload drops exactly once, got: ${stdout}`);
+    assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0);
+  });
+
+  // The boundary the cure states: a value struct whose members reach a
+  // guarded enum cannot ride a fixed array or a growable array slot — the
+  // type law refuses both spellings (E0219), so the walk never meets one.
+  it("refuses the array shapes the walk need not handle", () => {
+    const prefix = `
+      struct Node { v: i32 }
+      enum Hold { Some(Node), None, Pair(i64) }
+      value struct Cap { e: Hold, n: i32 }
+    `;
+    for (const src of [
+      `${prefix}\n fn main() -> i32 { let xs = [Cap { e: Hold.None, n: 1 }; 2]; return xs[0].n; }`,
+      `${prefix}\n fn main() -> i32 { let xs: Array[Cap] = Array.new(); return 0; }`,
+    ]) {
+      const res = check(src);
+      assert.equal(res.ok, false, `expected a compile error: ${src}`);
+      assert.ok(
+        res.diagnostics.some((d) => d.severity === "error" && d.code === "E0219"),
+        `expected E0219, got: ${JSON.stringify(res.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
+      );
+    }
   });
 });

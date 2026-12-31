@@ -1080,7 +1080,11 @@ return class extends Base {
     const wasm = wasmOf(slot.type);
     if (wasm === "none") return;
     // heap:true makes the RC pass turn this into load + dupReg, so the read
-    // yields an owned reference without touching the env's own.
+    // yields an owned reference without touching the env's own. A GROUP
+    // capture's read stamps `envBits`: the words are the env span's bits,
+    // whose owning count the env span itself carries — the RC pass marks
+    // the copy so a guarded member read out of it bumps its own count (the
+    // embedded copy law) instead of consuming the env's reference.
     this.emit({
       k: "loadField",
       dst: dst.index,
@@ -1088,6 +1092,7 @@ return class extends Base {
       offset: slot.offset,
       wasm: wasm as WasmVal,
       heap: isHeap(slot.type),
+      ...(isGroupType(slot.type) ? { envBits: true as const } : {}),
     });
   }
 
@@ -1095,6 +1100,8 @@ return class extends Base {
   emitCellRead(dst: IrLocal, slot: CellSlot): void {
     const wasm = wasmOf(slot.valueType);
     if (wasm === "none") return;
+    // The cell-field twin of emitCaptureRead's `envBits` stamp: the cell's
+    // field owns the group's words, this copy is untracked bits.
     this.emit({
       k: "loadField",
       dst: dst.index,
@@ -1102,6 +1109,7 @@ return class extends Base {
       offset: slot.cellDef.fields[0]!.offset,
       wasm: wasm as WasmVal,
       heap: isHeap(slot.valueType),
+      ...(isGroupType(slot.valueType) ? { envBits: true as const } : {}),
     });
   }
 
@@ -1124,6 +1132,7 @@ return class extends Base {
       offset: slot.cellDef!.fields[0]!.offset,
       wasm: wasm as WasmVal,
       heap: isHeap(valueType),
+      ...(isGroupType(valueType) ? { envBits: true as const } : {}),
     });
   }
 
