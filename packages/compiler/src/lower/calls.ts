@@ -24,6 +24,7 @@ import {
   arrayElemSuffix,
   arrayElemTag,
   boundaryReachesUnboxedArray,
+  guardedGroupElemMask,
   isByteType,
   richExternResult,
 } from "./shared.js";
@@ -1386,7 +1387,11 @@ return class extends Base {
         if (!srcIsSlice) {
           const recv = this.newTemp(this.typeOf((tail[spreadPos] as SpreadExpr).expr), "restCopyRecv");
           this.emit({ k: "loadLocal", dst: recv.index, src: src.index, wasm: "i32" });
-          const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "restCopyHeap");
+          // The g-family get's trailing word is the guarded element's variant
+          // mask (the same law builtins-collections' array_get spells): the
+          // heap flag's 0 for a guarded element skipped the body's dup and
+          // the copied word released unowned.
+          const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), "restCopyHeap");
           // An unboxed element boxes per read (the `s` get): the copy's
           // element local owns a fresh struct; the receiver word rides
           // borrowed (the body never drops it — the dup releases at the
@@ -1425,7 +1430,9 @@ return class extends Base {
               span: spreadSpan,
             });
           } else {
-            const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "restCopyHeap");
+            // The same guarded mask law (the slice-view read spells it at
+            // binary.ts's own unchecked get).
+            const heapFlag = this.emitConstI32(guardedGroupElemMask(elem) ?? (isHeap(elem) ? 1 : 0), "restCopyHeap");
             this.emit({
               k: "call",
               dst: elemT.index,

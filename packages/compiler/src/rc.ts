@@ -1121,7 +1121,27 @@ class RcInserter {
     const frame = this.isGuardedGroupSlot(index) ? this.frames[0]! : this.frames[this.frames.length - 1]!;
     if (frame.slots.includes(index)) return;
     frame.slots.push(index);
-    if (frame.slots.length === 1) this.framesWithSlots.push(frame);
+    if (frame.slots.length === 1) {
+      // The slot-bearing list must stay in STACK order: the walk's consumers
+      // read it positionally. `dropAllFrames` iterates it back-to-front for
+      // the innermost-first drop order, `dropFramesUpTo` breaks at the first
+      // entry below its boundary seq (the entries above are exactly the
+      // frames the release covers), and `popFrameRecording` pops the tail
+      // when the stack's top frame pops. The GUARDED homing above breaks the
+      // naive push's assumption — the function frame is the stack's BOTTOM,
+      // but its first home can fire while inner frames already sit in the
+      // list (an inlined region homes its heap locals in the region frame
+      // before the mapped body's guarded temps home in the fn frame), and an
+      // append would put the bottom frame above them: the region frame's pop
+      // then removed the FN frame's entry, the stale region frame masked the
+      // fn frame from every later `dropAllFrames`, and the function's owned
+      // guarded slots rode past the `return` to the fn-frame epilogue —
+      // drops spelled AFTER the terminal return, dead code, one leaked
+      // object per call (the region's recycling churn corrupted the reused
+      // classes). The fn frame unshifts; every inner frame appends.
+      if (frame === this.frames[0]) this.framesWithSlots.unshift(frame);
+      else this.framesWithSlots.push(frame);
+    }
   }
 
   /**

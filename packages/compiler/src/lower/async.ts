@@ -47,7 +47,7 @@ import {
 } from "../ast.js";
 import { RhoType, WasmVal, fieldAt, isHeap, wasmOf } from "../types.js";
 import type { IrFunc, IrInstr, IrLocal } from "../ir.js";
-import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, irOpForCompoundAssign, isStringType, narrowLawOf, unboxedArrayElem, unboxedHelperName } from "./shared.js";
+import { BOOL_TYPE, I32_TYPE, LoopCtx, arrayElemSuffix, boundaryReachesUnboxedArray, guardedGroupElemMask, irOpForCompoundAssign, isStringType, narrowLawOf, unboxedArrayElem, unboxedHelperName } from "./shared.js";
 import { CLOSURE_FN_SLOT_OFFSET as CLOSURE_SLOT_OFFSET } from "../wasm/emit/ops.js";
 import { subtreeHasAwait, walkSubtree } from "../checker/async.js";
 import type { AsyncFramePlan, AwaitSitePlan } from "../checker/async.js";
@@ -2526,7 +2526,11 @@ return class extends Base {
     }
     const suffix = arrayElemSuffix(elemType);
     const heapFlag = this.newTemp(BOOL_TYPE, "heapFlag");
-    this.emit({ k: "const", dst: heapFlag.index, wasm: "i32", value: isHeap(elemType) ? 1 : 0 });
+    // The g-family get's trailing word is the guarded element's variant mask
+    // (the same law builtins-collections' array_get spells): the heap flag's
+    // 0 for a guarded element skipped the body's dup and the loop variable's
+    // release took a reference nobody had added.
+    this.emit({ k: "const", dst: heapFlag.index, wasm: "i32", value: guardedGroupElemMask(elemType) ?? (isHeap(elemType) ? 1 : 0) });
     // An unboxed element boxes per iteration (the `s` get): the loop
     // variable owns a fresh struct each round. The frame's receiver word
     // rides borrowed (the body never drops it — the frame's own reference
