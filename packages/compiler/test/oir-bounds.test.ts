@@ -1052,11 +1052,28 @@ it("the compound-index walk (a[base + i], a symbolic stride) gains the prelude a
   assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
   const core = oir.ir!.funcs.find((f) => f.name === "core")!;
   // The inner j loop's three accesses renamed; the outer a read keeps its
-  // check (its loop's frame carries the nested loop's own windows).
-  // The f64 element twins carry the 8f width and the borrowed suffix.
-  assert.ok(countCalls(core, "rho_array_get8f_unchecked") >= 1, "the compound b read renamed");
-  assert.ok(countCalls(core, "rho_array_set8f_unchecked") >= 1, "the compound out store renamed");
-  assert.equal(countCalls(core, "rho_array_get8f"), 1, "the outer a read keeps its check (its loop's frame carries the nested loop's own windows)");
+  // check (its loop's frame carries the nested loop's own windows). The
+  // counts read the unchecked FAMILY (the borrowed suffix rides the
+  // params): the row walk's elision also opens the vectorizer's SIMD
+  // windows beside the scalar twins, so the callee set is the family's,
+  // never one exact name.
+  const calls = (pred: (f: string) => boolean): number => {
+    let n = 0;
+    const walk = (body: IrInstr[]): void => {
+      for (const instr of body) {
+        if (instr.k === "call" && pred(instr.func)) n += 1;
+        else if (instr.k === "if") walk(instr.then), walk(instr.else ?? []);
+        else if (instr.k === "while") walk(instr.condInstrs ?? []), walk(instr.body);
+        else if (instr.k === "switch") for (const c of instr.cases) walk(c.body), walk(instr.fallback);
+        else if (instr.k === "blockScope") walk(instr.body);
+      }
+    };
+    walk(core.body);
+    return n;
+  };
+  assert.ok(calls((f) => f.startsWith("rho_array_get8f_unchecked")) >= 1, "the compound b read renamed");
+  assert.ok(calls((f) => f.startsWith("rho_array_set8f_unchecked")) >= 1, "the compound out store renamed");
+  assert.equal(calls((f) => f.startsWith("rho_array_get8f") && !f.includes("unchecked")), 1, "the outer a read keeps its check (its loop's frame carries the nested loop's own windows)");
   assert.ok(countCalls(core, "__rho_trap") >= 1, "the compound prelude's chain is spelled");
   const oracle = compile(COMPOUND_CORE, { opt: "none" });
   assert.equal(oracle.ok, true);
@@ -1198,6 +1215,301 @@ it("a constant base keeps today's constant-offset refusal (the checks stay, the 
   const walk = oir.ir!.funcs.find((f) => f.name === "walk")!;
   assert.equal(countCalls(walk, "rho_array_get_unchecked"), 0, "the constant base does not rename");
   const oracle = compile(COMPOUND_CONST_BASE, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.out, b.out);
+  assert.equal(b.live, 0);
+});
+
+/* ------------------------------------------------------------------ */
+/* The strided-grid class: the route-B windows `base*scale + (c +      */
+/* counter)*stride` (numeric stride >= 1, the receiver's accesses at   */
+/* consecutive grid positions 0..C) — the gemm row walks' load         */
+/* ladders, the packed i16 x2 windows, the enclosing-loop-induction    */
+/* bases. The exact first-trapping-site law: the spelled chain's trap  */
+/* record equals the checked spelling's, word for word, in every       */
+/* regime the wrapping arithmetic can spell.                           */
+/* ------------------------------------------------------------------ */
+
+/** The harness-shaped walk core: the four-column register block over
+ * constant strides (the A/B harness's own spelling,
+ * lab/perffollow-boundstax-ab.mjs). */
+const STRIDED_CORE = (dtype: "i8" | "i16"): string => dtype === "i8" ? `fn walkChecked(mut out: Slice[byte], a: Slice[byte], b: Slice[byte], m: i32, n: i32, k: i32) {
+  let mut i = 0;
+  while i < m {
+    let aRow = i * k;
+    let oRow = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut c0 = 0;
+      let mut c1 = 0;
+      let mut c2 = 0;
+      let mut c3 = 0;
+      let mut p = 0;
+      while p < k {
+        let av = a.loadI8(aRow + p);
+        let bv0 = b.loadI8(j + p);
+        c0 = c0 + av * bv0;
+        c1 = c1 + av * b.loadI8(j + 1 + p);
+        c2 = c2 + av * b.loadI8(j + 2 + p);
+        c3 = c3 + av * b.loadI8(j + 3 + p);
+        p += 1;
+      }
+      out.storeI8(oRow + j, c0 as i8);
+      out.storeI8(oRow + j + 1, c1 as i8);
+      out.storeI8(oRow + j + 2, c2 as i8);
+      out.storeI8(oRow + j + 3, c3 as i8);
+      j += 4;
+    }
+    while j < n {
+      let mut acc = 0;
+      let mut p = 0;
+      while p < k {
+        acc = acc + a.loadI8(aRow + p) * b.loadI8(j + p);
+        p += 1;
+      }
+      out.storeI8(oRow + j, acc as i8);
+      j += 1;
+    }
+    i += 1;
+  }
+}` : `fn walkChecked(mut out: Slice[byte], a: Slice[byte], b: Slice[byte], m: i32, n: i32, k: i32) {
+  let mut i = 0;
+  while i < m {
+    let aRow = i * k;
+    let oRow = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let bCol = j * 2;
+      let mut c0 = 0;
+      let mut c1 = 0;
+      let mut c2 = 0;
+      let mut c3 = 0;
+      let mut p = 0;
+      while p < k {
+        let av = a.loadI16((aRow + p) * 2);
+        let bv0 = b.loadI16(bCol + p * 2);
+        c0 = c0 + av * bv0;
+        c1 = c1 + av * b.loadI16(bCol + 2 + p * 2);
+        c2 = c2 + av * b.loadI16(bCol + 4 + p * 2);
+        c3 = c3 + av * b.loadI16(bCol + 6 + p * 2);
+        p += 1;
+      }
+      out.storeI16(oRow * 2 + j * 2, c0 as i16);
+      out.storeI16(oRow * 2 + j * 2 + 2, c1 as i16);
+      out.storeI16(oRow * 2 + j * 2 + 4, c2 as i16);
+      out.storeI16(oRow * 2 + j * 2 + 6, c3 as i16);
+      j += 4;
+    }
+    i += 1;
+  }
+}`;
+
+/** The walk's driver over the true extents: the strides walk a[0..m*k],
+ * b[0..n+k-1], out[0..m*n] (the i16 arm doubles them). A `bLen`/`aLen`
+ * short of the true extent places the breach. */
+const stridedDriver = (dtype: "i8" | "i16", m: number, n: number, k: number, bLen?: number, aLen?: number): string => {
+  const cells = dtype === "i16" ? " * 2" : "";
+  const a = aLen ?? m * k;
+  const b = bLen ?? n + k - 1;
+  const o = m * n;
+  return `${STRIDED_CORE(dtype)}
+fn main() -> i32 {
+  let a: Array[byte] = Array.new(${a}${cells}, 3);
+  let b: Array[byte] = Array.new(${b}${cells}, 5);
+  let out: Array[byte] = Array.new(${o}${cells}, 0);
+  let ow = out[0..${o}${cells}];
+  let aw = a[0..${a}${cells}];
+  let bw = b[0..${b}${cells}];
+  walkChecked(ow, aw, bw, ${m}, ${n}, ${k});
+  let mut ck: i64 = 0;
+  let mut t = 0;
+  while t < ${o}${cells} { ck = ck + ow[t] as i64; t += 1; }
+  println("\${ck}");
+  0
+}`;
+};
+
+/** The per-element ladder's check branch within a few instructions
+ * ahead of the access call it guards (the positional check the
+ * gemm-wrapper-chain pin spells). */
+function checkedAccessCount(fn: IrFunc, what: "load" | "store"): number {
+  let n = 0;
+  const hasTrap = (body: IrInstr[]): boolean =>
+    body.some(
+      (s) =>
+        (s.k === "call" && s.func === "__rho_trap") ||
+        (s.k === "if" ? hasTrap(s.then) || hasTrap(s.else ?? []) : false),
+    );
+  const walk = (body: IrInstr[]): void => {
+    for (let i = 0; i < body.length; i++) {
+      const instr = body[i]!;
+      if (instr.k === "call" && instr.func.startsWith(what === "load" ? "rho_bytes_load" : "rho_bytes_store")) {
+        for (let back = i - 1; back >= 0 && i - back <= 12; back--) {
+          const prev = body[back]!;
+          if (prev.k === "if" && hasTrap([prev])) { n += 1; break; }
+        }
+      }
+      if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else ?? []);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs ?? []);
+        walk(instr.body);
+      } else if (instr.k === "switch") {
+        for (const c of instr.cases) walk(c.body);
+        walk(instr.fallback);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
+      }
+    }
+  };
+  walk(fn.body);
+  return n;
+}
+
+for (const dtype of ["i8", "i16"] as const) {
+  it(`${dtype}: the strided-grid walk's load ladders elide and the run answers the oracle`, async () => {
+    const oir = compile(stridedDriver(dtype, 4, 8, 4), { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    assert.ok(oir.rcVerify?.ok, "RC balance must verify");
+    const fn = oir.ir!.funcs.find((f) => f.name === "walkChecked")!;
+    const expectedKept = dtype === "i8" ? 5 : 4;
+    assert.equal(checkedAccessCount(fn, "load"), 0, `the ${dtype} load ladders elided`);
+    assert.equal(checkedAccessCount(fn, "store"), expectedKept, `the ${dtype} store ladders keep (the nested-frame law)`);
+    const oracle = compile(stridedDriver(dtype, 4, 8, 4), { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "returned");
+    assert.equal(b.ended, "returned");
+    assert.equal(a.out, b.out, "the cured walk answers the oracle's checksum");
+    assert.equal(b.live, 0);
+  });
+
+  it(`${dtype}: the crossing trap's record agrees word for word (b one cell short)`, async () => {
+    const src = stridedDriver(dtype, 4, 8, 4, 8 + 4 - 2);
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "trap");
+    assert.equal(b.ended, "trap");
+    assert.deepEqual(b.record, a.record, "the cross trap's record agrees word for word");
+    assert.equal(a.record![0], 1);
+  });
+
+  it(`${dtype}: the empty receiver's record agrees (the all-fail base)`, async () => {
+    const src = stridedDriver(dtype, 4, 8, 4, 0);
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "trap");
+    assert.equal(b.ended, "trap");
+    assert.deepEqual(b.record, a.record);
+    assert.equal(a.record![1], 0, "the first access's index word is the base");
+    assert.equal(a.record![2], 0, "the length word is the empty receiver's");
+  });
+
+  it(`${dtype}: the a-receiver's crossing record agrees (the walk's other grid)`, async () => {
+    const src = stridedDriver(dtype, 4, 8, 4, undefined, 4 * 4 - 1);
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "trap");
+    assert.equal(b.ended, "trap");
+    assert.deepEqual(b.record, a.record);
+  });
+}
+
+it("the i16 width-2 window's off-grid landing names the overshoot word (record for record)", async () => {
+  // b one cell short of the true extent: the i16 walk's 2-byte windows
+  // fail when the byte index exceeds len - 2, and the first crossing
+  // lands mid-grid — the record's index word is the overshoot position
+  // the checked spelling itself computes, not the length.
+  const src = stridedDriver("i16", 4, 8, 4, 8 + 4 - 2);
+  const oracle = compile(src, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const oir = compile(src, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.ended, "trap");
+  assert.equal(b.ended, "trap");
+  assert.deepEqual(b.record, a.record);
+});
+
+it("a parameter-borne stride keeps the per-element check (the named decline)", async () => {
+  // The stride rides an if-join of the lda parameter; the facts layer
+  // carries no post-call value region, so stride >= 1 is not provable —
+  // the decline is lawful and the checks stay.
+  const src = `fn walk(a: Slice[byte], k: i32, lda: i32) -> i32 {
+  let stride = if lda == 0 { 1 } else { lda };
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.loadI8(p * stride);
+    p += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut arr: Array[byte] = Array.new(16, 3);
+  let w = arr[0..16];
+  print(walk(w, 8, 2));
+  0
+}`;
+  const oir = compile(src, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const fn = oir.ir!.funcs.find((f) => f.name === "walk")!;
+  assert.equal(checkedAccessCount(fn, "load"), 1, "the parameter-stride access keeps its check");
+  const oracle = compile(src, { opt: "none" });
+  assert.equal(oracle.ok, true);
+  const a = await runModule(oracle.wasm!);
+  const b = await runModule(oir.wasm!);
+  assert.equal(a.out, b.out);
+  assert.equal(b.live, 0);
+});
+
+it("an off-grid offset keeps the check (the co-fail law)", async () => {
+  // The offsets 1 and 3 ride a stride-2 walk: the positions co-fail at
+  // the first crossing and the chain does not price them — refuse whole.
+  const src = `fn walk(b: Slice[byte], n: i32, k: i32) -> i32 {
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    let mut p = 0;
+    while p < k {
+      s += b.loadI8(j + 1 + p * 2);
+      s += b.loadI8(j + 3 + p * 2);
+      p += 1;
+    }
+    j += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let mut arr: Array[byte] = Array.new(64, 3);
+  let w = arr[0..64];
+  print(walk(w, 4, 4));
+  0
+}`;
+  const oir = compile(src, { opt: "speed" });
+  assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+  const fn = oir.ir!.funcs.find((f) => f.name === "walk")!;
+  assert.equal(checkedAccessCount(fn, "load"), 2, "the off-grid accesses keep their checks");
+  const oracle = compile(src, { opt: "none" });
   assert.equal(oracle.ok, true);
   const a = await runModule(oracle.wasm!);
   const b = await runModule(oir.wasm!);

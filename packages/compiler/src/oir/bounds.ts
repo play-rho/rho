@@ -46,7 +46,13 @@
  *   loop whose bound the analysis cannot tie to a length gains
  *   `t = recv.len(); if t <_s bound { trap }` before the loop, proving
  *   every bare-counter access in range, and the per-element checks
- *   rename away. The loop's own range is the loop tree's: a nonnegative
+ *   rename away. The window class the chain prices is the STRIDED GRID:
+ *   `base*scale + (c + counter)*stride` with numeric `stride >= 1` — the
+ *   bare counter and the compound `base + counter` are its degenerate
+ *   members — where the base is a loop-invariant value (its def outside
+ *   the loop's condition region and body frame) and the receiver's
+ *   accesses sit at consecutive grid positions 0..C in execution order.
+ *   The loop's own range is the loop tree's: a nonnegative
  *   CONSTANT seed `s` rides beside the bound (`for i in s..n`, the
  *   `let mut i = s; while i < n` spelling — the equivalent range the
  *   induction law states), and the chain then names `max(s, len)` as the
@@ -432,6 +438,11 @@ interface SliceGroupMatch {
   lenGet: OirInstr;
   idx: OirValue;
   lenWord: OirValue;
+  /** The high side's distance below the len word: 1 for `ge(idx, len)`
+   * (the window's last valid index is len - 1), K for `gt(idx, len - K)`
+   * (the method surface's K-unit window — loadI8 spells 1, loadI16 2).
+   * The access fails exactly when `idx >_s lenWord - highDist`. */
+  highDist: number;
   /** The view row the len word reads (the groupGet's source value). */
   row: OirValue;
 }
@@ -444,19 +455,42 @@ function matchSliceGroup(branchBlock: OirBlock): SliceGroupMatch | undefined {
   const orL = condDef.operands[0];
   const orR = condDef.operands[1];
   if (orL === undefined || orR === undefined) return undefined;
-  // The `ge(idx, lenWord)` side names the group; the other side is the
-  // negative-index compare (`lt(idx, 0)`, possibly GVN-shared).
-  let ge: OirInstr | undefined;
+  // The high side names the group in one of two spellings: `ge(idx,
+  // lenWord)` (the indexed access's ladder) or `gt(idx, lenWord - 1)`
+  // (the method surface's loadI8/storeI8 ladder — the same predicate with
+  // the len word riding the subtraction's own operand, the distance the
+  // exact constant 1). The other side is the negative-index compare
+  // (`lt(idx, 0)`, possibly GVN-shared).
+  let high: OirInstr | undefined;
   let lt: OirInstr | undefined;
   for (const side of [orL, orR]) {
     const def = side.kind === "instr" ? side.instr : undefined;
     if (def === undefined || def.raw.k !== "binop") continue;
-    if (def.raw.op === "ge") ge = def;
+    if (def.raw.op === "ge" || def.raw.op === "gt") high = def;
     else if (def.raw.op === "lt") lt = def;
   }
-  if (ge === undefined || lt === undefined) return undefined;
-  const lenWord = ge.operands[1];
-  const idx = ge.operands[0];
+  if (high === undefined || lt === undefined) return undefined;
+  const highRaw = high.raw;
+  if (highRaw.k !== "binop") return undefined;
+  let lenWord: OirValue | undefined;
+  let idx: OirValue | undefined;
+  let highDist = 1;
+  if (highRaw.op === "ge") {
+    idx = high.operands[0];
+    lenWord = high.operands[1];
+  } else {
+    idx = high.operands[0];
+    const sub = high.operands[1];
+    if (sub === undefined || sub.kind !== "instr" || sub.instr === undefined) return undefined;
+    const subRaw = sub.instr.raw;
+    if (subRaw.k !== "binop" || subRaw.op !== "sub") return undefined;
+    const dist = sub.instr.operands[1];
+    if (dist === undefined || dist.kind !== "instr" || dist.instr === undefined || dist.instr.raw.k !== "const") return undefined;
+    const k = Number(dist.instr.raw.value);
+    if (!Number.isSafeInteger(k) || k < 1) return undefined;
+    highDist = k;
+    lenWord = sub.instr.operands[0];
+  }
   if (lenWord === undefined || idx === undefined) return undefined;
   const lenDef = lenWord.kind === "instr" ? lenWord.instr : undefined;
   if (lenDef === undefined || lenDef.raw.k !== "groupGet" || lenDef.raw.member !== 2) return undefined;
@@ -490,7 +524,7 @@ function matchSliceGroup(branchBlock: OirBlock): SliceGroupMatch | undefined {
   if (join.params.length !== 0) return undefined;
   const thenEdge = t.t;
   if (thenEdge.succ !== thenBlock) return undefined;
-  return { branchBlock, thenEdge, elseEdge: elseTerm.edge, join, condDef, geDef: ge, ltDef: lt, lenGet: lenDef, idx, lenWord, row };
+  return { branchBlock, thenEdge, elseEdge: elseTerm.edge, join, condDef, geDef: high, ltDef: lt, lenGet: lenDef, idx, lenWord, highDist, row };
 }
 
 function analyzeAndRewrite(
@@ -814,57 +848,197 @@ function analyzeAndRewrite(
   };
 
   /**
-   * The access index's window shape against one loop's bare induction: the
-   * bare counter (`"bare"` — today's chain), or the compound window
-   * `base + counter` (the gemm's `a[aBase + p]`, the stride `i * k` the
-   * linear form algebra cannot carry) answering the BASE value, or
-   * undefined when neither shape holds. The compound base must be a
-   * non-constant scalar whose def sits OUTSIDE the loop's condition region
-   * and body frame — the dominance law: a def outside the loop cannot name
-   * a value the loop carries, so the base is invariant across every
-   * iteration the window prices, and the splice-point law reads the same
-   * value the accesses chase. A constant base keeps today's refusal (the
-   * bare route's own constant-offset law).
+   * The strided-grid window one access rides: the index composes as
+   * `base * scale + (c + counter) * stride` with `scale`, `stride`, `c`
+   * numeric — `stride >= 1` (the walk ascends), `c >= 0` the access's
+   * grid position in stride units (the gemm row's column quad rides the
+   * positions 0..C of one grid; the i16 packed walk's `(aRow + p) * 2`
+   * rides scale 2). The bare counter (`"bare"`) and the plain compound
+   * window (`base + counter` — scale 1, stride 1, c 0) are the degenerate
+   * members; every spelled record the chain prices is exact on the whole
+   * class. A stride that is not a numeric positive constant refuses — a
+   * parameter-borne stride needs the callee-guard value facts the facts
+   * layer does not carry yet (the `ld >= 0` region behind mixExtent's
+   * non-inlined call, whose own acceptance of `ld == 0` keeps `>= 1`
+   * unprovable there), and a stride not provably positive keeps the
+   * per-element check (the decline is lawful).
    */
-  const windowOf = (index: OirValue, loop: OirLoop, indParam: OirValue): OirValue | "bare" | undefined => {
-    const direct = chaseIndex(index, 0);
-    if (direct !== undefined) {
-      if (direct.atoms.size === 1 && direct.atoms.get(indParam) === 1 && direct.const === 0) return "bare";
+  interface GridWin {
+    base: OirValue;
+    scale: number;
+    stride: number;
+    c: number;
+  }
+
+  /** The partial index composition: `base * scale + off + counter *
+   * stride`, with `base === undefined` naming no base term (scale 0) and
+   * `stride === 0` naming no counter term. `off` rides VALUE units; the
+   * grid position `c = off / stride` must come out an exact nonnegative
+   * integer at the assembly (the off-grid offsets' first-trap orderings
+   * co-fail — the chain refuses them). */
+  interface WindowTerm {
+    base: OirValue | undefined;
+    scale: number;
+    stride: number;
+    off: number;
+  }
+
+  const addTerms = (ta: WindowTerm, tb: WindowTerm): WindowTerm | undefined => {
+    const stride = ta.stride + tb.stride;
+    const off = ta.off + tb.off;
+    if (ta.base === undefined && tb.base === undefined) return { base: undefined, scale: 0, stride, off };
+    if (ta.base === undefined) return { base: tb.base, scale: tb.scale, stride, off };
+    if (tb.base === undefined) return { base: ta.base, scale: ta.scale, stride, off };
+    if (ta.base !== tb.base || ta.scale !== tb.scale) return undefined;
+    return { base: ta.base, scale: ta.scale, stride, off };
+  };
+
+  const isConstTerm = (t: WindowTerm): number | undefined =>
+    t.base === undefined && t.stride === 0 ? t.off : undefined;
+
+  /** The whole value as a base candidate — no recursion into its def (the
+   * value identity the invariance check judges). */
+  const baseCandidateOf = (v: OirValue): WindowTerm | undefined => {
+    if (v.kind === "undef") return undefined;
+    if (v.kind === "instr" && v.instr !== undefined && v.instr.raw.k === "const") return undefined;
+    return { base: rootValue(v), scale: 1, stride: 0, off: 0 };
+  };
+
+  const parseWindowTerm = (v: OirValue, depth: number, loop: OirLoop, indParam: OirValue): WindowTerm | undefined => {
+    if (depth > 8) return undefined;
+    if (v.kind === "instr") {
+      const def = v.instr;
+      if (def === undefined) return undefined;
+      const raw = def.raw;
+      if (raw.k === "const" && (raw.wasm === "i32" || raw.wasm === "i64")) {
+        const n = Number(raw.value);
+        if (!Number.isSafeInteger(n) || n < I32_MIN || n > I32_MAX) return undefined;
+        return { base: undefined, scale: 0, stride: 0, off: n };
+      }
+      if (raw.k === "loadLocal" || raw.k === "dup") {
+        const src = def.operands[0];
+        return src !== undefined ? parseWindowTerm(src, depth + 1, loop, indParam) : undefined;
+      }
+      if (raw.k === "binop" && !v.heap && (raw.wasm === "i32" || raw.wasm === "i64")) {
+        const a = def.operands[0];
+        const b = def.operands[1];
+        if (a === undefined || b === undefined) return undefined;
+        switch (raw.op) {
+          case "add":
+          case "sub": {
+            // The sides compose; a side whose own parse fails falls back
+            // to the whole value as a base candidate (the compound `aRow +
+            // p` with `aRow = i * k` — the mul the algebra cannot carry is
+            // exactly the invariance-checked base).
+            const ta = parseWindowTerm(a, depth + 1, loop, indParam) ?? baseCandidateOf(a);
+            let tb = parseWindowTerm(b, depth + 1, loop, indParam) ?? baseCandidateOf(b);
+            if (ta === undefined || tb === undefined) return undefined;
+            if (raw.op === "sub") {
+              const neg = isConstTerm(tb);
+              if (neg !== undefined) tb = { base: undefined, scale: 0, stride: 0, off: -neg };
+              else if (tb.stride !== 0) return undefined; // a negated walk descends
+              else tb = { base: tb.base, scale: -tb.scale, stride: 0, off: -tb.off };
+            }
+            return addTerms(ta, tb);
+          }
+          case "mul": {
+            // Scaling the whole composition by an exact constant (the
+            // packed walk's `(aRow + p) * 2`): scale, stride and offset
+            // multiply together. A parameter-borne factor refuses (the
+            // named decline above).
+            const ta = parseWindowTerm(a, depth + 1, loop, indParam) ?? baseCandidateOf(a);
+            const tb = parseWindowTerm(b, depth + 1, loop, indParam) ?? baseCandidateOf(b);
+            if (ta === undefined || tb === undefined) return undefined;
+            const ka = isConstTerm(ta);
+            const kb = isConstTerm(tb);
+            const k = ka !== undefined ? ka : kb;
+            const t = ka !== undefined ? tb : ta;
+            if (k === undefined || t === undefined || !Number.isSafeInteger(k) || (ka !== undefined && kb !== undefined)) {
+              return undefined;
+            }
+            if (!Number.isSafeInteger(t.off * k) || !Number.isSafeInteger(t.stride * k) || !Number.isSafeInteger(t.scale * k)) {
+              return undefined;
+            }
+            return { base: t.base, scale: t.scale * k, stride: t.stride * k, off: t.off * k };
+          }
+          default:
+            return undefined;
+        }
+      }
+    }
+    if (v.kind === "param") {
+      // The loop's own bare induction: the counter (coefficient 1).
+      if (v === indParam) return { base: undefined, scale: 1, stride: 1, off: 0 };
+      // Any other carried value: the base candidate — but only when the
+      // carrier's home is OUTSIDE this loop's iteration (a function
+      // parameter, or a header argument of an enclosing loop). A carrier
+      // of this loop's own header moves per iteration, and an inner or
+      // sibling loop's induction names a value this window does not walk
+      // — both refuse.
+      if (v.block === loop.header) return undefined;
+      const owner = tree.loopOf(v.block);
+      if (owner !== undefined && !(tree.inConditionRegion(owner, loop.header) || tree.inBodyFrame(owner, loop.header))) return undefined;
+      return { base: v, scale: 1, stride: 0, off: 0 };
+    }
+    if (v.kind === "undef") return undefined;
+    // A residual scalar (a def whose construction the algebra does not
+    // carry): the base candidate, judged by the invariance check below.
+    return baseCandidateOf(v);
+  };
+
+  /** The fn.locals row a base value reads in the LEGALIZED body (the row
+   * the spelled prelude loads and the insertion gate judges): a block
+   * argument's own slot is the fresh row its legalized form homes;
+   * everything else rides its def row. */
+  const baseRowOf = (v: OirValue): number => v.slot;
+  /** The same base's row in the PRE-legalization body (the consult gates
+   * run there): a carried block argument still rides the MIR slot it
+   * carries — the row the original body's prefixes write. */
+  const baseMirRowOf = (v: OirValue): number => (v.kind === "param" && v.carriedSlot !== undefined ? v.carriedSlot : v.slot);
+
+  /**
+   * The access index's window shape against one loop's bare induction: the
+   * bare counter (`"bare"`), the compound window `base + counter`, or a
+   * strided-grid member `base*scale + (c + counter)*stride` — or undefined
+   * when no shape holds. The base must be a non-constant scalar invariant
+   * across the loop — its def outside the condition region and body frame
+   * (the dominance law: a def outside the loop cannot name a value the
+   * loop carries, so the base is invariant across every iteration the
+   * window prices, and the splice-point law reads the same value the
+   * accesses chase). A constant base keeps today's refusal (the bare
+   * route's own constant-offset law).
+   */
+  const windowOf = (index: OirValue, loop: OirLoop, indParam: OirValue): GridWin | "bare" | undefined => {
+    const term = parseWindowTerm(index, 0, loop, indParam);
+    if (term === undefined) return undefined;
+    if (term.base === undefined) {
+      // The bare counter: the induction alone, coefficient 1, no offset.
+      if (term.stride === 1 && term.off === 0) return "bare";
       return undefined;
     }
-    if (index.kind !== "instr" || index.instr === undefined) return undefined;
-    const raw = index.instr.raw;
-    if (raw.k !== "binop" || raw.op !== "add" || (raw.wasm !== "i32" && raw.wasm !== "i64")) return undefined;
-    const a = index.instr.operands[0];
-    const b = index.instr.operands[1];
-    if (a === undefined || b === undefined) return undefined;
-    const bareSide = (v: OirValue): boolean => {
-      const f = chaseIndex(v, 0);
-      return f !== undefined && f.atoms.size === 1 && f.atoms.get(indParam) === 1 && f.const === 0;
-    };
-    for (const [baseSide, indSide] of [
-      [a, b],
-      [b, a],
-    ]) {
-      if (!bareSide(indSide!)) continue;
-      const base = rootValue(baseSide!);
-      if (base.kind === "undef") continue;
-      if (base.kind === "param") {
-        // A carried value of THIS loop's header moves per iteration; a
-        // carried value of an enclosing loop is invariant here.
-        if (base.block === loop.header) continue;
-        return base;
-      }
-      if (base.kind !== "instr" || base.instr === undefined) continue;
-      const defRaw = base.instr.raw;
-      if (defRaw.k === "const") continue; // the constant-offset law keeps its refusal
-      const defBlock = base.instr.block;
-      if (defBlock !== undefined && (tree.inConditionRegion(loop, defBlock) || tree.inBodyFrame(loop, defBlock))) {
-        continue;
-      }
-      return base;
+    if (term.stride < 1) return undefined; // no counter term, or a descending one
+    if (term.scale === 0 || !Number.isSafeInteger(term.scale)) return undefined;
+    if (term.off < 0 || !Number.isSafeInteger(term.off) || term.off % term.stride !== 0) return undefined;
+    const c = term.off / term.stride;
+    const base = term.base;
+    if (base.kind === "param") {
+      // A carried value of THIS loop's header moves per iteration; a
+      // carried value of an ENCLOSING loop is invariant here. An inner or
+      // sibling loop's induction (a base the fallback path can hand over)
+      // names a value this window does not walk — it refuses too.
+      if (base.block === loop.header) return undefined;
+      const owner = tree.loopOf(base.block);
+      if (owner !== undefined && !(tree.inConditionRegion(owner, loop.header) || tree.inBodyFrame(owner, loop.header))) return undefined;
+      return { base, scale: term.scale, stride: term.stride, c };
     }
-    return undefined;
+    if (base.kind !== "instr" || base.instr === undefined) return undefined;
+    const defRaw = base.instr.raw;
+    if (defRaw.k === "const") return undefined; // the constant-offset law keeps its refusal
+    const defBlock = base.instr.block;
+    if (defBlock !== undefined && (tree.inConditionRegion(loop, defBlock) || tree.inBodyFrame(loop, defBlock))) {
+      return undefined;
+    }
+    return { base, scale: term.scale, stride: term.stride, c };
   };
 
   /**
@@ -1070,10 +1244,15 @@ function analyzeAndRewrite(
       recv: OirValue;
       spanStart: number;
       order: number;
-      /** The compound window's base value (`base + induction`); undefined
-       * for the bare-counter window. One receiver's accesses must share the
-       * shape and the base — a mixed frame refuses. */
-      base?: OirValue;
+      /** The window the access rides: `"bare"` for the counter alone, a
+       * GridWin for the compound and strided-grid members. One receiver's
+       * accesses must share one grid — the same (base, scale, stride,
+       * width) with consecutive grid positions — a mixed frame refuses. */
+      win: GridWin | "bare";
+      /** The access window's width in len-word units (the high side's
+       * `lenWord - width + 1` threshold): 1 for a scalar access, the
+       * group's high-side distance for a check group. */
+      width: number;
     }
     const frameAccesses: FrameAccess[] = [];
     const bodyChainIds = new Set(loop.bodyChain.map((b) => b.id));
@@ -1108,10 +1287,10 @@ function analyzeAndRewrite(
           if (site !== undefined) {
             // The index must be the bare induction (coefficient 1, no
             // offset — the trap record's index word is then the length
-            // itself, and the prelude's single compare suffices) — or the
-            // compound `base + counter` window, whose base is invariant
-            // across the frame and whose chain spells the base-side records
-            // exactly. A windowed (multi-cell) access stays bare-only.
+            // itself, and the prelude's single compare suffices) — or a
+            // compound/strided-grid window whose base is invariant across
+            // the frame and whose chain spells the grid's records exactly.
+            // A windowed (multi-cell) access stays bare-only.
             const indParam = loop.header.params[rec.index]!;
             const win = windowOf(site.index, loop, indParam);
             if (win === undefined) return undefined;
@@ -1125,7 +1304,8 @@ function analyzeAndRewrite(
               recv: site.recv,
               spanStart: raw.span?.start ?? 0,
               order: orderCounter++,
-              ...(win === "bare" ? {} : { base: win }),
+              win,
+              width: 1,
             });
             continue;
           }
@@ -1139,12 +1319,12 @@ function analyzeAndRewrite(
       if (t !== null && t.k === "branch" && t.shape === "if") {
         const group = matchSliceGroup(block);
         if (group !== undefined) {
-          const idxForm = chaseIndex(group.idx, 0);
-          if (idxForm === undefined) return undefined;
           const indParam = loop.header.params[rec.index]!;
-          if (!(idxForm.atoms.size === 1 && idxForm.atoms.get(indParam) === 1 && idxForm.const === 0)) return undefined;
+          const win = windowOf(group.idx, loop, indParam);
+          if (win === undefined) return undefined;
+          if (win !== "bare" && seedConst !== 0) return undefined;
           if (!bodyChainIds.has(block.id)) return undefined;
-          frameAccesses.push({ site: group, recv: group.row, spanStart: trapSpanOf(group), order: orderCounter++ });
+          frameAccesses.push({ site: group, recv: group.row, spanStart: trapSpanOf(group), order: orderCounter++, win, width: group.highDist });
         }
       }
     }
@@ -1164,14 +1344,22 @@ function analyzeAndRewrite(
     for (const [recv, list] of byRecv) {
       if (boundTieRoot !== undefined && rootValue(recv) === boundTieRoot) continue;
       // One window shape per receiver: every access's index rides the bare
-      // induction, or every one rides the SAME compound base (`base +
-      // counter`). A mixed frame's first-trap ordering spans two chain
-      // shapes the speller does not price — refuse whole.
+      // induction, or every one rides the SAME grid — one (base, scale,
+      // stride) whose grid positions spell 0..C consecutive, ascending in
+      // the body's execution order. A mixed frame's first-trap ordering
+      // spans shapes the speller does not price, and a grid with a GAP
+      // co-fails its positions at the first crossing (the chain would
+      // name the wrong position's span) — refuse whole.
       const head = list[0]!;
-      const compound = head.base;
+      const gridded = head.win !== "bare";
       for (const a of list) {
-        if (a.base === undefined !== (compound === undefined)) return undefined;
-        if (compound !== undefined && a.base !== compound) return undefined;
+        if ((a.win !== "bare") !== gridded) return undefined;
+        if (gridded) {
+          const w = a.win as GridWin;
+          const h = head.win as GridWin;
+          if (w.base !== h.base || w.scale !== h.scale || w.stride !== h.stride) return undefined;
+        }
+        if (a.width !== head.width) return undefined;
       }
       // The per-access receiver is a temp copy (the heap load materializes
       // inside the body); the prelude reads the BINDING's length word, so
@@ -1189,15 +1377,52 @@ function analyzeAndRewrite(
       const rowSlots = new Set<number>([recvRoot.slot]);
       if (!lengthStable([loop], [recvRoot], rowSlots, undefined, undefined, loop.header)) return undefined;
       const first = list.reduce((m, a) => (a.order < m.order ? a : m), list[0]!);
-      checks.push({
-        recvSlot: recvRoot.slot,
-        lenKind: isSliceRow(recvRoot) ? "groupGet" : "call",
-        boundSlot,
-        boundConst,
-        spanStart: first.spanStart,
-        order: first.order,
-        ...(compound !== undefined ? { baseSlot: rootValue(compound).slot } : {}),
-      });
+      if (gridded) {
+        const h = head.win as GridWin;
+        const baseRoot = rootValue(h.base);
+        // The grid positions must never run backwards, and the DISTINCT
+        // positions must spell 0..C consecutive (a gap co-fails its
+        // positions at the first crossing — the chain would name the
+        // wrong position's span). Repeated positions are the same window
+        // read/written again: the same index sequence, the same
+        // first-failing counter, the record's span the FIRST access's.
+        let expect = 0;
+        let prev = -1;
+        const spans: number[] = [];
+        for (const a of list) {
+          const c = (a.win as GridWin).c;
+          if (c < prev) return undefined;
+          if (c !== prev) {
+            if (c !== expect) return undefined;
+            spans.push(a.spanStart);
+            expect += 1;
+            prev = c;
+          }
+        }
+        checks.push({
+          recvSlot: recvRoot.slot,
+          lenKind: isSliceRow(recvRoot) ? "groupGet" : "call",
+          boundSlot,
+          boundConst,
+          spanStart: spans[0]!,
+          order: first.order,
+          baseSlot: baseRowOf(baseRoot),
+          baseMirSlot: baseMirRowOf(baseRoot),
+          scale: h.scale,
+          stride: h.stride,
+          spans,
+          width: head.width,
+        });
+      } else {
+        checks.push({
+          recvSlot: recvRoot.slot,
+          lenKind: isSliceRow(recvRoot) ? "groupGet" : "call",
+          boundSlot,
+          boundConst,
+          spanStart: first.spanStart,
+          order: first.order,
+        });
+      }
     }
     checks.sort((a, b) => a.order - b.order);
     // Nothing rides the chain when every frame receiver is the tied one —
@@ -1277,6 +1502,50 @@ function analyzeAndRewrite(
    * when it holds and answers it (undefined = keep the check). */
   const proveAccess = (site: AccessSite): string | undefined => {
     const enclosing = loopsByBlock.get(site.instr.block.id) ?? [];
+    // The spec-first consult: a grid window the innermost loop's one-time
+    // chain prices renames under that chain directly — the strided-grid
+    // members, and the compound windows the linear chase CARRIES but the
+    // route-A interval proof declines (`j + p`, an enclosing loop's
+    // induction as the base — two contributors whose caps do not tie).
+    // The bare shape and the chased-undefined degenerate compound keep
+    // the routes below (their spelled chains and their refusals are
+    // today's, byte for byte).
+    const innermostE = enclosing[0];
+    if (innermostE !== undefined && site.width === 1) {
+      const recE = inductionOfLoop(innermostE);
+      if (recE !== undefined) {
+        const indE = innermostE.header.params[recE.index]!;
+        const winE = windowOf(site.index, innermostE, indE);
+        if (winE !== undefined && winE !== "bare") {
+          const degenerateCompound =
+            winE.scale === 1 && winE.stride === 1 && winE.c === 0 && chaseIndex(site.index, 0) === undefined;
+          if (!degenerateCompound) {
+            const specE = preludeSpecOf(innermostE);
+            if (specE !== undefined && specE.boundLen === undefined) {
+              const recvRootE = rootValue(site.recv);
+              const checkE = specE.checks.find((c) => c.recvSlot === recvRootE.slot);
+              if (
+                checkE !== undefined &&
+                checkE.baseSlot !== undefined &&
+                checkE.baseSlot === baseRowOf(rootValue(winE.base)) &&
+                checkE.scale === winE.scale &&
+                checkE.stride === winE.stride
+              ) {
+                preludes.set(specE.condSlot, specE);
+                const rawE = site.instr.raw as Extract<IrInstr, { k: "call" }>;
+                if (rawE.func.includes("_unchecked")) return undefined;
+                const renamedE = renameUnchecked(rawE.func);
+                if (userFns.has(renamedE)) return undefined;
+                rawE.func = renamedE;
+                rawE.elided = true;
+                result.renamed++;
+                return renamedE;
+              }
+            }
+          }
+        }
+      }
+    }
     const idxForm = chaseIndex(site.index, 0);
     if (idxForm === undefined) {
       // The linear form algebra cannot carry this index (the compound
@@ -1297,7 +1566,15 @@ function analyzeAndRewrite(
       if (win === undefined || win === "bare") return undefined;
       const recvRoot = rootValue(site.recv);
       const check = spec.checks.find((c) => c.recvSlot === recvRoot.slot);
-      if (check === undefined || check.baseSlot === undefined || check.baseSlot !== rootValue(win).slot) return undefined;
+      if (
+        check === undefined ||
+        check.baseSlot === undefined ||
+        check.baseSlot !== baseRowOf(rootValue(win.base)) ||
+        check.scale !== win.scale ||
+        check.stride !== win.stride
+      ) {
+        return undefined;
+      }
       preludes.set(spec.condSlot, spec);
       const rawC = site.instr.raw as Extract<IrInstr, { k: "call" }>;
       if (rawC.func.includes("_unchecked")) return undefined;
@@ -1627,6 +1904,54 @@ function analyzeAndRewrite(
    * deletable when it holds. */
   const proveSliceGroup = (group: SliceGroupMatch): boolean => {
     const enclosing = loopsByBlock.get(group.branchBlock.id) ?? [];
+
+    // The spec-first consult for the check groups (the slice accesses'
+    // checks ride groups, not rename-able sites): a grid window the
+    // innermost loop's one-time chain prices deletes the group under that
+    // chain — the strided-grid members and the compound windows the
+    // linear chase cannot carry (`oRow + j`, the gemm's row walks). The
+    // bare-index groups keep the routes below, byte for byte.
+    const innermostE = enclosing[0];
+    if (innermostE !== undefined) {
+      const recE = inductionOfLoop(innermostE);
+      if (recE !== undefined) {
+        const indE = innermostE.header.params[recE.index]!;
+        const winE = windowOf(group.idx, innermostE, indE);
+        if (winE !== undefined && winE !== "bare") {
+          const specE = preludeSpecOf(innermostE);
+          if (specE !== undefined && specE.boundLen === undefined) {
+            const rowRoot = rootValue(group.row);
+            const checkE = specE.checks.find((c) => c.recvSlot === rowRoot.slot);
+            if (
+              checkE !== undefined &&
+              checkE.baseSlot !== undefined &&
+              checkE.baseSlot === baseRowOf(rootValue(winE.base)) &&
+              checkE.scale === winE.scale &&
+              checkE.stride === winE.stride
+            ) {
+              // The splice-point law: the prelude reads the receivers (and
+              // the base) before the loop, so every row must already hold
+              // its loop-entry value there — the same gate the insertion
+              // re-runs, asked here so a body-homed carrier keeps its
+              // checks whole.
+              const mirWhileE = mirWhileByCond.get(specE.condSlot);
+              const spliceOk =
+                mirWhileE !== undefined &&
+                specE.checks.every(
+                  (c) =>
+                    rowWrittenBefore(fn, mirWhileE, c.recvSlot) &&
+                    (c.baseSlot === undefined || rowWrittenBefore(fn, mirWhileE, c.baseMirSlot ?? c.baseSlot)),
+                );
+              if (spliceOk) {
+                preludes.set(specE.condSlot, specE);
+                deletableGroups.add(group.branchBlock);
+                return true;
+              }
+            }
+          }
+        }
+      }
+    }
     const idxForm = chaseIndex(group.idx, 0);
     if (idxForm === undefined) return false;
     const factsRange = facts.rangeOf(group.idx);
@@ -1918,6 +2243,25 @@ interface PreludeCheck {
    * `a[aBase + p]`), held by this row at the splice point. Undefined for
    * the bare-counter window (today's chain, byte-identical). */
   baseSlot?: number;
+  /** The strided-grid members (present with baseSlot): the index composes
+   * `base * scale + (c + counter) * stride` with numeric `stride >= 1` and
+   * `scale != 0`; the degenerate compound window rides scale 1, stride 1.
+   * Undefined-scale == 1 for the plain compound shape. */
+  scale?: number;
+  stride?: number;
+  /** The receiver's accesses' grid positions 0..C (consecutive, ascending
+   * in execution order), each carrying its access's trap span. Present
+   * with baseSlot; the plain compound shape carries the one-element
+   * array. */
+  spans?: number[];
+  /** The window's width in len-word units: the access fails exactly when
+   * its index exceeds `lenWord - width` (the method surface's K-unit
+   * windows — loadI16 rides 2). Undefined == 1. */
+  width?: number;
+  /** The base's row in the pre-legalization body (the carried MIR slot
+   * for a block argument) — the row the consult-time splice gates judge.
+   * Undefined == baseSlot. */
+  baseMirSlot?: number;
 }
 
 /**
@@ -1974,7 +2318,14 @@ export function rowWrittenBefore(fn: IrFunc, whileNode: IrInstr, row: number): b
         if (walk(instr.else, [...path, { list, at: i }])) return true;
       } else if (instr.k === "while") {
         if (walk(instr.condInstrs, [...path, { list, at: i }])) return true;
-        if (walk(instr.body, [...path, { list, at: i }])) return true;
+        // The enclosing loop's condition region runs before every body
+        // iteration, so its writes precede anything in the body — the
+        // legalizer homes the loop-header joins there (the carried rows'
+        // hand-offs). When this while IS the node, its own condition
+        // region has not run at the splice point and must not count.
+        const condFrame =
+          instr === whileNode ? [] : [{ list: instr.condInstrs, at: instr.condInstrs.length }];
+        if (walk(instr.body, [...path, { list, at: i }, ...condFrame])) return true;
       } else if (instr.k === "switch") {
         // Arms are exclusive: only the arm holding the node is on its path,
         // and a sibling arm's writes never dominate it — the descent treats
@@ -2030,15 +2381,15 @@ function insertPreludes(fn: IrFunc, specs: PreludeSpec[]): number {
         // there. A body-homed carrier (the guarded-rebind join's spelling)
         // initializes inside the body; its prelude stands down and the
         // checks stay in-loop.
-        if (
+        const gateOk =
           spec !== undefined &&
           spec.checks.every(
             (c) =>
               rowWrittenBefore(fn, instr, c.recvSlot) &&
               (c.baseSlot === undefined || rowWrittenBefore(fn, instr, c.baseSlot)),
           ) &&
-          (spec.boundLen === undefined || rowWrittenBefore(fn, instr, spec.boundLen.recvSlot))
-        ) {
+          (spec.boundLen === undefined || rowWrittenBefore(fn, instr, spec.boundLen.recvSlot));
+        if (gateOk) {
           const pre = spellPrelude(spec, fresh);
           list.splice(i, 0, ...pre);
           i += pre.length;
@@ -2127,17 +2478,18 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
   // the index word the length itself; a positive seed `s` traps with
   // `max(s, len)` — the seed when the walk starts past the length, the
   // length otherwise.
-  const trapArm = (tI: number, tL: number, check: PreludeCheck): IrInstr[] => {
+  const trapArmSpan = (tI: number, tL: number, spanStart: number): IrInstr[] => {
     const k1 = fresh("kind");
     const kS = fresh("span");
     const z0 = fresh("zero");
     return [
       { k: "const", dst: k1, wasm: "i32", value: TRAP_KIND_INDEX_OOB },
-      { k: "const", dst: kS, wasm: "i32", value: check.spanStart },
+      { k: "const", dst: kS, wasm: "i32", value: spanStart },
       { k: "const", dst: z0, wasm: "i32", value: 0 },
       { k: "call", func: "__rho_trap", args: [k1, tI, tL, kS, z0, z0] },
     ];
   };
+  const trapArm = (tI: number, tL: number, check: PreludeCheck): IrInstr[] => trapArmSpan(tI, tL, check.spanStart);
   const cmpOp = spec.strict ? "lt" : "le";
   // The compound windows (`a[base + i]`, the gemm's row walks): the
   // checked spelling's first out-of-range access is decided by the base
@@ -2152,6 +2504,260 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
   // length first: the signed wrap needs p >= 2^31 - base, and the cross
   // fires at p = len - base <= 2^31 - 1 - base, strictly earlier.
   if (spec.checks.some((c) => c.baseSlot !== undefined)) {
+    // The strided-grid chain: any check riding a non-degenerate grid — a
+    // scale, a stride, or more than one grid position — spells the grid's
+    // own decision (the branch below keeps the plain compound chain byte
+    // for byte).
+    const gridShaped = spec.checks.some(
+      (c) => (c.scale ?? 1) !== 1 || (c.stride ?? 1) !== 1 || (c.spans?.length ?? 1) > 1,
+    );
+    if (gridShaped) {
+      // The strided-grid chain (`base*scale + (c + counter)*stride`,
+      // stride >= 1 numeric, the receiver's grid positions 0..C
+      // consecutive ascending): the checked spelling's first out-of-range
+      // access is the grid's TOP position at the first counter that
+      // crosses. q = ceil((len - base*scale)/stride) — the unsigned ceil
+      // the per-element ladder's first failure computes — names that
+      // counter, and the record's index word is `base*scale + q*stride`:
+      // the position the walk lands on, wrapping exactly as the checked
+      // spelling's own multiply-add wraps. The arms, in the checked
+      // spelling's execution order: the negative base (the first access,
+      // p=0 at position 0 — word = the base); the all-fail base (word =
+      // the base); the first crossing AT p=0 (q <= C — word =
+      // base*scale + q*stride, span = that position's); and the mid-walk
+      // cross (word = base*scale + q*stride, span = the top position's).
+      // The whole decision gates on the loop's own entry condition
+      // (0 cmpOp bound) — an empty range never traps, exactly the checked
+      // spelling's answer.
+      const zero = fresh("gz");
+      out.push({ k: "const", dst: zero, wasm: "i32", value: 0 });
+      interface GridArm {
+        tBase: number;
+        tLen: number;
+        tNeg: number;
+        tAll: number;
+        tZa: number;
+        tQ: number;
+        tD: number;
+        tCross: number;
+        tWord: number;
+        tTh: number;
+        tQS: number;
+        tHiC: number;
+        check: PreludeCheck;
+      }
+      const arms = spec.checks.map((check, i): GridArm => {
+        const stride = check.stride ?? 1;
+        const scale = check.scale ?? 1;
+        const top = (check.spans?.length ?? 1) - 1;
+        const tLoad = fresh("gbase");
+        out.push({ k: "loadLocal", dst: tLoad, src: check.baseSlot!, wasm: "i32" });
+        let tBase = tLoad;
+        if (scale !== 1) {
+          const tScale = fresh("gscale");
+          out.push({ k: "const", dst: tScale, wasm: "i32", value: scale });
+          const tScaled = fresh("gbs");
+          out.push({ k: "binop", dst: tScaled, op: "mul", wasm: "i32", lhs: tLoad, rhs: tScale });
+          tBase = tScaled;
+        }
+        const tLen = lens[i]!.tL;
+        const width = check.width ?? 1;
+        // The threshold the checked compare spells: the access fails
+        // exactly when `idx >_s lenWord - width` (the group's own compare,
+        // spelled with the same operands the check named).
+        const tTh = fresh("gth");
+        const tWc = fresh("gwc");
+        out.push({ k: "const", dst: tWc, wasm: "i32", value: width });
+        out.push({ k: "binop", dst: tTh, op: "sub", wasm: "i32", lhs: tLen, rhs: tWc });
+        const tNeg = fresh("gneg");
+        out.push({ k: "binop", dst: tNeg, op: "lt", wasm: "i32", lhs: tBase, rhs: zero });
+        const tAll = fresh("gall");
+        out.push({ k: "binop", dst: tAll, op: "gt", wasm: "i32", lhs: tBase, rhs: tTh });
+        const tHiC = fresh("ghc");
+        out.push({ k: "const", dst: tHiC, wasm: "i32", value: (top * stride) | 0 });
+        const tHigh = fresh("ghigh");
+        out.push({ k: "binop", dst: tHigh, op: "add", wasm: "i32", lhs: tBase, rhs: tHiC });
+        // The unsigned gate: SOME grid position fails at p=0 exactly when
+        // the top position's unsigned index passes the threshold (the
+        // positions ascend; the signed decision which one fires first is
+        // the chain's own).
+        const tP0 = fresh("gp0");
+        out.push({ k: "binop", dst: tP0, op: "gt_u", wasm: "i32", lhs: tHigh, rhs: tTh });
+        const tOr = fresh("gor");
+        out.push({ k: "binop", dst: tOr, op: "or", wasm: "i32", lhs: tAll, rhs: tP0 });
+        const tZa = fresh("gza");
+        out.push({ k: "binop", dst: tZa, op: "or", wasm: "i32", lhs: tNeg, rhs: tOr });
+        const tLr = fresh("glr");
+        out.push({ k: "binop", dst: tLr, op: "sub", wasm: "i32", lhs: tLen, rhs: tBase });
+        let tLr2 = tLr;
+        if (width !== 1) {
+          const tW1 = fresh("gw1");
+          out.push({ k: "const", dst: tW1, wasm: "i32", value: width - 1 });
+          const tSub = fresh("glr2");
+          out.push({ k: "binop", dst: tSub, op: "sub", wasm: "i32", lhs: tLr, rhs: tW1 });
+          tLr2 = tSub;
+        }
+        const tS1 = fresh("gs1");
+        out.push({ k: "const", dst: tS1, wasm: "i32", value: stride - 1 });
+        const tT = fresh("gt");
+        out.push({ k: "binop", dst: tT, op: "add", wasm: "i32", lhs: tLr2, rhs: tS1 });
+        const tS = fresh("gs");
+        out.push({ k: "const", dst: tS, wasm: "i32", value: stride });
+        const tQ = fresh("gq");
+        out.push({ k: "binop", dst: tQ, op: "udiv", wasm: "i32", lhs: tT, rhs: tS });
+        const tQC = fresh("gqc");
+        out.push({ k: "const", dst: tQC, wasm: "i32", value: top });
+        const tD = fresh("gd");
+        out.push({ k: "binop", dst: tD, op: "sub", wasm: "i32", lhs: tQ, rhs: tQC });
+        const tQS = fresh("gqs");
+        out.push({ k: "binop", dst: tQS, op: "mul", wasm: "i32", lhs: tQ, rhs: tS });
+        const tWord = fresh("gword");
+        out.push({ k: "binop", dst: tWord, op: "add", wasm: "i32", lhs: tBase, rhs: tQS });
+        const tCross = fresh("gcross");
+        out.push({ k: "binop", dst: tCross, op: cmpOp, wasm: "i32", lhs: tD, rhs: boundOf(check) });
+        return { tBase, tLen, tNeg, tAll, tZa, tQ, tD, tCross, tWord, tTh, tQS, tHiC, check };
+      });
+      const spanAt = (arm: GridArm, c: number): number => arm.check.spans?.[c] ?? arm.check.spanStart;
+      // The first-failing-position decision: the chain walks the grid
+      // positions in the body's execution order, spelling each access's
+      // OWN compares (the negative side and the high side against the
+      // same threshold the checked compare named) — the record names the
+      // first position whose compare holds, word for word, in every
+      // regime the wrapping arithmetic can spell. `atP0` spells the
+      // p=0 words (`base*scale + c*stride`); the cross spells the p*
+      // words (`base*scale + c*stride + q*stride - C*stride`, wrapping
+      // exactly as the checked spelling's multiply-add wraps).
+      const failChain = (arm: GridArm, atP0: boolean, from: number): IrInstr[] => {
+        const top = (arm.check.spans?.length ?? 1) - 1;
+        const wordOf = (c: number, into: IrInstr[]): number => {
+          if (atP0) {
+            if (c === 0) return arm.tBase;
+            const tC = fresh("gwc0");
+            into.push({ k: "const", dst: tC, wasm: "i32", value: (c * arm.check.stride!) | 0 });
+            const tW = fresh("gwd0");
+            into.push({ k: "binop", dst: tW, op: "add", wasm: "i32", lhs: arm.tBase, rhs: tC });
+            return tW;
+          }
+          if (c === top) return arm.tWord;
+          const tC = fresh("gwcc");
+          into.push({ k: "const", dst: tC, wasm: "i32", value: (c * arm.check.stride!) | 0 });
+          const tW1 = fresh("gwdc");
+          into.push({ k: "binop", dst: tW1, op: "add", wasm: "i32", lhs: arm.tBase, rhs: tC });
+          const tW2 = fresh("gwdq");
+          into.push({ k: "binop", dst: tW2, op: "add", wasm: "i32", lhs: tW1, rhs: arm.tQS });
+          const tW = fresh("gwd");
+          into.push({ k: "binop", dst: tW, op: "sub", wasm: "i32", lhs: tW2, rhs: arm.tHiC });
+          return tW;
+        };
+        const build = (c: number): IrInstr[] => {
+          const list: IrInstr[] = [];
+          const tW = wordOf(c, list);
+          const tNeg = fresh("gfn");
+          const tHigh = fresh("gfh");
+          const tFail = fresh("gff");
+          list.push({ k: "binop", dst: tNeg, op: "lt", wasm: "i32", lhs: tW, rhs: zero });
+          list.push({ k: "binop", dst: tHigh, op: "gt", wasm: "i32", lhs: tW, rhs: arm.tTh });
+          list.push({ k: "binop", dst: tFail, op: "or", wasm: "i32", lhs: tNeg, rhs: tHigh });
+          const thenArm = trapArmSpan(tW, arm.tLen, spanAt(arm, c));
+          if (c >= top) {
+            list.push({ k: "if", cond: tFail, then: thenArm, else: [] });
+          } else {
+            list.push({ k: "if", cond: tFail, then: thenArm, else: build(c + 1) });
+          }
+          return list;
+        };
+        return build(from);
+      };
+      const p0Arm = (arm: GridArm): IrInstr[] => failChain(arm, true, 1);
+      const zaArm = (arm: GridArm): IrInstr[] => [
+        {
+          k: "if",
+          cond: arm.tNeg,
+          then: trapArmSpan(arm.tBase, arm.tLen, spanAt(arm, 0)),
+          else: [
+            {
+              k: "if",
+              cond: arm.tAll,
+              then: trapArmSpan(arm.tBase, arm.tLen, spanAt(arm, 0)),
+              else: p0Arm(arm),
+            },
+          ],
+        },
+      ];
+      const crossArm = (arm: GridArm): IrInstr[] => failChain(arm, false, 0);
+      const tRun = fresh("grun");
+      out.push({ k: "binop", dst: tRun, op: cmpOp, wasm: "i32", lhs: zero, rhs: boundOf(arms[0]!.check) });
+      if (arms.length === 1) {
+        const arm = arms[0]!;
+        out.push({
+          k: "if",
+          cond: tRun,
+          then: [
+            {
+              k: "if",
+              cond: arm.tZa,
+              then: zaArm(arm),
+              else: [{ k: "if", cond: arm.tCross, then: crossArm(arm), else: [] }],
+            },
+          ],
+          else: [],
+        });
+        return out;
+      }
+      // Two receivers: the checked spelling's first trap is the smaller
+      // first-failing counter — a p=0 failure beats everything, the
+      // crosses order by q - C, a tie breaks to the body-first receiver's
+      // access (the checks ride the sort's order).
+      const a0 = arms[0]!;
+      const a1 = arms[1]!;
+      const tDlt = fresh("gdlt");
+      const tDgt = fresh("gdgt");
+      out.push({ k: "binop", dst: tDlt, op: "lt", wasm: "i32", lhs: a0.tD, rhs: a1.tD });
+      out.push({ k: "binop", dst: tDgt, op: "gt", wasm: "i32", lhs: a0.tD, rhs: a1.tD });
+      const tieFirst = a0.check.order <= a1.check.order ? a0 : a1;
+      out.push({
+        k: "if",
+        cond: tRun,
+        then: [
+          {
+            k: "if",
+            cond: a0.tZa,
+            then: zaArm(a0),
+            else: [
+              {
+                k: "if",
+                cond: a1.tZa,
+                then: zaArm(a1),
+                else: [
+                  {
+                    k: "if",
+                    cond: a0.tCross,
+                    then: [
+                      {
+                        k: "if",
+                        cond: a1.tCross,
+                        then: [
+                          {
+                            k: "if",
+                            cond: tDlt,
+                            then: crossArm(a0),
+                            else: [{ k: "if", cond: tDgt, then: crossArm(a1), else: crossArm(tieFirst) }],
+                          },
+                        ],
+                        else: crossArm(a0),
+                      },
+                    ],
+                    else: [{ k: "if", cond: a1.tCross, then: crossArm(a1), else: [] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        else: [],
+      });
+      return out;
+    }
     const bases = spec.checks.map((c) => {
       const tBase = fresh("cbase");
       out.push({ k: "loadLocal", dst: tBase, src: c.baseSlot!, wasm: "i32" });

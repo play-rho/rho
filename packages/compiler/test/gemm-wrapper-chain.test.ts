@@ -30,21 +30,28 @@ type ProjectScope = NonNullable<ProjectOptions["scopes"]>[number];
  *    per operand, outside every loop) and the runtime's own element
  *    helpers — nothing else.
  *
- * What the rows DO carry is the check ladder: the parameter-bounded p
- * walk keeps its per-element bounds ladder at every access (the route-B
- * prelude refuses the loop because the index windows ride parameter
- * strides — `bounds.ts`'s windowOf carries the bare and `base + counter`
- * shapes only). The count pin below holds today's exact ladder count (7
- * checked loads + 5 checked stores = 12 ladders per walk) so the named
- * cure — the strided-window prelude law (`base + counter *
- * invariantStride` windows with stride>=1 facts crossing the extent
- * checks' call boundary, and the division-spelled first-trap record the
- * exact first-trapping-site law reads) — is a one-line, reviewed change
- * here when it lands. The measured room the ladder carries lives in
+ * What the rows DO carry is the check ladder, and the cure's boundary is
+ * now pinned on both sides. The strided-window prelude law LANDED for
+ * the constant-stride grid class (route-B windows `base*scale + (c +
+ * counter)*stride`, numeric `stride >= 1`, the division-spelled
+ * first-trap record the exact first-trapping-site law reads — pinned by
+ * the strided-grid class in oir-bounds.test.ts, and the harness-shaped
+ * walk pin below moves 12 -> 5 under it: the A/B harness's load ladders
+ * elide, the store ladders keep — the stores' loop frame carries the
+ * nested p loop's own windows, the composition law's refusal). THIS
+ * walk keeps its 12 ladders LAWFULLY: the strides are if-joins of the
+ * `lda`/`ldb` parameters (`if transA == 1 { 1 } else { lda }`), and the
+ * facts layer carries no post-call value region — mixExtent's
+ * non-inlined call accepts `ld == 0`, so `stride >= 1` is not derivable
+ * across that boundary without the callee-guard-summary family (the
+ * named remainder; a stride not provably positive keeps the per-element
+ * check). The measured room the harness ladder carried lives in
  * lab/results/perffollow-gemmi8-boundstax-ab.json (the checked walk
- * 1.38-1.48x its unchecked twin, min-of-rounds interleaved, both dtypes;
- * taken by lab/perffollow-boundstax-ab.mjs, advisory-labeled: the fleet
- * was riding concurrent lanes in the recorded window).
+ * 1.38-1.48x its unchecked twin, both dtypes; taken by
+ * lab/perffollow-boundstax-ab.mjs) and its after record in
+ * lab/results/strided-prelude-gemm-ab.json (the load ladders' share
+ * closes toward the unchecked twin; the store ladders are the named
+ * remainder's room).
  *
  * The remainder of the rows' mixedFraction reading — the walk's scalar
  * i32 chain against the f32 gemm core's F32x4 register tile — is the
@@ -141,6 +148,86 @@ fn main() -> i32 {
   }
   println("ck=\${ck}");
   0
+}
+`;
+
+/** The A/B harness's walk shapes (lab/perffollow-boundstax-ab.mjs's own
+ * spellings): the four-column register block over constant strides, the
+ * i16 arm riding the packed little-endian x2 windows. */
+const HARNESS_WALK_I8 = `
+fn walkChecked(mut out: Slice[byte], a: Slice[byte], b: Slice[byte], m: i32, n: i32, k: i32) {
+  let mut i = 0;
+  while i < m {
+    let aRow = i * k;
+    let oRow = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut c0 = 0;
+      let mut c1 = 0;
+      let mut c2 = 0;
+      let mut c3 = 0;
+      let mut p = 0;
+      while p < k {
+        let av = a.loadI8(aRow + p);
+        let bv0 = b.loadI8(j + p);
+        c0 = c0 + av * bv0;
+        c1 = c1 + av * b.loadI8(j + 1 + p);
+        c2 = c2 + av * b.loadI8(j + 2 + p);
+        c3 = c3 + av * b.loadI8(j + 3 + p);
+        p += 1;
+      }
+      out.storeI8(oRow + j, c0 as i8);
+      out.storeI8(oRow + j + 1, c1 as i8);
+      out.storeI8(oRow + j + 2, c2 as i8);
+      out.storeI8(oRow + j + 3, c3 as i8);
+      j += 4;
+    }
+    while j < n {
+      let mut acc = 0;
+      let mut p = 0;
+      while p < k {
+        acc = acc + a.loadI8(aRow + p) * b.loadI8(j + p);
+        p += 1;
+      }
+      out.storeI8(oRow + j, acc as i8);
+      j += 1;
+    }
+    i += 1;
+  }
+}
+`;
+
+const HARNESS_WALK_I16 = `
+fn walkChecked(mut out: Slice[byte], a: Slice[byte], b: Slice[byte], m: i32, n: i32, k: i32) {
+  let mut i = 0;
+  while i < m {
+    let aRow = i * k;
+    let oRow = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let bCol = j * 2;
+      let mut c0 = 0;
+      let mut c1 = 0;
+      let mut c2 = 0;
+      let mut c3 = 0;
+      let mut p = 0;
+      while p < k {
+        let av = a.loadI16((aRow + p) * 2);
+        let bv0 = b.loadI16(bCol + p * 2);
+        c0 = c0 + av * bv0;
+        c1 = c1 + av * b.loadI16(bCol + 2 + p * 2);
+        c2 = c2 + av * b.loadI16(bCol + 4 + p * 2);
+        c3 = c3 + av * b.loadI16(bCol + 6 + p * 2);
+        p += 1;
+      }
+      out.storeI16(oRow * 2 + j * 2, c0 as i16);
+      out.storeI16(oRow * 2 + j * 2 + 2, c1 as i16);
+      out.storeI16(oRow * 2 + j * 2 + 4, c2 as i16);
+      out.storeI16(oRow * 2 + j * 2 + 6, c3 as i16);
+      j += 4;
+    }
+    i += 1;
+  }
 }
 `;
 
@@ -259,15 +346,93 @@ describe("mixed gemm: the wrapper chain is abstraction-free (the census's top no
       assert.ok(walkCalls.includes("__rho_trap"), "the per-element check ladders are spelled");
     });
 
-    it(`${dtype}: the check-ladder count holds today's exact number (the strided-prelude cure's move point)`, async () => {
+    it(`${dtype}: the check-ladder count holds the lawful decline (the strided-prelude cure's boundary)`, async () => {
       const { ir } = await compileRow(driver, dtype);
       const traps = callsIn(ir, walk).filter((c) => c === "__rho_trap").length;
       // 7 checked loads (5 in the four-column block, 2 in the tail) + 5
-      // checked stores (4 + 1) = 12 ladders today. The named cure — the
-      // bounds route-B prelude over strided windows — renames these to
-      // their unchecked twins under its one-time proof; when it lands this
-      // pin moves with it, deliberately.
+      // checked stores (4 + 1) = 12 ladders, held LAWFULLY: the walk's
+      // strides are if-joins of the lda/ldb parameters and the facts
+      // layer carries no post-call value region across mixExtent's
+      // non-inlined call (whose own `ld == 0` acceptance keeps
+      // `stride >= 1` unprovable) — a stride not provably a
+      // loop-invariant positive value keeps the per-element check. The
+      // constant-stride grid class the cure landed for is pinned in
+      // oir-bounds.test.ts's strided-grid class and by the harness-shaped
+      // walk pin below (12 -> 5 there); when the callee-guard-summary
+      // facts land this pin moves with them, deliberately.
       assert.equal(traps, 12, `the ${dtype} walk's check ladders`);
+    });
+
+    it(`${dtype}: the harness-shaped walk's load ladders elide under the strided-grid prelude (12 -> 5, the stores keep)`, async () => {
+      // The A/B harness's walk (lab/perffollow-boundstax-ab.mjs): the
+      // four-column block's loads ride constant strides with consecutive
+      // grid offsets — the strided-grid prelude's class. The walk's 12
+      // ladders move to 5: the quad p loop's five load ladders and the
+      // tail p loop's two elide under the one-time proof (the records
+      // trap-identical, oir-bounds.test.ts's strided-grid class), the
+      // five store ladders KEEP (their loop's frame carries the nested
+      // p loop's own windows — the composition law's refusal).
+      const walkSrc = dtype === "i8" ? HARNESS_WALK_I8 : HARNESS_WALK_I16;
+      const result = compile(walkSrc, { opt: "speed" });
+      assert.equal(result.ok, true, result.ok ? "" : result.diagnostics.slice(0, 3).map((d) => d.message).join("; "));
+      assert.ok(result.rcVerify?.ok, "RC balance must verify");
+      const fn = result.ir!.funcs.find((f) => f.name === "walkChecked")!;
+      // A per-element ladder spells as the check branch in the access's
+      // own instruction list, within a few instructions ahead of the
+      // access call it guards; the strided-grid prelude's one-time
+      // decision tree splices before its `while`, never beside an access.
+      // The walk counts checked accesses positionally: a load or store
+      // call with a trap-bearing branch behind it in the same list.
+      let checkedLoads = 0;
+      let checkedStores = 0;
+      let loads = 0;
+      const hasTrap = (body: IrInstr[]): boolean =>
+        body.some(
+          (s) =>
+            (s.k === "call" && s.func === "__rho_trap") ||
+            (s.k === "if" ? hasTrap(s.then) || hasTrap(s.else ?? []) : false),
+        );
+      const walk = (body: IrInstr[]): void => {
+        for (let i = 0; i < body.length; i++) {
+          const instr = body[i]!;
+          if (instr.k === "call" && instr.func.startsWith("rho_bytes_load")) {
+            loads += 1;
+            let checked = false;
+            for (let back = i - 1; back >= 0 && i - back <= 12; back--) {
+              const prev = body[back]!;
+              if (prev.k === "if" && hasTrap([prev])) { checked = true; break; }
+            }
+            if (checked) checkedLoads += 1;
+          }
+          if (instr.k === "call" && instr.func.startsWith("rho_bytes_store")) {
+            let checked = false;
+            for (let back = i - 1; back >= 0 && i - back <= 12; back--) {
+              const prev = body[back]!;
+              if (prev.k === "if" && hasTrap([prev])) { checked = true; break; }
+            }
+            if (checked) checkedStores += 1;
+          }
+          if (instr.k === "if") {
+            walk(instr.then);
+            walk(instr.else ?? []);
+          } else if (instr.k === "while") {
+            walk(instr.condInstrs ?? []);
+            walk(instr.body);
+          } else if (instr.k === "switch") {
+            for (const c of instr.cases) walk(c.body);
+            walk(instr.fallback);
+          } else if (instr.k === "blockScope") {
+            walk(instr.body);
+          }
+        }
+      };
+      walk(fn.body);
+      const expectedStores = dtype === "i8" ? 5 : 4;
+      const expectedLoads = dtype === "i8" ? 7 : 5;
+      assert.equal(loads, expectedLoads, `the ${dtype} harness walk's load calls`);
+      assert.equal(checkedLoads, 0, `the ${dtype} harness walk's load ladders elided (the strided-grid prelude)`);
+      assert.equal(checkedStores, expectedStores, `the ${dtype} harness walk's store ladders keep (the nested-frame law)`);
+      assert.ok(checkedStores > 0, "the kept ladders are the walk's only traps beside the chain");
     });
   }
 
