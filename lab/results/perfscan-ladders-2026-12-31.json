@@ -1,0 +1,996 @@
+{
+ "date": "2026-12-31",
+ "runner": "python3 tools/memwatch.py run --process-mib 8192 --tree-mib 16384 --timeout 1800 -- node lab/perfscan-ladders.mjs --child <shape> <rung>",
+ "machine": "darwin 25.2.0 arm64 (Apple M4 Pro, 12-core), node v26.15.0",
+ "note": "peakProcess/peakTree are the runner's ri_phys_footprint readings (MiB); maxRssBytes is the child's resourceUsage().maxRSS; loadavg 2.0-3.4 during the sweep (fleet's working band) - RSS columns are load-invariant, wall columns carry the weather",
+ "rungs": {
+  "match": {
+   "1000": {
+    "reps": [
+     {
+      "wallMs": 487.1,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 296.9,
+      "elapsedS": 0.75
+     }
+    ],
+    "child": {
+     "wallMs": 487.1,
+     "maxRssBytes": 340049920,
+     "wasmBytes": 180494,
+     "irInstrs": 30015,
+     "irFuncs": 1,
+     "sourceBytes": 16175
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 296.9
+   },
+   "5000": {
+    "reps": [
+     {
+      "wallMs": 1809.2,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 756.5,
+      "elapsedS": 2.03
+     },
+     {
+      "wallMs": 1809,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 644.2,
+      "elapsedS": 2.04
+     },
+     {
+      "wallMs": 1825.6,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 890.8,
+      "elapsedS": 2.12
+     }
+    ],
+    "child": {
+     "wallMs": 1825.6,
+     "maxRssBytes": 904593408,
+     "wasmBytes": 671895,
+     "irInstrs": 110063,
+     "irFuncs": 1,
+     "sourceBytes": 84455
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 890.8
+   },
+   "10000": {
+    "reps": [
+     {
+      "runnerPeakProcessMib": 864.1,
+      "elapsedS": 2.36
+     },
+     {
+      "wallMs": 2066,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 886.4,
+      "elapsedS": 2.38
+     },
+     {
+      "wallMs": 2068.1,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 902.2,
+      "elapsedS": 2.36
+     },
+     {
+      "wallMs": 1989,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 837.3,
+      "elapsedS": 2.23
+     }
+    ],
+    "exitCode": 0,
+    "runnerPeakProcessMib": 837.3,
+    "child": {
+     "wallMs": 1989,
+     "maxRssBytes": 862322688,
+     "wasmBytes": 528582,
+     "irInstrs": 110232,
+     "irFuncs": 1,
+     "sourceBytes": 169805
+    },
+    "ok": true
+   },
+   "20000": {
+    "reps": [
+     {
+      "runnerPeakProcessMib": 873.8,
+      "elapsedS": 2.14
+     },
+     {
+      "wallMs": 1962.9,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 872.7,
+      "elapsedS": 2.26
+     },
+     {
+      "wallMs": 1774.7,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 816.3,
+      "elapsedS": 2.02
+     },
+     {
+      "wallMs": 1878.1,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 863.4,
+      "elapsedS": 2.13
+     }
+    ],
+    "exitCode": 0,
+    "runnerPeakProcessMib": 863.4,
+    "child": {
+     "wallMs": 1878.1,
+     "maxRssBytes": 885800960,
+     "wasmBytes": 1067341,
+     "irInstrs": 220425,
+     "irFuncs": 1,
+     "sourceBytes": 350505
+    },
+    "ok": true
+   }
+  },
+  "stmts": {
+   "1000": {
+    "reps": [
+     {
+      "wallMs": 54.1,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 74.3,
+      "elapsedS": 0.33
+     }
+    ],
+    "child": {
+     "wallMs": 54.1,
+     "maxRssBytes": 122667008,
+     "wasmBytes": 4961,
+     "irInstrs": 1508,
+     "irFuncs": 2,
+     "sourceBytes": 14024
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 74.3
+   },
+   "5000": {
+    "reps": [
+     {
+      "wallMs": 115.1,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 70.7,
+      "elapsedS": 0.32
+     }
+    ],
+    "child": {
+     "wallMs": 115.1,
+     "maxRssBytes": 187777024,
+     "wasmBytes": 18963,
+     "irInstrs": 7508,
+     "irFuncs": 2,
+     "sourceBytes": 72024
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 70.7
+   },
+   "10000": {
+    "reps": [
+     {
+      "wallMs": 181.6,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 171.8,
+      "elapsedS": 0.43
+     }
+    ],
+    "child": {
+     "wallMs": 181.6,
+     "maxRssBytes": 221151232,
+     "wasmBytes": 37368,
+     "irInstrs": 15008,
+     "irFuncs": 2,
+     "sourceBytes": 144524
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 171.8
+   },
+   "20000": {
+    "reps": [
+     {
+      "wallMs": 409.3,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 303.3,
+      "elapsedS": 0.63
+     }
+    ],
+    "child": {
+     "wallMs": 409.3,
+     "maxRssBytes": 360955904,
+     "wasmBytes": 77348,
+     "irInstrs": 60005,
+     "irFuncs": 2,
+     "sourceBytes": 294524
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 303.3
+   }
+  },
+  "depth": {
+   "75": {
+    "reps": [
+     {
+      "wallMs": 21.1,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 17.2,
+      "elapsedS": 0.32
+     }
+    ],
+    "child": {
+     "wallMs": 21.1,
+     "maxRssBytes": 93257728,
+     "wasmBytes": 1380,
+     "irInstrs": 2,
+     "irFuncs": 1,
+     "sourceBytes": 488
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 17.2
+   },
+   "150": {
+    "reps": [
+     {
+      "wallMs": 22.3,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 0.2,
+      "elapsedS": 0.32
+     }
+    ],
+    "child": {
+     "wallMs": 22.3,
+     "maxRssBytes": 94535680,
+     "wasmBytes": 1380,
+     "irInstrs": 2,
+     "irFuncs": 1,
+     "sourceBytes": 938
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 0.2
+   },
+   "225": {
+    "reps": [
+     {
+      "wallMs": null,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 0.2,
+      "elapsedS": 0.22
+     }
+    ],
+    "child": {},
+    "ok": false,
+    "exitCode": 1,
+    "runnerPeakProcessMib": 0.2
+   },
+   "300": {
+    "reps": [
+     {
+      "wallMs": null,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 0.2,
+      "elapsedS": 0.22
+     }
+    ],
+    "child": {},
+    "ok": false,
+    "exitCode": 1,
+    "runnerPeakProcessMib": 0.2
+   }
+  },
+  "nest": {
+   "100": {
+    "reps": [
+     {
+      "wallMs": 44.4,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 73.1,
+      "elapsedS": 0.33
+     }
+    ],
+    "child": {
+     "wallMs": 44.4,
+     "maxRssBytes": 119701504,
+     "wasmBytes": 4118,
+     "irInstrs": 588,
+     "irFuncs": 2,
+     "sourceBytes": 3840
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 73.1
+   },
+   "300": {
+    "reps": [
+     {
+      "wallMs": null,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 0.2,
+      "elapsedS": 0.22
+     }
+    ],
+    "child": {},
+    "ok": false,
+    "exitCode": 1,
+    "runnerPeakProcessMib": 0.2
+   },
+   "500": {
+    "reps": [
+     {
+      "wallMs": null,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 0.2,
+      "elapsedS": 0.22
+     }
+    ],
+    "child": {},
+    "ok": false,
+    "exitCode": 1,
+    "runnerPeakProcessMib": 0.2
+   }
+  },
+  "fns": {
+   "500": {
+    "reps": [
+     {
+      "wallMs": 285.9,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 186.6,
+      "elapsedS": 0.64
+     }
+    ],
+    "child": {
+     "wallMs": 285.9,
+     "maxRssBytes": 214548480,
+     "wasmBytes": 7505,
+     "irInstrs": 13327,
+     "irFuncs": 501,
+     "sourceBytes": 100204
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 186.6
+   },
+   "2000": {
+    "reps": [
+     {
+      "wallMs": 845.6,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 295.3,
+      "elapsedS": 1.16
+     }
+    ],
+    "child": {
+     "wallMs": 845.6,
+     "maxRssBytes": 322093056,
+     "wasmBytes": 25828,
+     "irInstrs": 53245,
+     "irFuncs": 2001,
+     "sourceBytes": 403433
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 295.3
+   },
+   "8000": {
+    "reps": [
+     {
+      "wallMs": 4924.6,
+      "peakProcessMib": null
+     },
+     {
+      "runnerPeakProcessMib": 775.5,
+      "elapsedS": 5.19
+     }
+    ],
+    "child": {
+     "wallMs": 4924.6,
+     "maxRssBytes": 807927808,
+     "wasmBytes": 110069,
+     "irInstrs": 212995,
+     "irFuncs": 8001,
+     "sourceBytes": 1620683
+    },
+    "ok": true,
+    "exitCode": 0,
+    "runnerPeakProcessMib": 775.5
+   }
+  }
+ },
+ "phaseLegs": {
+  "command": "python3 tools/memwatch.py run --process-mib 8192 --tree-mib 16384 --timeout 1800 -- node lab/perfscan-ladders.mjs --phase <shape> <rung>",
+  "runs": {
+   "match-5000": {
+    "phasesMs": {
+     "check": 25.6,
+     "lower": 10.3,
+     "tailrec": 5.6,
+     "inline": 16.4,
+     "devirt": 25.6,
+     "devirt-inter": 50.8,
+     "oir-constprop": 239.3,
+     "oir-bounds": 282,
+     "bulkfill": 7.7,
+     "bulkcopy": 13.1,
+     "presize": 6.6,
+     "oir-lcgunroll": 183.9,
+     "unswitch": 6.7,
+     "oir-vectorize": 172.2,
+     "oir-unroll": 177.4,
+     "escape": 27.9,
+     "rc-insert": 29.5,
+     "oir-hoist": 193.6,
+     "oir-strength": 190.1,
+     "coalesce": 27.7,
+     "borrow-sandwich": 6.7,
+     "element-get-borrow": 4.2,
+     "read-only-call": 3.6,
+     "read-only-params": 2.4,
+     "rcverify": 7.9,
+     "emit": 119.1
+    },
+    "retainedHeapMib": {
+     "check": 34,
+     "lower": 46,
+     "tailrec": 46,
+     "inline": 56,
+     "devirt": 55,
+     "devirt-inter": 75,
+     "oir-constprop": 211,
+     "oir-bounds": 229,
+     "bulkfill": 241,
+     "bulkcopy": 228,
+     "presize": 234,
+     "oir-lcgunroll": 360,
+     "unswitch": 363,
+     "oir-vectorize": 473,
+     "oir-unroll": 198,
+     "escape": 216,
+     "rc-insert": 237,
+     "oir-hoist": 196,
+     "oir-strength": 324,
+     "coalesce": 346,
+     "borrow-sandwich": 331,
+     "element-get-borrow": 328,
+     "read-only-call": 350,
+     "read-only-params": 323,
+     "rcverify": 322,
+     "emit": 340
+    },
+    "maxRssBytes": 653049856,
+    "wasmBytes": 672017
+   },
+   "match-10000": {
+    "phasesMs": {
+     "check": 30.9,
+     "lower": 18.3,
+     "tailrec": 6.2,
+     "inline": 22.6,
+     "devirt": 37.3,
+     "devirt-inter": 89.4,
+     "oir-constprop": 355.4,
+     "oir-bounds": 307.3,
+     "bulkfill": 6.3,
+     "bulkcopy": 8.3,
+     "presize": 5.1,
+     "oir-lcgunroll": 187.2,
+     "unswitch": 6.4,
+     "oir-vectorize": 162.7,
+     "oir-unroll": 181.8,
+     "escape": 23.2,
+     "rc-insert": 31.4,
+     "oir-hoist": 162.1,
+     "oir-strength": 210.2,
+     "coalesce": 29.8,
+     "borrow-sandwich": 3.9,
+     "element-get-borrow": 4.8,
+     "read-only-call": 4.5,
+     "read-only-params": 2.5,
+     "rcverify": 12.2,
+     "emit": 130.1
+    },
+    "retainedHeapMib": {
+     "check": 54,
+     "lower": 55,
+     "tailrec": 69,
+     "inline": 75,
+     "devirt": 81,
+     "devirt-inter": 129,
+     "oir-constprop": 193,
+     "oir-bounds": 380,
+     "bulkfill": 392,
+     "bulkcopy": 370,
+     "presize": 377,
+     "oir-lcgunroll": 509,
+     "unswitch": 515,
+     "oir-vectorize": 630,
+     "oir-unroll": 201,
+     "escape": 219,
+     "rc-insert": 209,
+     "oir-hoist": 327,
+     "oir-strength": 169,
+     "coalesce": 183,
+     "borrow-sandwich": 204,
+     "element-get-borrow": 194,
+     "read-only-call": 187,
+     "read-only-params": 195,
+     "rcverify": 192,
+     "emit": 209
+    },
+    "maxRssBytes": 830078976,
+    "wasmBytes": 528704
+   },
+   "match-20000": {
+    "phasesMs": {
+     "check": 46,
+     "lower": 24.8,
+     "tailrec": 12.8,
+     "inline": 44.9,
+     "devirt": 61.5,
+     "devirt-inter": 172.8,
+     "oir-constprop": 623.3,
+     "oir-bounds": 6.1,
+     "bulkfill": 12.9,
+     "bulkcopy": 14,
+     "presize": 10.7,
+     "oir-lcgunroll": 1.7,
+     "unswitch": 11.6,
+     "oir-vectorize": 353.4,
+     "oir-unroll": 2.5,
+     "escape": 26.7,
+     "rc-insert": 61.5,
+     "oir-hoist": 7.3,
+     "oir-strength": 5.5,
+     "coalesce": 59.4,
+     "borrow-sandwich": 7.5,
+     "element-get-borrow": 7.4,
+     "read-only-call": 10.4,
+     "read-only-params": 5.9,
+     "rcverify": 23.5,
+     "emit": 196.5
+    },
+    "retainedHeapMib": {
+     "check": 67,
+     "lower": 88,
+     "tailrec": 91,
+     "inline": 101,
+     "devirt": 148,
+     "devirt-inter": 231,
+     "oir-constprop": 484,
+     "oir-bounds": 496,
+     "bulkfill": 485,
+     "bulkcopy": 504,
+     "presize": 477,
+     "oir-lcgunroll": 483,
+     "unswitch": 495,
+     "oir-vectorize": 319,
+     "oir-unroll": 326,
+     "escape": 326,
+     "rc-insert": 334,
+     "oir-hoist": 342,
+     "oir-strength": 350,
+     "coalesce": 362,
+     "borrow-sandwich": 386,
+     "element-get-borrow": 381,
+     "read-only-call": 364,
+     "read-only-params": 379,
+     "rcverify": 374,
+     "emit": 385
+    },
+    "maxRssBytes": 793329664,
+    "wasmBytes": 1067463
+   },
+   "stmts-20000": {
+    "phasesMs": {
+     "check": 48.3,
+     "lower": 20.5,
+     "tailrec": 2,
+     "inline": 14,
+     "devirt": 7.9,
+     "devirt-inter": 14.4,
+     "oir-constprop": 67.8,
+     "oir-bounds": 40.6,
+     "bulkfill": 5.4,
+     "bulkcopy": 6.1,
+     "presize": 6.8,
+     "oir-lcgunroll": 0.8,
+     "unswitch": 5.3,
+     "oir-vectorize": 1.8,
+     "oir-unroll": 1.3,
+     "escape": 17.6,
+     "rc-insert": 18.3,
+     "oir-hoist": 1.4,
+     "oir-strength": 0.7,
+     "coalesce": 20.4,
+     "borrow-sandwich": 1.9,
+     "element-get-borrow": 3.6,
+     "read-only-call": 4.2,
+     "read-only-params": 4.5,
+     "rcverify": 2.4,
+     "emit": 101.9
+    },
+    "retainedHeapMib": {
+     "check": 65,
+     "lower": 70,
+     "tailrec": 76,
+     "inline": 77,
+     "devirt": 90,
+     "devirt-inter": 83,
+     "oir-constprop": 144,
+     "oir-bounds": 165,
+     "bulkfill": 177,
+     "bulkcopy": 187,
+     "presize": 156,
+     "oir-lcgunroll": 159,
+     "unswitch": 167,
+     "oir-vectorize": 168,
+     "oir-unroll": 171,
+     "escape": 184,
+     "rc-insert": 201,
+     "oir-hoist": 202,
+     "oir-strength": 205,
+     "coalesce": 217,
+     "borrow-sandwich": 227,
+     "element-get-borrow": 195,
+     "read-only-call": 204,
+     "read-only-params": 63,
+     "rcverify": 64,
+     "emit": 92
+    },
+    "maxRssBytes": 348356608,
+    "wasmBytes": 77348
+   },
+   "fns-2000": {
+    "phasesMs": {
+     "check": 64.6,
+     "lower": 24.6,
+     "tailrec": 4.5,
+     "inline": 29.8,
+     "devirt": 21.2,
+     "devirt-inter": 36.2,
+     "oir-constprop": 122.4,
+     "oir-bounds": 91.4,
+     "bulkfill": 5.1,
+     "bulkcopy": 8.3,
+     "presize": 4.7,
+     "oir-lcgunroll": 50.4,
+     "unswitch": 6.7,
+     "oir-vectorize": 39.4,
+     "oir-unroll": 42.2,
+     "escape": 10.2,
+     "rc-insert": 22.2,
+     "oir-hoist": 155.3,
+     "oir-strength": 2.3,
+     "coalesce": 12.3,
+     "borrow-sandwich": 2.5,
+     "element-get-borrow": 2.1,
+     "read-only-call": 4,
+     "read-only-params": 4.1,
+     "rcverify": 4.4,
+     "emit": 19.5
+    },
+    "retainedHeapMib": {
+     "check": 76,
+     "lower": 72,
+     "tailrec": 84,
+     "inline": 86,
+     "devirt": 72,
+     "devirt-inter": 73,
+     "oir-constprop": 112,
+     "oir-bounds": 169,
+     "bulkfill": 183,
+     "bulkcopy": 175,
+     "presize": 187,
+     "oir-lcgunroll": 171,
+     "unswitch": 184,
+     "oir-vectorize": 179,
+     "oir-unroll": 190,
+     "escape": 199,
+     "rc-insert": 72,
+     "oir-hoist": 97,
+     "oir-strength": 100,
+     "coalesce": 77,
+     "borrow-sandwich": 89,
+     "element-get-borrow": 95,
+     "read-only-call": 76,
+     "read-only-params": 80,
+     "rcverify": 89,
+     "emit": 101
+    },
+    "maxRssBytes": 340967424,
+    "wasmBytes": 25828
+   },
+   "fns-4000": {
+    "phasesMs": {
+     "check": 97.6,
+     "lower": 38.8,
+     "tailrec": 7.7,
+     "inline": 55.1,
+     "devirt": 32.9,
+     "devirt-inter": 61.6,
+     "oir-constprop": 215.5,
+     "oir-bounds": 177.7,
+     "bulkfill": 12.6,
+     "bulkcopy": 16.8,
+     "presize": 11.9,
+     "oir-lcgunroll": 102.4,
+     "unswitch": 15.2,
+     "oir-vectorize": 72.9,
+     "oir-unroll": 94,
+     "escape": 17.3,
+     "rc-insert": 30.5,
+     "oir-hoist": 615.2,
+     "oir-strength": 4.6,
+     "coalesce": 23.4,
+     "borrow-sandwich": 5.7,
+     "element-get-borrow": 4.1,
+     "read-only-call": 5.6,
+     "read-only-params": 4.3,
+     "rcverify": 6.5,
+     "emit": 28.6
+    },
+    "retainedHeapMib": {
+     "check": 108,
+     "lower": 114,
+     "tailrec": 130,
+     "inline": 118,
+     "devirt": 148,
+     "devirt-inter": 140,
+     "oir-constprop": 181,
+     "oir-bounds": 240,
+     "bulkfill": 246,
+     "bulkcopy": 237,
+     "presize": 242,
+     "oir-lcgunroll": 264,
+     "unswitch": 263,
+     "oir-vectorize": 291,
+     "oir-unroll": 303,
+     "escape": 309,
+     "rc-insert": 303,
+     "oir-hoist": 331,
+     "oir-strength": 335,
+     "coalesce": 314,
+     "borrow-sandwich": 332,
+     "element-get-borrow": 319,
+     "read-only-call": 327,
+     "read-only-params": 335,
+     "rcverify": 319,
+     "emit": 343
+    },
+    "maxRssBytes": 485900288,
+    "wasmBytes": 50453
+   },
+   "fns-8000": {
+    "phasesMs": {
+     "check": 154,
+     "lower": 68.2,
+     "tailrec": 17.5,
+     "inline": 100.1,
+     "devirt": 56.9,
+     "devirt-inter": 113.4,
+     "oir-constprop": 409.1,
+     "oir-bounds": 328.8,
+     "bulkfill": 19.9,
+     "bulkcopy": 28.4,
+     "presize": 19.7,
+     "oir-lcgunroll": 223.4,
+     "unswitch": 25.2,
+     "oir-vectorize": 150.2,
+     "oir-unroll": 216.2,
+     "escape": 27.6,
+     "rc-insert": 52.8,
+     "oir-hoist": 2681.1,
+     "oir-strength": 7.3,
+     "coalesce": 38.8,
+     "borrow-sandwich": 8,
+     "element-get-borrow": 6.7,
+     "read-only-call": 11.6,
+     "read-only-params": 10.9,
+     "rcverify": 11.1,
+     "emit": 47.3
+    },
+    "retainedHeapMib": {
+     "check": 149,
+     "lower": 213,
+     "tailrec": 208,
+     "inline": 218,
+     "devirt": 237,
+     "devirt-inter": 240,
+     "oir-constprop": 265,
+     "oir-bounds": 511,
+     "bulkfill": 530,
+     "bulkcopy": 535,
+     "presize": 565,
+     "oir-lcgunroll": 596,
+     "unswitch": 590,
+     "oir-vectorize": 628,
+     "oir-unroll": 663,
+     "escape": 662,
+     "rc-insert": 690,
+     "oir-hoist": 199,
+     "oir-strength": 205,
+     "coalesce": 211,
+     "borrow-sandwich": 200,
+     "element-get-borrow": 194,
+     "read-only-call": 209,
+     "read-only-params": 193,
+     "rcverify": 193,
+     "emit": 206
+    },
+    "maxRssBytes": 891617280,
+    "wasmBytes": 110102
+   }
+  }
+ },
+ "suiteFiles": {
+  "command": "NODE_OPTIONS=--max-old-space-size=8192 python3 tools/memwatch.py run --process-mib 8192 --tree-mib 16384 --timeout 1800 -- node --test packages/compiler/dist/test/<file>",
+  "runs": {
+   "oir-locals-ceiling": {
+    "ms": {},
+    "exitCode": 0,
+    "elapsedS": 5.9,
+    "peakProcessMib": 710.6,
+    "peakTreeMib": 726.0
+   },
+   "devirt-inter": {
+    "ms": {},
+    "exitCode": 0,
+    "elapsedS": 0.86,
+    "peakProcessMib": 344.1,
+    "peakTreeMib": 360.2
+   },
+   "scaling": {
+    "ms": {},
+    "exitCode": 1,
+    "elapsedS": 78.65,
+    "peakProcessMib": 1161.4,
+    "peakTreeMib": 1177.4
+   },
+   "postfix-chain-depth": {
+    "ms": {},
+    "exitCode": 0,
+    "elapsedS": 0.33,
+    "peakProcessMib": 48.4,
+    "peakTreeMib": 63.8
+   },
+   "locals-ceiling": {
+    "ms": {},
+    "exitCode": 0,
+    "elapsedS": 13.7,
+    "peakProcessMib": 2195.8,
+    "peakTreeMib": 2211.4
+   },
+   "interleave-probe": {
+    "ms": {
+     "struct": 0.39170899999999165,
+     "local": 0.29583299999995916,
+     "localX2": 0.2953329999999994,
+     "structX2": 0.3795830000000251,
+     "shuffleZero": 1.1464169999999854,
+     "copyCtl": 1.7879159999999956,
+     "scalar": 6.818250000000006,
+     "deinCtl": 0.2990000000000066
+    },
+    "calRatios": [
+     1.0,
+     1.0,
+     1.0047718958440819,
+     1.0123117424301433,
+     1.0112913101767445,
+     1.0209606780713285,
+     1.009779247075209,
+     1.0043690473738762,
+     1.0564465047872198
+    ],
+    "exitCode": 0,
+    "elapsedS": 0.53,
+    "peakProcessMib": 45.2,
+    "peakTreeMib": 45.2
+   }
+  }
+ },
+ "kernelResiduals": {
+  "command": "python3 tools/memwatch.py run --timeout 900 -- node lab/perfscan-kernels.mjs",
+  "families": {
+   "resize": {
+    "params": "{\"width\":1024,\"height\":1024}",
+    "rhoMs": 6.58,
+    "rhoChurn": 0.88,
+    "jsMs": 7.56,
+    "jsChurn": 1,
+    "ratio_js_today": 0.87,
+    "floor_rho_ms": 11.38,
+    "floor_js_ms": 8.06,
+    "floor_note": "compute-baseline.json 2026-12-20",
+    "rho_vs_floor": 0.58,
+    "checksum": "33577664"
+   },
+   "json": {
+    "params": "{\"bytes_target\":1048576}",
+    "rhoMs": 27.36,
+    "rhoChurn": 1,
+    "jsMs": 17.53,
+    "jsChurn": 1.01,
+    "ratio_js_today": 1.56,
+    "floor_rho_ms": 30.67,
+    "floor_js_ms": 21.95,
+    "floor_note": "compute-baseline.json 2026-12-20",
+    "rho_vs_floor": 0.89,
+    "checksum": "-3649055892341508324"
+   },
+   "mandel": {
+    "params": "{\"width\":1600,\"height\":1000,\"max_iter\":255}",
+    "rhoMs": 208.69,
+    "rhoChurn": 1,
+    "jsMs": 219.18,
+    "jsChurn": 1.01,
+    "ratio_js_today": 0.95,
+    "floor_rho_ms": 219.01,
+    "floor_js_ms": 220.65,
+    "floor_note": "baseline.json 2026-12-21",
+    "rho_vs_floor": 0.95,
+    "checksum": "99989452"
+   }
+  }
+ }
+}
