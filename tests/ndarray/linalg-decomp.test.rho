@@ -1,0 +1,1042 @@
+// title: linalg — the decompositions (svd, eigh) held to the record's laws
+//
+// The eigenvalue-class doors over `NdArray[T]`: `svd` (the thin
+// singular-value decomposition by the one-sided Jacobi walk — the
+// descending singular values, the thin factors' shapes, the exactly
+// zero column's orthonormal completion, the wide operand's top-k
+// selection) and `eigh` (the Hermitian eigensolve by the two-sided
+// Jacobi walk — the ascending eigenvalues, the named triangle read
+// alone, the conjugate mirror). The exact diagonal and dyadic systems
+// pin bit for bit where the walk never rotates; the reconstruction,
+// orthogonality and descending/ascending order laws hold within the
+// stated multiples of the round-off unit on the generic systems; the
+// f32 row mirrors the battery at its own width, and the complex rows
+// ride the Hermitian law (the exactly-real pivots, the conjugate
+// Gram's orthogonality) beside a non-Hermitian `svd` operand. The
+// refusals keep their variants.
+
+import "ndarray/array";
+import "ndarray/linalggeneric";
+import "std/complex";
+import "std/math";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn m64(data: Array[f64], m: i32, n: i32) -> array.NdArray[f64] {
+  match array.fromElements[f64](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => m64([0.0], 1, 1),
+  }
+}
+
+fn m32(data: Array[f32], m: i32, n: i32) -> array.NdArray[f32] {
+  match array.fromElements[f32](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => m32([0.0f32], 1, 1),
+  }
+}
+
+fn c128(re: f64, im: f64) -> complex.Complex128 {
+  return complex.Complex128 { re: re, im: im };
+}
+
+fn mC(data: Array[complex.Complex128], m: i32, n: i32) -> array.NdArray[complex.Complex128] {
+  match array.fromElements[complex.Complex128](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => mC([c128(0.0, 0.0)], 1, 1),
+  }
+}
+
+fn mC64(data: Array[complex.Complex64], m: i32, n: i32) -> array.NdArray[complex.Complex64] {
+  match array.fromElements[complex.Complex64](data, [m, n]) {
+    Ok(v) => v,
+    Err(_) => mC64([complex.Complex64 { re: 0.0, im: 0.0 }], 1, 1),
+  }
+}
+
+fn flat64(a: array.NdArray[f64]) -> Array[f64] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0],
+  }
+}
+
+fn flat32(a: array.NdArray[f32]) -> Array[f32] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [0.0f32],
+  }
+}
+
+fn flatC(a: array.NdArray[complex.Complex128]) -> Array[complex.Complex128] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [c128(0.0, 0.0)],
+  }
+}
+
+fn flatC64(a: array.NdArray[complex.Complex64]) -> Array[complex.Complex64] {
+  match array.toArray(a) {
+    Ok(v) => v,
+    Err(_) => [complex.Complex64 { re: 0.0, im: 0.0 }],
+  }
+}
+
+fn cellsNear(mut s: test.Suite, label: string, a: array.NdArray[f64], want: Array[f64], bound: f64) {
+  let t = flat64(a);
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut worst = 0.0;
+  for i in 0..t.len() {
+    let d = (t[i] - want[i]).abs();
+    if d > worst {
+      worst = d;
+    }
+  }
+  s.isTrue("${label}: worst ${worst} <= ${bound}", worst <= bound);
+}
+
+fn cellsNear32(
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[f32],
+  want: Array[f32],
+  bound: f64,
+) {
+  let t = flat32(a);
+  if t.len() != want.len() {
+    s.eq("${label}: len", want.len(), t.len());
+    return;
+  }
+  let mut worst = 0.0;
+  for i in 0..t.len() {
+    let d = (t[i] - want[i]) as f64.abs();
+    if d > worst {
+      worst = d;
+    }
+  }
+  s.isTrue("${label}: worst ${worst} <= ${bound}", worst <= bound);
+}
+
+fn arraysNear(mut s: test.Suite, label: string, a: Array[f64], b: Array[f64], bound: f64) {
+  if a.len() != b.len() {
+    s.eq("${label}: len", a.len(), b.len());
+    return;
+  }
+  let mut worst = 0.0;
+  for i in 0..a.len() {
+    let d = (a[i] - b[i]).abs();
+    if d > worst {
+      worst = d;
+    }
+  }
+  s.isTrue("${label}: worst ${worst} <= ${bound}", worst <= bound);
+}
+
+fn descending(mut s: test.Suite, label: string, a: Array[f64]) {
+  let mut ok = true;
+  let mut i = 1;
+  while i < a.len() {
+    if a[i - 1] < a[i] {
+      ok = false;
+    }
+    i += 1;
+  }
+  s.isTrue(label, ok);
+}
+
+fn ascending(mut s: test.Suite, label: string, a: Array[f64]) {
+  let mut ok = true;
+  let mut i = 1;
+  while i < a.len() {
+    if a[i - 1] > a[i] {
+      ok = false;
+    }
+    i += 1;
+  }
+  s.isTrue(label, ok);
+}
+
+/// `||Uᵀ·U − I||_F` over the packed `rows x k` columns.
+fn orthU(u: Array[f64], rows: i32, k: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut p = 0;
+  while p < k {
+    let mut q = 0;
+    while q < k {
+      let mut dot = 0.0;
+      let mut i = 0;
+      while i < rows {
+        dot = dot + u[i * k + p] * u[i * k + q];
+        i += 1;
+      }
+      let want = if p == q { 1.0 } else { 0.0 };
+      let d = dot - want;
+      acc = acc + d * d;
+      q += 1;
+    }
+    p += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||vh·vhᵀ − I||_F` over the packed `k x n` rows.
+fn orthVh(vh: Array[f64], k: i32, n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut p = 0;
+  while p < k {
+    let mut q = 0;
+    while q < k {
+      let mut dot = 0.0;
+      let mut j = 0;
+      while j < n {
+        dot = dot + vh[p * n + j] * vh[q * n + j];
+        j += 1;
+      }
+      let want = if p == q { 1.0 } else { 0.0 };
+      let d = dot - want;
+      acc = acc + d * d;
+      q += 1;
+    }
+    p += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||U·Σ·vh − A||_F` over the packed factors and the row-major operand.
+fn svdRecon(
+  u: Array[f64],
+  sv: Array[f64],
+  vh: Array[f64],
+  a: Array[f64],
+  m: i32,
+  k: i32,
+  n: i32,
+) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      let mut x = 0.0;
+      let mut t = 0;
+      while t < k {
+        x = x + u[i * k + t] * sv[t] * vh[t * n + j];
+        t += 1;
+      }
+      let d = x - a[i * n + j];
+      acc = acc + d * d;
+      j += 1;
+    }
+    i += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||Vᵀ·V − I||_F` over the packed `n x n` eigenvector columns.
+fn orthV(v: Array[f64], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut p = 0;
+  while p < n {
+    let mut q = 0;
+    while q < n {
+      let mut dot = 0.0;
+      let mut i = 0;
+      while i < n {
+        dot = dot + v[i * n + p] * v[i * n + q];
+        i += 1;
+      }
+      let want = if p == q { 1.0 } else { 0.0 };
+      let d = dot - want;
+      acc = acc + d * d;
+      q += 1;
+    }
+    p += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||V·Λ·Vᵀ − A||_F` over the packed eigensolve and the row-major operand.
+fn eigRecon(v: Array[f64], lam: Array[f64], a: Array[f64], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      let mut x = 0.0;
+      let mut t = 0;
+      while t < n {
+        x = x + v[i * n + t] * lam[t] * v[j * n + t];
+        t += 1;
+      }
+      let d = x - a[i * n + j];
+      acc = acc + d * d;
+      j += 1;
+    }
+    i += 1;
+  }
+  return math.sqrt(acc);
+}
+
+// ------------------------------------------------------- the f64 battery --
+
+fn f64Suite(mut s: test.Suite) {
+  // The diagonal operand: the walk never rotates, the answers are the
+  // identity factors and the read norms, bit for bit.
+  match linalggeneric.svd(m64([3.0, 0.0, 0.0, 2.0], 2, 2)) {
+    Ok(f) => {
+      s.eq("svd diag s len", 2, f.s.len());
+      s.eq("svd diag s0", 3.0, f.s[0]);
+      s.eq("svd diag s1", 2.0, f.s[1]);
+      cellsNear(s, "svd diag u exact", f.u, [1.0, 0.0, 0.0, 1.0], 0.0);
+      cellsNear(s, "svd diag vh exact", f.vh, [1.0, 0.0, 0.0, 1.0], 0.0);
+    },
+    Err(e) => s.isTrue("svd diag refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The anti-diagonal operand: the norms sort the identity permutation
+  // away, the factors carry the column swap, the reconstruction is
+  // exact.
+  match linalggeneric.svd(m64([0.0, 2.0, 3.0, 0.0], 2, 2)) {
+    Ok(f) => {
+      s.eq("svd anti s0", 3.0, f.s[0]);
+      s.eq("svd anti s1", 2.0, f.s[1]);
+      cellsNear(s, "svd anti u exact", f.u, [0.0, 1.0, 1.0, 0.0], 0.0);
+      cellsNear(s, "svd anti vh exact", f.vh, [1.0, 0.0, 0.0, 1.0], 0.0);
+    },
+    Err(e) => s.isTrue("svd anti refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The 1x1 operand: the singular value is the modulus, the factors'
+  // product the signed entry.
+  match linalggeneric.svd(m64([-5.0], 1, 1)) {
+    Ok(f) => {
+      s.eq("svd 1x1 s", 5.0, f.s[0]);
+      let uf = flat64(f.u);
+      let vf = flat64(f.vh);
+      s.isTrue("svd 1x1 orth", (uf[0] * uf[0] - 1.0).abs() <= 1.0e-15);
+      s.isTrue("svd 1x1 recon", (uf[0] * f.s[0] * vf[0] + 5.0).abs() <= 1.0e-15);
+    },
+    Err(e) => s.isTrue("svd 1x1 refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The parallel columns: the rotation lands one column on the exact
+  // zero (the equal spread's tangent is one, s = c bit for bit), the
+  // zero singular value is exact, and the completion owes one
+  // orthonormal column against the carried one.
+  match linalggeneric.svd(m64([1.0, 1.0, 1.0, 1.0], 2, 2)) {
+    Ok(f) => {
+      s.isTrue("svd parallel s0", (f.s[0] - 2.0).abs() <= 1.0e-15);
+      s.eq("svd parallel s1", 0.0, f.s[1]);
+      let uf = flat64(f.u);
+      let vf = flat64(f.vh);
+      let orth = orthU(uf, 2, 2);
+      let vho = orthVh(vf, 2, 2);
+      let rec = svdRecon(uf, [f.s[0], f.s[1]], vf, [1.0, 1.0, 1.0, 1.0], 2, 2, 2);
+      s.isTrue("svd parallel orth ${orth} <= 1e-15", orth <= 1.0e-15);
+      s.isTrue("svd parallel vh orth ${vho} <= 1e-15", vho <= 1.0e-15);
+      s.isTrue("svd parallel recon ${rec} <= 1e-15", rec <= 1.0e-15);
+    },
+    Err(e) => s.isTrue("svd parallel refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The exactly zero column: the rotations never move it, its singular
+  // value is exact zero, and the completed U is the identity here.
+  match linalggeneric.svd(m64([3.0, 0.0, 0.0, 0.0], 2, 2)) {
+    Ok(f) => {
+      s.eq("svd zero col s0", 3.0, f.s[0]);
+      s.eq("svd zero col s1", 0.0, f.s[1]);
+      cellsNear(s, "svd zero col u exact", f.u, [1.0, 0.0, 0.0, 1.0], 0.0);
+    },
+    Err(e) => s.isTrue("svd zero col refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The tall operand: the thin shapes ride the smaller axis, the
+  // reconstruction and the two orthogonality laws hold within the
+  // recorded multiple.
+  match linalggeneric.svd(m64([1.0, 0.0, 0.0, 1.0, 1.0, 1.0], 3, 2)) {
+    Ok(f) => {
+      s.eq("svd tall u rows", 3, f.u.shapeInline[0]);
+      s.eq("svd tall u cols", 2, f.u.shapeInline[1]);
+      s.eq("svd tall vh rows", 2, f.vh.shapeInline[0]);
+      s.eq("svd tall vh cols", 2, f.vh.shapeInline[1]);
+      descending(s, "svd tall descending", [f.s[0], f.s[1]]);
+      s.isTrue("svd tall s0 sqrt3", (f.s[0] - math.sqrt(3.0)).abs() <= 1.0e-14);
+      s.isTrue("svd tall s1 one", (f.s[1] - 1.0).abs() <= 1.0e-14);
+      let uf = flat64(f.u);
+      let vf = flat64(f.vh);
+      let orth = orthU(uf, 3, 2);
+      let vho = orthVh(vf, 2, 2);
+      let rec = svdRecon(uf, [f.s[0], f.s[1]], vf, [1.0, 0.0, 0.0, 1.0, 1.0, 1.0], 3, 2, 2);
+      s.isTrue("svd tall orth ${orth} <= 1e-14", orth <= 1.0e-14);
+      s.isTrue("svd tall vh orth ${vho} <= 1e-14", vho <= 1.0e-14);
+      s.isTrue("svd tall recon ${rec} <= 1e-14", rec <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("svd tall refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The wide operand: the same walk, the top-k selection, the k x n
+  // right factor.
+  match linalggeneric.svd(m64([1.0, 0.0, 1.0, 0.0, 1.0, 1.0], 2, 3)) {
+    Ok(f) => {
+      s.eq("svd wide u rows", 2, f.u.shapeInline[0]);
+      s.eq("svd wide u cols", 2, f.u.shapeInline[1]);
+      s.eq("svd wide s len", 2, f.s.len());
+      s.eq("svd wide vh rows", 2, f.vh.shapeInline[0]);
+      s.eq("svd wide vh cols", 3, f.vh.shapeInline[1]);
+      let root3 = math.sqrt(3.0);
+      s.isTrue("svd wide s0", (f.s[0] - root3).abs() <= 1.0e-14);
+      s.isTrue("svd wide s1", (f.s[1] - 1.0).abs() <= 1.0e-14);
+      let uf = flat64(f.u);
+      let vf = flat64(f.vh);
+      let orth = orthU(uf, 2, 2);
+      let vho = orthVh(vf, 2, 3);
+      let rec = svdRecon(uf, [f.s[0], f.s[1]], vf, [1.0, 0.0, 1.0, 0.0, 1.0, 1.0], 2, 2, 3);
+      s.isTrue("svd wide orth ${orth} <= 1e-14", orth <= 1.0e-14);
+      s.isTrue("svd wide vh orth ${vho} <= 1e-14", vho <= 1.0e-14);
+      s.isTrue("svd wide recon ${rec} <= 1e-14", rec <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("svd wide refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The generic 4x3: the order law and the three residuals.
+  match linalggeneric.svd(m64([2.0, 1.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0], 4, 3)) {
+    Ok(f) => {
+      descending(s, "svd 4x3 descending", [f.s[0], f.s[1], f.s[2]]);
+      let uf = flat64(f.u);
+      let vf = flat64(f.vh);
+      let orth = orthU(uf, 4, 3);
+      let vho = orthVh(vf, 3, 3);
+      let rec = svdRecon(
+        uf,
+        [f.s[0], f.s[1], f.s[2]],
+        vf,
+        [2.0, 1.0, 0.0, 1.0, 3.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0],
+        4,
+        3,
+        3,
+      );
+      s.isTrue("svd 4x3 orth ${orth} <= 1e-13", orth <= 1.0e-13);
+      s.isTrue("svd 4x3 vh orth ${vho} <= 1e-13", vho <= 1.0e-13);
+      s.isTrue("svd 4x3 recon ${rec} <= 1e-13", rec <= 1.0e-13);
+    },
+    Err(e) => s.isTrue("svd 4x3 refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The refusals: the rank-not-2 operand and the non-finite cell.
+  let vec1 = match array.fromElements[f64]([1.0, 2.0, 3.0], [3]) {
+    Ok(v) => v,
+    Err(_) => m64([0.0], 1, 1),
+  };
+  match linalggeneric.svd(vec1) {
+    Ok(_) => s.isTrue("svd rank-1 must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.ShapeMismatch(0, 2, 1) => s.isTrue("svd rank-1 names (0, 2, 1)", true),
+      _ => s.isTrue("svd rank-1 names (0, 2, 1), got ${linalggeneric.errText(e)}", false),
+    },
+  }
+  match linalggeneric.svd(m64([0.0, 1.0, 0.0 / 0.0, 3.0], 2, 2)) {
+    Ok(_) => s.isTrue("svd NaN must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.NotFinite => s.isTrue("svd NaN names NotFinite", true),
+      _ => s.isTrue("svd NaN names NotFinite, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+
+  // ------------------------------------------------------------- eigh --
+
+  // The diagonal operand: no rotations, the ascending values and the
+  // permuted identity vectors, bit for bit.
+  match linalggeneric.eigh(m64([3.0, 0.0, 0.0, 1.0], 2, 2), linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      s.eq("eigh diag v0", 1.0, f.values[0]);
+      s.eq("eigh diag v1", 3.0, f.values[1]);
+      cellsNear(s, "eigh diag vectors exact", f.vectors, [0.0, 1.0, 1.0, 0.0], 0.0);
+    },
+    Err(e) => s.isTrue("eigh diag refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The equal-spread dyad: the 45-degree rotation, the exact zero
+  // eigenvalue (c² − 2cs + s² = 0 with s = c), the vectors the
+  // diagonalizer's columns.
+  match linalggeneric.eigh(m64([1.0, 1.0, 1.0, 1.0], 2, 2), linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      s.eq("eigh dyad v0", 0.0, f.values[0]);
+      s.isTrue("eigh dyad v1 two", (f.values[1] - 2.0).abs() <= 1.0e-15);
+      let vf = flat64(f.vectors);
+      let orth = orthV(vf, 2);
+      let rec = eigRecon(vf, [f.values[0], f.values[1]], [1.0, 1.0, 1.0, 1.0], 2);
+      s.isTrue("eigh dyad orth ${orth} <= 1e-15", orth <= 1.0e-15);
+      s.isTrue("eigh dyad recon ${rec} <= 1e-15", rec <= 1.0e-15);
+    },
+    Err(e) => s.isTrue("eigh dyad refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The repeated eigenvalues: the skipped pairs keep the identity's
+  // columns where the spread is zero, the values stay bit for bit.
+  match linalggeneric.eigh(
+    m64([2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0], 3, 3),
+    linalggeneric.Uplo.Lower,
+  ) {
+    Ok(f) => {
+      s.eq("eigh repeated v0", 1.0, f.values[0]);
+      s.eq("eigh repeated v1", 2.0, f.values[1]);
+      s.eq("eigh repeated v2", 2.0, f.values[2]);
+      let vf = flat64(f.vectors);
+      let orth = orthV(vf, 3);
+      let rec = eigRecon(
+        vf,
+        [f.values[0], f.values[1], f.values[2]],
+        [2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0],
+        3,
+      );
+      s.isTrue("eigh repeated orth ${orth} <= 1e-15", orth <= 1.0e-15);
+      s.isTrue("eigh repeated recon ${rec} <= 1e-15", rec <= 1.0e-15);
+    },
+    Err(e) => s.isTrue("eigh repeated refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The tridiagonal 3x3: the eigenvalues 2 ± √2 and 2, ascending; the
+  // reconstruction and the orthogonality law within the recorded
+  // multiple.
+  match linalggeneric.eigh(
+    m64([2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0], 3, 3),
+    linalggeneric.Uplo.Lower,
+  ) {
+    Ok(f) => {
+      let root2 = math.sqrt(2.0);
+      s.isTrue("eigh tri v0", (f.values[0] - (2.0 - root2)).abs() <= 1.0e-14);
+      s.isTrue("eigh tri v1", (f.values[1] - 2.0).abs() <= 1.0e-14);
+      s.isTrue("eigh tri v2", (f.values[2] - (2.0 + root2)).abs() <= 1.0e-14);
+      ascending(s, "eigh tri ascending", f.values);
+      let vf = flat64(f.vectors);
+      let orth = orthV(vf, 3);
+      let rec = eigRecon(vf, f.values, [2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0], 3);
+      s.isTrue("eigh tri orth ${orth} <= 1e-14", orth <= 1.0e-14);
+      s.isTrue("eigh tri recon ${rec} <= 1e-14", rec <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("eigh tri refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The upper triangle: the same symmetric operand answers the same
+  // walk bit for bit (the mirror reads the same cells), and the
+  // unread-triangle law — a garbage upper under Lower rides the lower
+  // triangle's own eigensolve, a NaN there is never read, while a NaN
+  // in the named triangle refuses by the row it sits in.
+  let clean = m64([2.0, 1.0, 1.0, 2.0], 2, 2);
+  match linalggeneric.eigh(clean, linalggeneric.Uplo.Upper) {
+    Ok(f) => {
+      let want = [1.0, 3.0];
+      arraysNear(s, "eigh upper values", f.values, want, 1.0e-15);
+      let vf = flat64(f.vectors);
+      let orth = orthV(vf, 2);
+      s.isTrue("eigh upper orth ${orth} <= 1e-15", orth <= 1.0e-15);
+    },
+    Err(e) => s.isTrue("eigh upper refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.eigh(m64([2.0, 999.0, 1.0, 2.0], 2, 2), linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      let want = [1.0, 3.0];
+      arraysNear(s, "eigh garbage upper values", f.values, want, 1.0e-15);
+    },
+    Err(e) => s.isTrue("eigh garbage upper refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.eigh(m64([2.0, 1.0, 0.0 / 0.0, 2.0], 2, 2), linalggeneric.Uplo.Lower) {
+    Ok(_) => s.isTrue("eigh NaN lower must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.NotFinite => s.isTrue("eigh NaN lower names NotFinite", true),
+      _ => s.isTrue("eigh NaN lower names NotFinite, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+  match linalggeneric.eigh(m64([2.0, 1.0, 999.0, 2.0], 2, 2), linalggeneric.Uplo.Upper) {
+    Ok(f) => {
+      let want = [1.0, 3.0];
+      arraysNear(s, "eigh garbage lower rides upper", f.values, want, 1.0e-15);
+    },
+    Err(e) => s.isTrue("eigh garbage lower refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The refusals: the non-square operand, the rank-not-2 operand.
+  match linalggeneric.eigh(m64([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 2, 3), linalggeneric.Uplo.Lower) {
+    Ok(_) => s.isTrue("eigh non-square must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.ShapeMismatch(0, 2, 3) => s.isTrue("eigh non-square names (0, 2, 3)", true),
+      _ => s.isTrue("eigh non-square names (0, 2, 3), got ${linalggeneric.errText(e)}", false),
+    },
+  }
+  match linalggeneric.eigh(vec1, linalggeneric.Uplo.Lower) {
+    Ok(_) => s.isTrue("eigh rank-1 must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.ShapeMismatch(0, 2, 1) => s.isTrue("eigh rank-1 names (0, 2, 1)", true),
+      _ => s.isTrue("eigh rank-1 names (0, 2, 1), got ${linalggeneric.errText(e)}", false),
+    },
+  }
+}
+
+// ------------------------------------------------------- the f32 battery --
+
+fn f32Suite(mut s: test.Suite) {
+  match linalggeneric.svd(m32([3.0f32, 0.0f32, 0.0f32, 2.0f32], 2, 2)) {
+    Ok(f) => {
+      s.isTrue("f32 svd diag s0", (f.s[0] as f64 - 3.0).abs() <= 1.0e-6);
+      s.isTrue("f32 svd diag s1", (f.s[1] as f64 - 2.0).abs() <= 1.0e-6);
+      cellsNear32(s, "f32 svd diag u exact", f.u, [1.0f32, 0.0f32, 0.0f32, 1.0f32], 0.0);
+      cellsNear32(s, "f32 svd diag vh exact", f.vh, [1.0f32, 0.0f32, 0.0f32, 1.0f32], 0.0);
+    },
+    Err(e) => s.isTrue("f32 svd diag refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.svd(m32([1.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32], 3, 2)) {
+    Ok(f) => {
+      descending(s, "f32 svd tall descending", [f.s[0] as f64, f.s[1] as f64]);
+      let uf = flat32(f.u);
+      let vf = flat32(f.vh);
+      let mut orth = 0.0;
+      let mut p = 0;
+      while p < 2 {
+        let mut q = 0;
+        while q < 2 {
+          let mut dot = 0.0;
+          let mut i = 0;
+          while i < 3 {
+            dot = dot + (uf[i * 2 + p] * uf[i * 2 + q]) as f64;
+            i += 1;
+          }
+          let want = if p == q { 1.0 } else { 0.0 };
+          let d = (dot - want).abs();
+          if d > orth {
+            orth = d;
+          }
+          q += 1;
+        }
+        p += 1;
+      }
+      s.isTrue("f32 svd tall orth ${orth} <= 1e-4", orth <= 1.0e-4);
+    },
+    Err(e) => s.isTrue("f32 svd tall refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.eigh(m32([2.0f32, 1.0f32, 1.0f32, 2.0f32], 2, 2), linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      s.isTrue("f32 eigh v0", (f.values[0] - 1.0).abs() <= 1.0e-5);
+      s.isTrue("f32 eigh v1", (f.values[1] - 3.0).abs() <= 1.0e-5);
+      let vf = flat32(f.vectors);
+      let rec = eigRecon(
+        [vf[0] as f64, vf[1] as f64, vf[2] as f64, vf[3] as f64],
+        f.values,
+        [2.0, 1.0, 1.0, 2.0],
+        2,
+      );
+      s.isTrue("f32 eigh recon ${rec} <= 1e-4", rec <= 1.0e-4);
+    },
+    Err(e) => s.isTrue("f32 eigh refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.eigh(
+    m32([2.0f32, 1.0f32, 0.0f32 / 0.0f32, 2.0f32], 2, 2),
+    linalggeneric.Uplo.Lower,
+  ) {
+    Ok(_) => s.isTrue("f32 eigh NaN must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.NotFinite => s.isTrue("f32 eigh NaN names NotFinite", true),
+      _ => s.isTrue("f32 eigh NaN names NotFinite, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+}
+
+// -------------------------------------------------- the complex batteries --
+
+/// `||V·Λ·Vᴴ − A||_F` over the packed complex eigensolve.
+fn eigReconC(
+  v: Array[complex.Complex128],
+  lam: Array[f64],
+  a: Array[complex.Complex128],
+  n: i32,
+) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 0;
+  while i < n {
+    let mut j = 0;
+    while j < n {
+      let mut re = 0.0;
+      let mut im = 0.0;
+      let mut t = 0;
+      while t < n {
+        let x = v[i * n + t];
+        let y = v[j * n + t];
+        let w = lam[t];
+        re = re + w * (x.re * y.re + x.im * y.im);
+        im = im + w * (x.im * y.re - x.re * y.im);
+        t += 1;
+      }
+      let d = re - a[i * n + j].re;
+      let e = im - a[i * n + j].im;
+      acc = acc + d * d + e * e;
+      j += 1;
+    }
+    i += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||Vᴴ·V − I||_F` over the packed `n x n` complex columns.
+fn orthVC(v: Array[complex.Complex128], n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut p = 0;
+  while p < n {
+    let mut q = 0;
+    while q < n {
+      let mut re = 0.0;
+      let mut im = 0.0;
+      let mut r = 0;
+      while r < n {
+        let x = v[r * n + p];
+        let y = v[r * n + q];
+        re = re + x.re * y.re + x.im * y.im;
+        im = im + x.re * y.im - x.im * y.re;
+        r += 1;
+      }
+      let wantRe = if p == q { 1.0 } else { 0.0 };
+      let d = re - wantRe;
+      acc = acc + d * d + im * im;
+      q += 1;
+    }
+    p += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||U·Σ·vh − A||_F` over the packed complex factors (the singular
+/// values real).
+fn svdReconC(
+  u: Array[complex.Complex128],
+  sv: Array[f64],
+  vh: Array[complex.Complex128],
+  a: Array[complex.Complex128],
+  m: i32,
+  k: i32,
+  n: i32,
+) -> f64 {
+  let mut acc = 0.0;
+  let mut i = 0;
+  while i < m {
+    let mut j = 0;
+    while j < n {
+      let mut re = 0.0;
+      let mut im = 0.0;
+      let mut t = 0;
+      while t < k {
+        let x = u[i * k + t];
+        let y = vh[t * n + j];
+        let w = sv[t];
+        re = re + w * (x.re * y.re - x.im * y.im);
+        im = im + w * (x.re * y.im + x.im * y.re);
+        t += 1;
+      }
+      let d = re - a[i * n + j].re;
+      let e = im - a[i * n + j].im;
+      acc = acc + d * d + e * e;
+      j += 1;
+    }
+    i += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||Uᴴ·U − I||_F` over the packed `rows x k` complex columns.
+fn orthUC(u: Array[complex.Complex128], rows: i32, k: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut p = 0;
+  while p < k {
+    let mut q = 0;
+    while q < k {
+      let mut re = 0.0;
+      let mut im = 0.0;
+      let mut r = 0;
+      while r < rows {
+        let x = u[r * k + p];
+        let y = u[r * k + q];
+        re = re + x.re * y.re + x.im * y.im;
+        im = im + x.re * y.im - x.im * y.re;
+        r += 1;
+      }
+      let wantRe = if p == q { 1.0 } else { 0.0 };
+      let d = re - wantRe;
+      acc = acc + d * d + im * im;
+      q += 1;
+    }
+    p += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// `||vh·vhᴴ − I||_F` over the packed `k x n` complex rows.
+fn orthVhC(vh: Array[complex.Complex128], k: i32, n: i32) -> f64 {
+  let mut acc = 0.0;
+  let mut p = 0;
+  while p < k {
+    let mut q = 0;
+    while q < k {
+      let mut re = 0.0;
+      let mut im = 0.0;
+      let mut c = 0;
+      while c < n {
+        let x = vh[p * n + c];
+        let y = vh[q * n + c];
+        re = re + x.re * y.re + x.im * y.im;
+        im = im + x.im * y.re - x.re * y.im;
+        c += 1;
+      }
+      let wantRe = if p == q { 1.0 } else { 0.0 };
+      let d = re - wantRe;
+      acc = acc + d * d + im * im;
+      q += 1;
+    }
+    p += 1;
+  }
+  return math.sqrt(acc);
+}
+
+fn c128Suite(mut s: test.Suite) {
+  // The Hermitian dyad: the pivots exactly real, the eigenvalues
+  // 2 ± √2 ascending, the vectors' conjugate Gram the identity.
+  let herm = mC([c128(2.0, 0.0), c128(1.0, 1.0), c128(1.0, -1.0), c128(2.0, 0.0)], 2, 2);
+  match linalggeneric.eigh(herm, linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      let root2 = math.sqrt(2.0);
+      s.isTrue("c128 eigh v0", (f.values[0] - (2.0 - root2)).abs() <= 1.0e-14);
+      s.isTrue("c128 eigh v1", (f.values[1] - (2.0 + root2)).abs() <= 1.0e-14);
+      ascending(s, "c128 eigh ascending", f.values);
+      let vf = flatC(f.vectors);
+      let orth = orthVC(vf, 2);
+      let rec = eigReconC(
+        vf,
+        f.values,
+        [c128(2.0, 0.0), c128(1.0, 1.0), c128(1.0, -1.0), c128(2.0, 0.0)],
+        2,
+      );
+      s.isTrue("c128 eigh orth ${orth} <= 1e-14", orth <= 1.0e-14);
+      s.isTrue("c128 eigh recon ${rec} <= 1e-14", rec <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("c128 eigh refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The mirror law: the lower triangle's Hermitian eigensolve answers
+  // the conjugate mirror of the named cells — the conjugate-symmetric
+  // operand's lower triangle is the honest Hermitian one, and the
+  // upper spelling rides the same walk.
+  let conjSym = mC([c128(2.0, 0.0), c128(1.0, 1.0), c128(1.0, 1.0), c128(2.0, 0.0)], 2, 2);
+  match linalggeneric.eigh(conjSym, linalggeneric.Uplo.Lower) {
+    Ok(f) => {
+      let root2 = math.sqrt(2.0);
+      s.isTrue("c128 eigh mirror v0", (f.values[0] - (2.0 - root2)).abs() <= 1.0e-14);
+      s.isTrue("c128 eigh mirror v1", (f.values[1] - (2.0 + root2)).abs() <= 1.0e-14);
+      let vf = flatC(f.vectors);
+      let rec = eigReconC(
+        vf,
+        f.values,
+        [c128(2.0, 0.0), c128(1.0, -1.0), c128(1.0, 1.0), c128(2.0, 0.0)],
+        2,
+      );
+      s.isTrue("c128 eigh mirror recon ${rec} <= 1e-14", rec <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("c128 eigh mirror refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.eigh(herm, linalggeneric.Uplo.Upper) {
+    Ok(f) => {
+      let root2 = math.sqrt(2.0);
+      s.isTrue("c128 eigh upper v0", (f.values[0] - (2.0 - root2)).abs() <= 1.0e-14);
+      s.isTrue("c128 eigh upper v1", (f.values[1] - (2.0 + root2)).abs() <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("c128 eigh upper refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The diagonal complex operand: the singular values the moduli, the
+  // sorted selection carrying the column swap, the phases riding the
+  // factors.
+  match linalggeneric.svd(
+    mC([c128(1.0, 1.0), c128(0.0, 0.0), c128(0.0, 0.0), c128(2.0, -1.0)], 2, 2),
+  ) {
+    Ok(f) => {
+      let root2 = math.sqrt(2.0);
+      let root5 = math.sqrt(5.0);
+      s.isTrue("c128 svd s0", (f.s[0].re - root5).abs() <= 1.0e-14);
+      s.isTrue("c128 svd s0 real", f.s[0].im.abs() <= 1.0e-14);
+      s.isTrue("c128 svd s1", (f.s[1].re - root2).abs() <= 1.0e-14);
+      let uf = flatC(f.u);
+      let vf = flatC(f.vh);
+      let orth = orthUC(uf, 2, 2);
+      let vho = orthVhC(vf, 2, 2);
+      let rec = svdReconC(
+        uf,
+        [f.s[0].re, f.s[1].re],
+        vf,
+        [c128(1.0, 1.0), c128(0.0, 0.0), c128(0.0, 0.0), c128(2.0, -1.0)],
+        2,
+        2,
+        2,
+      );
+      s.isTrue("c128 svd orth ${orth} <= 1e-14", orth <= 1.0e-14);
+      s.isTrue("c128 svd vh orth ${vho} <= 1e-14", vho <= 1.0e-14);
+      s.isTrue("c128 svd recon ${rec} <= 1e-14", rec <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("c128 svd refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The non-Hermitian operand with a genuinely complex rotation: the
+  // reconstruction and the two orthogonality laws hold at the complex
+  // width.
+  match linalggeneric.svd(
+    mC([c128(1.0, 0.0), c128(1.0, 1.0), c128(1.0, -1.0), c128(2.0, 0.0)], 2, 2),
+  ) {
+    Ok(f) => {
+      descending(s, "c128 svd generic descending", [f.s[0].re, f.s[1].re]);
+      let uf = flatC(f.u);
+      let vf = flatC(f.vh);
+      let orth = orthUC(uf, 2, 2);
+      let vho = orthVhC(vf, 2, 2);
+      let rec = svdReconC(
+        uf,
+        [f.s[0].re, f.s[1].re],
+        vf,
+        [c128(1.0, 0.0), c128(1.0, 1.0), c128(1.0, -1.0), c128(2.0, 0.0)],
+        2,
+        2,
+        2,
+      );
+      s.isTrue("c128 svd generic orth ${orth} <= 1e-14", orth <= 1.0e-14);
+      s.isTrue("c128 svd generic vh orth ${vho} <= 1e-14", vho <= 1.0e-14);
+      s.isTrue("c128 svd generic recon ${rec} <= 1e-14", rec <= 1.0e-14);
+    },
+    Err(e) => s.isTrue("c128 svd generic refused: ${linalggeneric.errText(e)}", false),
+  }
+  // The refusals at the complex width: the non-finite cell and the
+  // non-square operand.
+  match linalggeneric.eigh(
+    mC([c128(0.0, 0.0 / 0.0), c128(1.0, 1.0), c128(1.0, -1.0), c128(2.0, 0.0)], 2, 2),
+    linalggeneric.Uplo.Lower,
+  ) {
+    Ok(_) => s.isTrue("c128 eigh NaN must refuse", false),
+    Err(e) => match e {
+      linalggeneric.LinErr.NotFinite => s.isTrue("c128 eigh NaN names NotFinite", true),
+      _ => s.isTrue("c128 eigh NaN names NotFinite, got ${linalggeneric.errText(e)}", false),
+    },
+  }
+  match linalggeneric.svd(
+    mC(
+      [
+        c128(1.0, 0.0),
+        c128(2.0, 0.0),
+        c128(3.0, 0.0),
+        c128(4.0, 0.0),
+        c128(5.0, 0.0),
+        c128(6.0, 0.0),
+      ],
+      2,
+      3,
+    ),
+  ) {
+    Ok(f) => {
+      s.eq("c128 svd wide s len", 2, f.s.len());
+      s.eq("c128 svd wide u rows", 2, f.u.shapeInline[0]);
+      s.eq("c128 svd wide vh cols", 3, f.vh.shapeInline[1]);
+      let uf = flatC(f.u);
+      let vf = flatC(f.vh);
+      let orth = orthUC(uf, 2, 2);
+      let vho = orthVhC(vf, 2, 3);
+      s.isTrue("c128 svd wide orth ${orth} <= 1e-13", orth <= 1.0e-13);
+      s.isTrue("c128 svd wide vh orth ${vho} <= 1e-13", vho <= 1.0e-13);
+    },
+    Err(e) => s.isTrue("c128 svd 2x3 refused: ${linalggeneric.errText(e)}", false),
+  }
+}
+
+fn c64Suite(mut s: test.Suite) {
+  match linalggeneric.eigh(
+    mC64(
+      [
+        complex.Complex64 { re: 2.0, im: 0.0 },
+        complex.Complex64 { re: 1.0, im: 1.0 },
+        complex.Complex64 { re: 1.0, im: -1.0 },
+        complex.Complex64 { re: 2.0, im: 0.0 },
+      ],
+      2,
+      2,
+    ),
+    linalggeneric.Uplo.Lower,
+  ) {
+    Ok(f) => {
+      let root2 = math.sqrt(2.0);
+      s.isTrue("c64 eigh v0", (f.values[0] - (2.0 - root2)).abs() <= 1.0e-5);
+      s.isTrue("c64 eigh v1", (f.values[1] - (2.0 + root2)).abs() <= 1.0e-5);
+      let vf = flatC64(f.vectors);
+      let mut orth = 0.0;
+      let mut p = 0;
+      while p < 2 {
+        let mut q = 0;
+        while q < 2 {
+          let mut re = 0.0;
+          let mut im = 0.0;
+          let mut r = 0;
+          while r < 2 {
+            let x = vf[r * 2 + p];
+            let y = vf[r * 2 + q];
+            re = re + (x.re * y.re + x.im * y.im) as f64;
+            im = im + (x.re * y.im - x.im * y.re) as f64;
+            r += 1;
+          }
+          let wantRe = if p == q { 1.0 } else { 0.0 };
+          let d = math.hypot(re - wantRe, im);
+          if d > orth {
+            orth = d;
+          }
+          q += 1;
+        }
+        p += 1;
+      }
+      s.isTrue("c64 eigh orth ${orth} <= 1e-4", orth <= 1.0e-4);
+    },
+    Err(e) => s.isTrue("c64 eigh refused: ${linalggeneric.errText(e)}", false),
+  }
+  match linalggeneric.svd(
+    mC64(
+      [
+        complex.Complex64 { re: 1.0, im: 1.0 },
+        complex.Complex64 { re: 0.0, im: 0.0 },
+        complex.Complex64 { re: 0.0, im: 0.0 },
+        complex.Complex64 { re: 2.0, im: -1.0 },
+      ],
+      2,
+      2,
+    ),
+  ) {
+    Ok(f) => {
+      let root5 = math.sqrt(5.0);
+      s.isTrue("c64 svd s0", (f.s[0].re as f64 - root5).abs() <= 1.0e-5);
+      let uf = flatC64(f.u);
+      let vf = flatC64(f.vh);
+      let mut orth = 0.0;
+      let mut p = 0;
+      while p < 2 {
+        let mut q = 0;
+        while q < 2 {
+          let mut re = 0.0;
+          let mut im = 0.0;
+          let mut r = 0;
+          while r < 2 {
+            let x = uf[r * 2 + p];
+            let y = uf[r * 2 + q];
+            re = re + (x.re * y.re + x.im * y.im) as f64;
+            im = im + (x.re * y.im - x.im * y.re) as f64;
+            r += 1;
+          }
+          let wantRe = if p == q { 1.0 } else { 0.0 };
+          let d = math.hypot(re - wantRe, im);
+          if d > orth {
+            orth = d;
+          }
+          q += 1;
+        }
+        p += 1;
+      }
+      s.isTrue("c64 svd orth ${orth} <= 1e-4", orth <= 1.0e-4);
+    },
+    Err(e) => s.isTrue("c64 svd refused: ${linalggeneric.errText(e)}", false),
+  }
+}
+
+// ------------------------------------------------------------------ main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  f64Suite(s);
+  f32Suite(s);
+  c128Suite(s);
+  c64Suite(s);
+  println(s.report());
+  return s.exitCode();
+}

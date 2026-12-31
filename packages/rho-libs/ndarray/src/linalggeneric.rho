@@ -7,7 +7,12 @@
 /// sides (`lu`, `cholesky`, `qr`, `qrPivot`), the solvers and functions
 /// ride them (`luSolve`, `solve`, `choSolve`, `qrSolve`, the triangular
 /// solves, `lstSq`, `inv`, `det`, `rank`, `cond`, `matrixPower`,
-/// `isPositiveDefinite`), and the `*Into` forms factor a buffer in place
+/// `isPositiveDefinite`), the decompositions answer the eigenvalue-class
+/// doors (`svd`, the thin singular-value decomposition by the one-sided
+/// Jacobi walk; `eigh`, the Hermitian eigensolve by the two-sided Jacobi
+/// walk — the general non-Hermitian eigenproblem is the named absent
+/// door, the package README's future-direction row), and the `*Into`
+/// forms factor a buffer in place
 /// under the storage model's alias laws. Every routine answers `Result`
 /// with `LinErr`.
 ///
@@ -222,6 +227,30 @@ pub struct QrPivotFac[T: linrow.Row] {
   n: i32,
   rank: i32,
   piv: Array[i32],
+}
+
+/// The thin singular-value decomposition `A = U · Σ · Vᴴ`: `u` carries
+/// the `m × k` thin left factor (orthonormal columns — a zero singular
+/// value's column completed orthonormally against the carried ones),
+/// `s` the `k` singular values in descending order (the exactly-real
+/// quantities at the row's own width, `sqrtOfReal`'s answers), and
+/// `vh` the `k × n` conjugate-transposed right factor. `k` is the
+/// operand's smaller axis.
+pub struct SvdFac[T: linrow.Row] {
+  u: array.NdArray[T],
+  s: Array[T.Compute],
+  vh: array.NdArray[T],
+}
+
+/// The Hermitian eigensolve `A = V · Λ · Vᴴ`: `values` the `n`
+/// eigenvalues in ascending order — the walk's exactly-real diagonal
+/// read at the `f64` decision width, the `cond` choice — and
+/// `vectors` the `n × n` factor whose column `j` is the eigenvector of
+/// `values[j]` (`A · v = λ · v`, orthonormal columns within the same
+/// rounding).
+pub struct EigFac[T: linrow.Row] {
+  values: Array[f64],
+  vectors: array.NdArray[T],
 }
 
 // ------------------------------------------------------------ helpers --
@@ -3558,4 +3587,596 @@ pub fn qrPivotSolve[T: linrow.Row](
     }
   }
   return Ok(answer);
+}
+
+// ----------------------------------------------- svd and the eigensolve --
+//
+// The decompositions: the thin singular-value decomposition by the
+// one-sided Jacobi walk (`svd`), and the Hermitian eigensolve by the
+// two-sided Jacobi walk (`eigh`). Both ride the record's laws — the
+// Hermitian convention (the conj on the left, the real quantities at the
+// pivots), the f64 decision width at every row, the determinism law (one
+// fixed cyclic pair order, one fixed bit pattern per input under every
+// build and engine), and the elementwise-helper law (the rotation algebra
+// spells here, locally — nothing rides `numeric`'s walk tables).
+
+/// The Jacobi sweeps' cap — the cyclic walks' recorded bound. Cyclic
+/// Jacobi is unconditionally convergent on both walks (the one-sided
+/// walk's column rotations and the Hermitian two-sided walk, the angle
+/// held in [-pi/4, pi/4] by the stable tangent); the cap names where the
+/// sweep loop stops riding the convergence law and the accuracy law's
+/// documented multiple takes over. No finite test input has ridden the
+/// cap; a pair whose rotation rounds to the identity (the zeta corner at
+/// extreme diagonal spreads, skipped by law below) keeps the residual
+/// bound, so a capped answer is inside the contract, never a silent
+/// wrong one.
+fn jacobiSweepCap() -> i32 {
+  60
+}
+
+/// The stable Jacobi rotation from the half-angle tangent's zeta:
+/// `t = sign(z)/(|z| + sqrt(1+z^2))`, `c = 1/sqrt(1+t^2)`, `s = c·t` —
+/// the angle held in [-pi/4, pi/4], the subtractive cancellation of the
+/// quadratic's far root never spelled. A zeta whose square would
+/// overflow (`|z| > 1e150`) reads `sqrt(1+z^2)` as `|z|` — the value the
+/// direct formula rounds to — so the corner rotation stays the honest
+/// `t ≈ 1/(2z)` instead of an infinity.
+fn jacobiCS(zeta: f64) -> (f64, f64) {
+  let az = zeta.abs();
+  let r = if az > 1.0e150 {
+    az
+  } else {
+    math.sqrt(1.0 + zeta * zeta)
+  };
+  let t = if zeta >= 0.0 {
+    1.0 / (zeta + r)
+  } else {
+    -1.0 / (r - zeta)
+  };
+  let c = 1.0 / math.sqrt(1.0 + t * t);
+  return (c, c * t);
+}
+
+/// The Frobenius norm of the packed `rows x cols` window: the square
+/// root of the conj-squared sum, folded through the rows' moduli — the
+/// absolute skip floors' scale.
+fn froNorm[T: linrow.Row](w: Slice[T.Store], rows: i32, cols: i32) -> f64 {
+  let mut acc = 0.0;
+  let total = rows * cols;
+  let mut i = 0;
+  while i < total {
+    let m = T.mag(T.loadScalar(w, i));
+    acc = acc + m * m;
+    i += 1;
+  }
+  return math.sqrt(acc);
+}
+
+/// The squared norm of column `col` of the packed `rows x ld` window:
+/// the conj-squared sum at the row's own width (the Hermitian law's
+/// exactly-real quantity).
+fn colNorm2[T: linrow.Row](w: Slice[T.Store], rows: i32, ld: i32, col: i32) -> T.Compute {
+  let mut s = T.Compute.zero();
+  let mut i = 0;
+  while i < rows {
+    let x = T.loadScalar(w, i * ld + col);
+    s = s + T.conj(x) * x;
+    i += 1;
+  }
+  return s;
+}
+
+/// One cyclic sweep of one-sided Jacobi rotations over the packed
+/// `rows x cols` window's column pairs, the rotations carried to the
+/// `cols x cols` accumulator's columns (`V`, started at the identity).
+/// A pair rotates when its conjugate product clears both skip laws — the
+/// relative `|gamma| <= eps·sqrt(alpha·beta)` (alpha, beta the columns'
+/// squared norms, non-negative at every row: the norms' own squares) and
+/// the absolute `|gamma| <= eps^2·||A||_F` floor beneath it (the
+/// underflow corner). The rotation zeroes the pair's conjugate product
+/// (`u' = c·u − s·conj(phase)·v`, `v' = s·phase·u + c·v`, `phase =
+/// gamma/|gamma|`), the eliminations at the row's own width, the skip
+/// decisions at the f64 one. Answers the rotations applied.
+fn svdSweep[T: linrow.Row](
+  mut a: Slice[T.Store],
+  rows: i32,
+  cols: i32,
+  mut v: Slice[T.Store],
+  floor: f64,
+) -> i32 {
+  let eps = T.eps();
+  let mut applied = 0;
+  let mut p = 0;
+  while p < cols - 1 {
+    let mut q = p + 1;
+    while q < cols {
+      let mut alpha = T.Compute.zero();
+      let mut beta = T.Compute.zero();
+      let mut gamma = T.Compute.zero();
+      let mut i = 0;
+      while i < rows {
+        let up = T.loadScalar(a, i * cols + p);
+        let uq = T.loadScalar(a, i * cols + q);
+        alpha = alpha + T.conj(up) * up;
+        beta = beta + T.conj(uq) * uq;
+        gamma = gamma + T.conj(up) * uq;
+        i += 1;
+      }
+      let aR = T.real(alpha);
+      let bR = T.real(beta);
+      let gMag = T.mag(gamma);
+      if gMag <= eps * math.sqrt(aR * bR) || gMag <= floor {
+        q += 1;
+        continue;
+      }
+      let (c, s) = jacobiCS((bR - aR) / (2.0 * gMag));
+      let phase = gamma / T.ofF64(gMag);
+      let cc = T.ofF64(c);
+      let su = T.ofF64(s) * phase;
+      let scu = T.ofF64(s) * T.conj(phase);
+      let mut i = 0;
+      while i < rows {
+        let up = T.loadScalar(a, i * cols + p);
+        let uq = T.loadScalar(a, i * cols + q);
+        T.storeScalar(a, i * cols + p, cc * up - scu * uq);
+        T.storeScalar(a, i * cols + q, su * up + cc * uq);
+        i += 1;
+      }
+      let mut i2 = 0;
+      while i2 < cols {
+        let vp = T.loadScalar(v, i2 * cols + p);
+        let vq = T.loadScalar(v, i2 * cols + q);
+        T.storeScalar(v, i2 * cols + p, cc * vp - scu * vq);
+        T.storeScalar(v, i2 * cols + q, su * vp + cc * vq);
+        i2 += 1;
+      }
+      applied += 1;
+      q += 1;
+    }
+    p += 1;
+  }
+  return applied;
+}
+
+/// One cyclic sweep of two-sided Hermitian Jacobi rotations over the
+/// packed `n x n` Hermitian window, the rotations carried to the `n x n`
+/// accumulator's columns (`V`, started at the identity — the walk's
+/// invariant `A = V · A_current · Vᴴ` makes the finished accumulator the
+/// eigenvector matrix). A pair rotates when its off-diagonal modulus
+/// clears both skip laws — the relative `|a_pq| <= eps·sqrt(|a_pp·a_qq|)`
+/// (the indefinite-safe signed product under the absolute value) and the
+/// absolute `eps^2·||A||_F` floor. The rotation zeroes the pivot cell
+/// exactly (`A[p][q] = A[q][p] = 0`, the rotation's answer; the residue
+/// the IEEE chain would leave is the sweep's own rounding), the diagonal
+/// entries ride the closed real forms (`a_pp' = c²a_pp − 2cs·|a_pq| +
+/// s²a_qq`, `a_qq' = s²a_pp + 2cs·|a_pq| + c²a_qq`), the eliminations at
+/// the row's own width, the skip decisions at the f64 one. Answers the
+/// rotations applied.
+fn eigSweep[T: linrow.Row](mut a: Slice[T.Store], n: i32, mut v: Slice[T.Store], floor: f64) -> i32 {
+  let eps = T.eps();
+  let mut applied = 0;
+  let mut p = 0;
+  while p < n - 1 {
+    let mut q = p + 1;
+    while q < n {
+      let gpq = T.loadScalar(a, p * n + q);
+      let g = T.mag(gpq);
+      let alpha = T.real(T.loadScalar(a, p * n + p));
+      let beta = T.real(T.loadScalar(a, q * n + q));
+      if g <= eps * math.sqrt((alpha * beta).abs()) || g <= floor {
+        q += 1;
+        continue;
+      }
+      let (c, s) = jacobiCS((beta - alpha) / (2.0 * g));
+      let phase = gpq / T.ofF64(g);
+      let cc = T.ofF64(c);
+      let us = T.ofF64(s) * phase;
+      let scu = T.ofF64(s) * T.conj(phase);
+      T.storeScalar(a, p * n + p, T.ofF64(c * c * alpha - 2.0 * c * s * g + s * s * beta));
+      T.storeScalar(a, q * n + q, T.ofF64(s * s * alpha + 2.0 * c * s * g + c * c * beta));
+      T.storeScalar(a, p * n + q, T.Compute.zero());
+      T.storeScalar(a, q * n + p, T.Compute.zero());
+      let mut k = 0;
+      while k < n {
+        if k != p && k != q {
+          let apk = T.loadScalar(a, p * n + k);
+          let aqk = T.loadScalar(a, q * n + k);
+          let npk = cc * apk - us * aqk;
+          let nqk = scu * apk + cc * aqk;
+          T.storeScalar(a, p * n + k, npk);
+          T.storeScalar(a, q * n + k, nqk);
+          T.storeScalar(a, k * n + p, T.conj(npk));
+          T.storeScalar(a, k * n + q, T.conj(nqk));
+        }
+        k += 1;
+      }
+      let mut i = 0;
+      while i < n {
+        let vip = T.loadScalar(v, i * n + p);
+        let viq = T.loadScalar(v, i * n + q);
+        T.storeScalar(v, i * n + p, cc * vip - scu * viq);
+        T.storeScalar(v, i * n + q, us * vip + cc * viq);
+        i += 1;
+      }
+      applied += 1;
+      q += 1;
+    }
+    p += 1;
+  }
+  return applied;
+}
+
+/// The descending order of the `k` values with the index permutation
+/// that carries it (insertion sort — `k` rides the operand's small
+/// leading axis; the values read at the f64 decision width).
+fn sortDescPerm[T: linrow.Row](mut vals: Array[T.Compute], mut perm: Array[i32], k: i32) -> unit {
+  let mut i = 1;
+  while i < k {
+    let v = vals[i];
+    let pi = perm[i];
+    let mut j = i - 1;
+    while j >= 0 && T.real(vals[j]) < T.real(v) {
+      vals[j + 1] = vals[j];
+      perm[j + 1] = perm[j];
+      j -= 1;
+    }
+    vals[j + 1] = v;
+    perm[j + 1] = pi;
+    i += 1;
+  }
+}
+
+/// The ascending order of the `n` values with the index permutation
+/// (the eigensolve's eigenvalue law).
+fn sortAscPerm(mut vals: Array[f64], mut perm: Array[i32], n: i32) -> unit {
+  let mut i = 1;
+  while i < n {
+    let v = vals[i];
+    let pi = perm[i];
+    let mut j = i - 1;
+    while j >= 0 && vals[j] > v {
+      vals[j + 1] = vals[j];
+      perm[j + 1] = perm[j];
+      j -= 1;
+    }
+    vals[j + 1] = v;
+    perm[j + 1] = pi;
+    i += 1;
+  }
+}
+
+/// The orthonormal completion of a zero-singular-value column: the
+/// candidate basis vector with the largest residual against the carried
+/// columns, re-orthogonalized twice (the modified Gram-Schmidt's own
+/// stability pass), normalized, written into column `j` of the packed
+/// `rows x k` answer. The carried columns cannot span the whole space
+/// when a completion is owed (an exactly zero singular value is a zero
+/// column the rotations never move), so the best residual's norm is
+/// positive.
+fn svdCompleteCol[T: linrow.Row](
+  mut uw: Slice[T.Store],
+  rows: i32,
+  k: i32,
+  j: i32,
+  active: Array[i32],
+  nActive: i32,
+) -> unit {
+  let mut best: Array[T.Store] = Array.new(rows, T.zeroStore());
+  let mut cand: Array[T.Store] = Array.new(rows, T.zeroStore());
+  let bw = best[0..rows];
+  let cw = cand[0..rows];
+  let mut bestNorm = -1.0;
+  let mut r = 0;
+  while r < rows {
+    let mut i = 0;
+    while i < rows {
+      if i == r {
+        T.storeScalar(cw, i, T.Compute.one());
+      } else {
+        T.storeScalar(cw, i, T.Compute.zero());
+      }
+      i += 1;
+    }
+    let mut pass = 0;
+    while pass < 2 {
+      let mut t = 0;
+      while t < nActive {
+        let src = active[t];
+        let mut dot = T.Compute.zero();
+        let mut i = 0;
+        while i < rows {
+          dot = dot + T.conj(T.loadScalar(uw, i * k + src)) * T.loadScalar(cw, i);
+          i += 1;
+        }
+        let mut i = 0;
+        while i < rows {
+          T.storeScalar(cw, i, T.loadScalar(cw, i) - dot * T.loadScalar(uw, i * k + src));
+          i += 1;
+        }
+        t += 1;
+      }
+      pass += 1;
+    }
+    let n2 = colNorm2[T](cw, rows, 1, 0);
+    let n = math.sqrt(T.real(n2));
+    if n > bestNorm {
+      bestNorm = n;
+      let mut i = 0;
+      while i < rows {
+        T.storeScalar(bw, i, T.loadScalar(cw, i));
+        i += 1;
+      }
+    }
+    r += 1;
+  }
+  let inv = T.ofF64(1.0 / bestNorm);
+  let mut i = 0;
+  while i < rows {
+    T.storeScalar(uw, i * k + j, T.loadScalar(bw, i) * inv);
+    i += 1;
+  }
+}
+
+// ------------------------------------------- svd and eigh surface --
+
+/// The thin singular-value decomposition `A = U · Σ · Vᴴ` by the
+/// one-sided Jacobi walk: cyclic column-pair rotations drive the
+/// operand's columns mutually orthogonal — the walk's invariant
+/// `A · V = U · Σ` makes the finished accumulator the right factor and
+/// the converged columns' normalized survivors the left one. The
+/// answers pack fresh: `u` the `m × k` thin factor with orthonormal
+/// columns, `s` the `k` singular values descending, `vh` the `k × n`
+/// conjugate-transposed right factor, `k` the operand's smaller axis.
+/// A wide operand (more columns than rows) rides the same walk — the
+/// dependent columns converge to the working precision's zero and the
+/// descending top-`k` selection answers the thin form's factors; an
+/// exactly zero singular value (a zero column the rotations never
+/// move) is completed orthonormally against the carried nonzero
+/// columns, so `u` is orthonormal at every rank.
+///
+/// No tolerance enters — the walk answers every singular value, the
+/// zeros included, and makes no rank refusal. The determinism law: one
+/// fixed cyclic pair order, one fixed bit pattern per input under
+/// every build and engine.
+///
+/// Backward error: the computed factors solve
+/// `(A + δA) = U · Σ · Vᴴ` with `||δA||_F ≤ 6·s·ε·||A||_F`, `s` the
+/// sweeps the walk spent (the cap bounds `s` at 60) — the cyclic
+/// walk's own rounding form. The reference tests hold the
+/// reconstruction and the two orthogonality laws within the recorded
+/// multiples of `ε`.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, read only — never modified
+///
+/// # Returns
+///
+/// - `Ok(the decomposition)`, or
+///   `Err(LinErr.ShapeMismatch(0, 2, rank))` for a rank-not-2 operand,
+///   `Err(LinErr.NotFinite)` for a NaN or infinite cell
+///
+/// # Panics
+///
+/// - never
+pub fn svd[T: linrow.Row](a: array.NdArray[T]) -> Result[SvdFac[T], LinErr] {
+  if a.rank != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.rank));
+  }
+  let m = a.shapeInline[0];
+  let n = a.shapeInline[1];
+  let k = if m < n { m } else { n };
+  let work = windowCopy[T](a)?;
+  let aw = work[0..m * n];
+  if !allFinite[T](aw) {
+    return Err(LinErr.NotFinite);
+  }
+  // The right-factor accumulator, started at the identity — the walk's
+  // invariant `A · V = U · Σ` carries it to the answer's V.
+  let v: Array[T.Store] = Array.new(n * n, T.zeroStore());
+  let vw = v[0..n * n];
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(vw, i * n + i, T.Compute.one());
+    i += 1;
+  }
+  // The absolute skip floor: `eps²·||A||_F` — the Frobenius norm rides
+  // the unitary rotations unchanged, so one reading holds for the walk.
+  let floor = T.eps() * T.eps() * froNorm[T](aw, m, n);
+  let cap = jacobiSweepCap();
+  let mut sweeps = 0;
+  let mut applied = 1;
+  while applied > 0 && sweeps < cap {
+    applied = svdSweep[T](aw, m, n, vw, floor);
+    sweeps += 1;
+  }
+  // The singular values: the converged columns' squared norms, the
+  // exactly-real quantities at the row's own width, square-rooted by
+  // the row's own law, sorted descending with the permutation.
+  let mut s: Array[T.Compute] = Array.new(n, T.Compute.zero());
+  let mut perm: Array[i32] = Array.new(n, 0);
+  let mut j = 0;
+  while j < n {
+    s[j] = T.sqrtOfReal(colNorm2[T](aw, m, n, j));
+    perm[j] = j;
+    j += 1;
+  }
+  sortDescPerm[T](s, perm, n);
+  // The thin factors, packed fresh: `u` the converged columns' selected
+  // survivors normalized (a zero singular value's column completed),
+  // `vh` the accumulator's selected columns conjugate-transposed. The
+  // carried set grows with every completion, so two completions never
+  // land on one direction.
+  let uBuf: Array[T.Store] = Array.new(m * k, T.zeroStore());
+  let vhBuf: Array[T.Store] = Array.new(k * n, T.zeroStore());
+  let answerU = answerOf[T](uBuf, shape2(m, k));
+  let answerVh = answerOf[T](vhBuf, shape2(k, n));
+  {
+    let Ok(uc) = array.cellsOf(answerU) else { return Err(LinErr.NotFinite); };
+    let Ok(vc) = array.cellsOf(answerVh) else { return Err(LinErr.NotFinite); };
+    let uw = uc[0..m * k];
+    let vhw = vc[0..k * n];
+    let mut active: Array[i32] = Array.new(k, 0);
+    let mut nActive = 0;
+    let mut j = 0;
+    while j < k {
+      let src = perm[j];
+      let mut c = 0;
+      while c < n {
+        T.storeScalar(vhw, j * n + c, T.conj(T.loadScalar(vw, c * n + src)));
+        c += 1;
+      }
+      let sj = s[j];
+      if T.isZero(sj) {
+        svdCompleteCol[T](uw, m, k, j, active, nActive);
+      } else {
+        let inv = T.ofF64(1.0 / T.real(sj));
+        let mut i = 0;
+        while i < m {
+          T.storeScalar(uw, i * k + j, T.loadScalar(aw, i * n + src) * inv);
+          i += 1;
+        }
+      }
+      active[nActive] = j;
+      nActive += 1;
+      j += 1;
+    }
+  }
+  let mut sTop: Array[T.Compute] = Array.new(k, T.Compute.zero());
+  let mut j = 0;
+  while j < k {
+    sTop[j] = s[j];
+    j += 1;
+  }
+  return Ok(SvdFac { u: answerU, s: sTop, vh: answerVh });
+}
+
+/// The Hermitian eigensolve `A = V · Λ · Vᴴ` by the two-sided Jacobi
+/// walk: the named triangle read alone (the other triangle is its
+/// conjugate mirror in the walk's own packed window — the LAPACK law),
+/// cyclic pivots zeroed by the stable rotations (the angle held in
+/// `[-π/4, π/4]`, the phase the pivot's own), the diagonal riding the
+/// closed real forms to the converged `Λ`. The answers: `values`, the
+/// `n` eigenvalues ascending — the exactly-real diagonal read at the
+/// `f64` decision width, the `cond` choice — and `vectors`, the walk's
+/// accumulator whose column `j` is the eigenvector of `values[j]`
+/// (`A · v = λ · v`, orthonormal columns within the same rounding).
+///
+/// No tolerance enters — the walk answers every eigenvalue and makes
+/// no rank refusal; the diagonal is read as written (a Hermitian
+/// input's diagonal is real, the law's own premise). The determinism
+/// law: one fixed cyclic pair order, one fixed bit pattern per input
+/// under every build and engine.
+///
+/// Backward error: the computed factors solve
+/// `(A + δA) = V · Λ · Vᴴ` with `||δA||_F ≤ 6·s·ε·||A||_F`, `s` the
+/// sweeps the walk spent (the cap bounds `s` at 60) — the cyclic
+/// walk's own rounding form. The reference tests hold the
+/// reconstruction and the orthogonality law within the recorded
+/// multiples of `ε`.
+///
+/// # Params
+///
+/// - a: the matrix, rank 2, square, read only — never modified
+/// - uplo: the triangle the walk reads (the other is never touched)
+///
+/// # Returns
+///
+/// - `Ok(the eigensolve)`, or `Err(LinErr.ShapeMismatch(0, 2, rank))`
+///   for a rank-not-2 operand, `Err(LinErr.ShapeMismatch(0, n, m))`
+///   for a non-square operand, `Err(LinErr.NotFinite)` for a NaN or
+///   infinite cell in the named triangle
+///
+/// # Panics
+///
+/// - never
+pub fn eigh[T: linrow.Row](a: array.NdArray[T], uplo: Uplo) -> Result[EigFac[T], LinErr] {
+  if a.rank != 2 {
+    return Err(LinErr.ShapeMismatch(0, 2, a.rank));
+  }
+  if a.shapeInline[0] != a.shapeInline[1] {
+    return Err(LinErr.ShapeMismatch(0, a.shapeInline[0], a.shapeInline[1]));
+  }
+  let n = a.shapeInline[0];
+  let work = windowCopy[T](a)?;
+  // The full Hermitian window: the named triangle's cells, the other
+  // triangle their conjugate mirror, the diagonal as read.
+  let full: Array[T.Store] = Array.new(n * n, T.zeroStore());
+  {
+    let srcw = work[0..n * n];
+    let fw = full[0..n * n];
+    let mut i = 0;
+    while i < n {
+      let mut j = 0;
+      while j < n {
+        let cell = if i == j {
+          T.loadScalar(srcw, i * n + j)
+        } else if i > j {
+          match uplo {
+            Uplo.Lower => T.loadScalar(srcw, i * n + j),
+            Uplo.Upper => T.conj(T.loadScalar(srcw, j * n + i)),
+          }
+        } else {
+          match uplo {
+            Uplo.Lower => T.conj(T.loadScalar(srcw, j * n + i)),
+            Uplo.Upper => T.loadScalar(srcw, i * n + j),
+          }
+        };
+        T.storeScalar(fw, i * n + j, cell);
+        j += 1;
+      }
+      i += 1;
+    }
+  }
+  let aw = full[0..n * n];
+  if !allFinite[T](aw) {
+    return Err(LinErr.NotFinite);
+  }
+  // The eigenvector accumulator, started at the identity — the walk's
+  // invariant `A = V · A_current · Vᴴ` makes the finished accumulator
+  // the answer's V.
+  let v: Array[T.Store] = Array.new(n * n, T.zeroStore());
+  let vw = v[0..n * n];
+  let mut i = 0;
+  while i < n {
+    T.storeScalar(vw, i * n + i, T.Compute.one());
+    i += 1;
+  }
+  let floor = T.eps() * T.eps() * froNorm[T](aw, n, n);
+  let cap = jacobiSweepCap();
+  let mut sweeps = 0;
+  let mut applied = 1;
+  while applied > 0 && sweeps < cap {
+    applied = eigSweep[T](aw, n, vw, floor);
+    sweeps += 1;
+  }
+  // The eigenvalues: the converged diagonal, exactly real at every
+  // row, read at the `f64` decision width, sorted ascending with the
+  // permutation.
+  let mut values: Array[f64] = Array.new(n, 0.0);
+  let mut perm: Array[i32] = Array.new(n, 0);
+  let mut i = 0;
+  while i < n {
+    values[i] = T.real(T.loadScalar(aw, i * n + i));
+    perm[i] = i;
+    i += 1;
+  }
+  sortAscPerm(values, perm, n);
+  // The eigenvectors: the accumulator's columns in the sorted order.
+  let vecBuf: Array[T.Store] = Array.new(n * n, T.zeroStore());
+  let vectors = answerOf[T](vecBuf, shape2(n, n));
+  {
+    let Ok(wc) = array.cellsOf(vectors) else { return Err(LinErr.NotFinite); };
+    let w = wc[0..n * n];
+    let mut i = 0;
+    while i < n {
+      let mut j = 0;
+      while j < n {
+        T.storeScalar(w, i * n + j, T.loadScalar(vw, i * n + perm[j]));
+        j += 1;
+      }
+      i += 1;
+    }
+  }
+  return Ok(EigFac { values, vectors });
 }
