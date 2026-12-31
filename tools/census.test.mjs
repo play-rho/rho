@@ -141,6 +141,13 @@ const LAWFUL_LANE_WORDS = new Set([
   // result type is the row's lane family (F64x2) — the same vectors-not-work
   // lane sense the list already carries.
   "lane-returning",
+  // The boundstax A/B harness's convertNote names the SIMD lane math the
+  // storage-conversion walk rides: the encode's four-lane transcription
+  // (encodeF16Lanes) and the four per-lane 16-bit stores its narrowing
+  // surface names — the same vectors-not-work lane sense, spelled in the
+  // harness's own record block.
+  "lane-encode",
+  "lane-store",
 ]);
 
 const PATTERNS = [
