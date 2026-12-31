@@ -252,6 +252,18 @@ interface Frame {
    * slots consumed on every live landing path can still read unresolved.
    */
   leaveState?: Map<number, SlotState>;
+  /**
+   * A `loop` frame only: the function-frame slot list snapshotted before the
+   * loop's condition walked. A guarded group slot first homed AFTER this
+   * snapshot (in the condition or the body) is the loop's own per-iteration
+   * word: its fill runs every iteration but the function-frame home releases
+   * only once, so the walk releases it at the condition's frame end and the
+   * body's end each iteration (and on a `brk`/`continue` exit) instead — the
+   * first-assignment-in-loop half of the fn-frame home law, which the
+   * re-store overwrite drop (setHome's comment) can only serve for slots
+   * first homed BEFORE the loop.
+   */
+  fnSlotsAtEntry?: number[];
 }
 
 interface WalkResult {
@@ -805,6 +817,13 @@ class RcInserter {
    */
   private readonly frameTops: { loop: number[]; scope: number[] } = { loop: [], scope: [] };
   /**
+   * The function-frame slot snapshot a `while`'s `cond`-frame push took, read
+   * by the `whileCond` resume (which hands it to the loop frame as
+   * `fnSlotsAtEntry` and clears it). One live while walk at a time — the
+   * cond walk completes before the resume — so a single field carries it.
+   */
+  private pendingLoopFnSlots: number[] | undefined = undefined;
+  /**
    * The ownership frames completed so far, in creation order (outermost
    * first), each entry the frame's home-slot list in initialization order —
    * the unwind build's landing-pad facts: `processFn` hands the
@@ -1121,6 +1140,26 @@ class RcInserter {
   }
 
   /**
+   * The function-frame slots first homed after `snapshot` was taken (a
+   * loop's cond/body first-assignments), currently holding a reference per
+   * `state` — the loop's own per-iteration words, released at the
+   * condition's frame end and the body's end (and on a `brk`/`continue`
+   * exit) rather than the function's. Reverse-init order, the same shape the
+   * frame-end walks emit.
+   */
+  private loopFreshFnSlots(snapshot: number[], state: Map<number, SlotState>): number[] {
+    const fnFrame = this.frames[0]!;
+    const fresh: number[] = [];
+    for (let i = fnFrame.slots.length - 1; i >= 0; i--) {
+      const slot = fnFrame.slots[i]!;
+      if (snapshot.includes(slot)) continue;
+      const s = state.get(slot) ?? "uninit";
+      if (s === "owned" || s === "maybe") fresh.push(slot);
+    }
+    return fresh;
+  }
+
+  /**
    * Drop every frame up to and including the nearest frame of `kind`: the
    * loop frame for break/continue, the inliner's region frame for
    * `leaveBlock`. Control exits all of them, so every slot homed inside dies
@@ -1131,7 +1170,12 @@ class RcInserter {
    * the same frame the full-stack backward scan finds — and the drops
    * iterate the slot-bearing list at or above it: frames without homes
    * contribute nothing, and the list's order makes the emitted sequence
-   * identical to the stack scan's. Returns the boundary frame itself,
+   * identical to the stack scan's. A `loop` boundary also releases the
+   * loop's own function-frame fresh slots (first homed inside its
+   * condition or body — `Frame.fnSlotsAtEntry`): a `brk` exits the loop for
+   * good and a `continue` re-enters it with the next fill writing fresh
+   * words, so the word this iteration holds must die here either way.
+   * Returns the boundary frame itself,
    * null when no frame of the kind is live (a caller that only needs the
    * absence ignores the frame; the `leaveBlock` caller records its landing
    * state on the region's frame).
@@ -1148,6 +1192,16 @@ class RcInserter {
         const slot = frame.slots[i]!;
         const s = state.get(slot) ?? "uninit";
         if (s === "owned" || s === "maybe") {
+          out.push(this.slotDrop(slot));
+          state.set(slot, "consumed");
+        }
+      }
+    }
+    if (kind === "loop") {
+      const boundaryFrame = this.frames.find((f) => f.seq === boundary);
+      const snapshot = boundaryFrame?.fnSlotsAtEntry;
+      if (snapshot !== undefined) {
+        for (const slot of this.loopFreshFnSlots(snapshot, state)) {
           out.push(this.slotDrop(slot));
           state.set(slot, "consumed");
         }
@@ -2288,8 +2342,11 @@ class RcInserter {
           // Condition temporaries live in an implicit block frame, marked
           // `cond` so the last-use move guard knows the code ahead repeats
           // every iteration. The condition and body phases share this list's
-          // state map.
+          // state map. The fn-frame slot snapshot rides to the `whileCond`
+          // resume: guarded slots first homed from here on are the loop's
+          // own per-iteration words (see `Frame.fnSlotsAtEntry`).
           this.pushFrame("cond");
+          this.pendingLoopFnSlots = [...this.frames[0]!.slots];
           stack.push({
             instrs: instr.condInstrs,
             i: 0,
@@ -2376,6 +2433,16 @@ class RcInserter {
 
         case "unreachable": {
           out.push(instr);
+          // The dead-end marks the frame terminated — the same rule the
+          // balance verifier's own walk spells (`hardEnd` there). Without
+          // it the arm's state folded into the continuation: a `?` lift's
+          // Err arm ends in `__rho_trap` + `unreachable`, and its guarded
+          // e temps (fn-frame homed, initialized only on that arm) read
+          // owned through the blockScope leaveState fold — the later Err
+          // arms' dropAllFrames then emitted drops of slots the verifier
+          // (which does mark the end) still read uninit, refusing the
+          // program with "drop of never-initialized slot".
+          fr.terminated = true;
           break;
         }
       }
@@ -2428,8 +2495,14 @@ class RcInserter {
         if (job.thenRes.terminated && res.terminated) {
           parent.terminated = true;
         } else if (job.thenRes.terminated) {
+          // Clear-then-copy, the verifier's own fold: copying over the
+          // shared map would leave entries neither arm carried, and a
+          // terminated arm's discard must answer exactly what the
+          // verifier's walk reads on the surviving path.
+          state.clear();
           for (const [k, v] of child.state) state.set(k, v);
         } else if (res.terminated) {
+          state.clear();
           for (const [k, v] of job.thenState) state.set(k, v);
         } else {
           const merged = mergeStates(job.thenState, child.state);
@@ -2444,11 +2517,14 @@ class RcInserter {
         // The condition phase shares the parent's state map, so its drops
         // collect against the same map.
         const condDrops = this.collectFrameEndDrops(child.state);
+        const snapshot = this.pendingLoopFnSlots ?? [];
+        this.pendingLoopFnSlots = undefined;
         this.popFrameRecording();
 
         // Loop body frame: its slots are dropped every iteration.
         const entryState = cloneState(parent.state);
-        this.pushFrame("loop");
+        const loopFrame = this.pushFrame("loop");
+        loopFrame.fnSlotsAtEntry = snapshot;
         stack.push({
           instrs: job.instr.body,
           i: 0,
@@ -2468,7 +2544,30 @@ class RcInserter {
 
       case "whileBody": {
         const bodyDrops = this.collectFrameEndDrops(child.state);
-        this.popFrameRecording();
+        const loopFrame = this.popFrameRecording();
+        // The loop-fresh fn-frame slots (first homed in this loop's
+        // condition or body) release at the body's end, each iteration: the
+        // fn-frame home releases only once, so without this the next
+        // iteration's fill adds a word the frame-end drop never answers —
+        // the guarded-copy-in-loop leak (an inlined call's receiver group
+        // copies are the canonical shape: the dup rides the body, the old
+        // fn-frame release sat past the loop). The body-end drop also gives
+        // a `brk`/`continue` exit a defined state (dropFramesUpTo releases
+        // what those paths still hold). A row the body consumed on every
+        // path (a match answer its merge read consumed) is excluded by the
+        // state test — its fill's count went to the consumer, the existing
+        // per-iteration law. The zero-iteration path emits nothing: the row
+        // was never filled, the after-loop merge reads consumed-or-uninit,
+        // and no frame-end drop fires.
+        const snapshot = loopFrame.fnSlotsAtEntry ?? [];
+        const bodyFresh = this.loopFreshFnSlots(snapshot, child.state).filter((slot) => {
+          const s = job.entryState.get(slot) ?? "uninit";
+          return s === "uninit" || s === "consumed";
+        });
+        for (const slot of bodyFresh) {
+          bodyDrops.push(this.slotDrop(slot));
+          child.state.set(slot, "consumed");
+        }
 
         // Loop-carried states: a slot may hold the entry state (loop skipped)
         // or the exit state (after >= 1 iterations).
