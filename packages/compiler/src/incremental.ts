@@ -106,6 +106,7 @@
  */
 
 import type { CheckResult } from "./checker.js";
+import { VERSION } from "./version.js";
 import { sha256Hex } from "./sha256.js";
 import type { PendingClosure } from "./lower/shared.js";
 import type { Lowerer } from "./lower/core.js";
@@ -599,13 +600,21 @@ function extOfDefSpans(value: unknown, ext: Set<string>, files: ReuseFile[]): vo
 }
 
 /**
- * The lowering-input options hash: every flag `lowerModule` reads, folded
- * once per compile. A flag change moves every fingerprint — the cache drops
- * its entries wholesale on a mismatched key (the flag-change invalidation
- * the item's soundness law names beside content and manifest changes).
+ * The lowering-input options hash: every flag `lowerModule` reads, plus the
+ * TOOLCHAIN VERSION, folded once per compile. A flag change moves every
+ * fingerprint — the cache drops its entries wholesale on a mismatched key
+ * (the flag-change invalidation the item's soundness law names beside
+ * content and manifest changes). The version rides the same law: the
+ * lowering-input semantics live in the compiler build the fingerprint was
+ * recorded under, and an output-affecting landing (the nullable-pointer
+ * Option repr did exactly this — a fingerprint that hashes only AST and
+ * resolved types cannot see the repr move under it) must orphan every
+ * recorded unit a cache carried across the version boundary, or the replay
+ * serves stale bytes the current compiler would have spelled differently.
  */
 export function reuseOptionsKey(options: ReuseLowerOptions): string {
   return canonicalOf({
+    version: VERSION,
     debug: options.debug ?? false,
     coverage: options.coverage === true,
     overflow: options.overflow ?? "wrap",

@@ -23,6 +23,7 @@ import {
   groupTypeMembers,
   isGroupType,
   isHeap,
+  isNicheEnum,
   isPackedView,
   isValueStruct,
   simdFamilyOf,
@@ -953,6 +954,17 @@ return class extends Base {
       return;
     }
     if (isHeap(cnst.type)) {
+      // A NICHE Option constant whose folded value is the nullary variant
+      // (None): 0 IS the value — no object, no pool record. The folded
+      // spellings never produce one today (a variant-1 initializer builds at
+      // the mention site, the source-inlining law), so this is the defensive
+      // case the design note requires handled; a niche Some falls through to
+      // the constAddr path and the pool lays the PAYLOAD object alone.
+      if (value.k === "enum" && isNicheEnum(value.type) && value.type.def.variants[value.variantIndex]!.slots.length === 0) {
+        const zero = this.emitConstI32(0, "cnst.none");
+        this.emit({ k: "loadLocal", dst: dst.index, src: zero.index, wasm: "i32" });
+        return;
+      }
       // The static pool object's address, resolved at emit time against the
       // pruned pool (an unused constant's object emits no bytes).
       this.emit({ k: "constAddr", dst: dst.index, name: cnst.name });
