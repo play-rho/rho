@@ -12,10 +12,12 @@ import {
   IfExpr,
   ImplDecl,
   Module,
+  Param,
   PathExpr,
   SliceExpr,
   StructDecl,
   TraitDecl,
+  Item,
   TraitMethodSig,
   TypeExpr,
   TypeParamBound, ExternTypeDecl } from "../ast.js";
@@ -56,7 +58,8 @@ import { moduleSuggestionClause, notATypeName } from "./names.js";
 import { inlineGroupNoun } from "./overload-types.js";
 import { SliceCarrier, ValueStructCarrier, moduleOfName, tailNameIs } from "./records.js";
 import { registerExternTypeDecl } from "./extern-class.js";
-import { exportClosureWalk, exportedTypeClosureVoice } from "./signatures.js";
+import { exportClosureWalk, exportedTypeClosureVoice, markBoundaryEnums } from "./signatures.js";
+import { boundaryBoxedName, collectBoundaryEnumsFromAst } from "./exportlaw.js";
 import {
   OPERATOR_TRAIT_NAMES,
   OPERATOR_TRAIT_SPECS,
@@ -2679,12 +2682,16 @@ return class extends Base {
       const registered = this.ctx.lookup(item.name);
       if (registered === undefined) continue;
       if (item.kind === "StructDecl" && registered.kind === "struct") {
+        // The exported type's own shape crosses: its fields' enums ride the
+        // boundary carve-out (boxed layout) beside the closure walk.
+        markBoundaryEnums(this, registered);
         exportClosureWalk(
           this,
           exportedTypeClosureVoice(this, item.name, item.nameSpan),
           registered,
         );
       } else if (item.kind === "EnumDecl" && registered.kind === "enum") {
+        markBoundaryEnums(this, registered);
         exportClosureWalk(
           this,
           exportedTypeClosureVoice(this, item.name, item.nameSpan),
@@ -2788,8 +2795,12 @@ return class extends Base {
           variantTypes,
           registered.def.typeId,
           // A generic declaration's instances stay boxed (the knob's law);
-          // the declaration's own template def re-lays here too.
-          forceBoxedIfGuardedName(item.name) || (item.typeParams?.length ?? 0) > 0,
+          // the declaration's own template def re-lays here too. A
+          // boundary-named enum keeps the boxed layout (the carve-out: the
+          // boundary wire spells heap composites).
+          forceBoxedIfGuardedName(item.name) ||
+            (item.typeParams?.length ?? 0) > 0 ||
+            boundaryBoxedName(this, item.name),
         );
         registered.def.variants = updated.variants;
         registered.def.size = updated.size;
@@ -2828,8 +2839,9 @@ return class extends Base {
         def.variants.map((v) => ({ name: v.name, payloads: v.payloads, nameSpan: { start: 0, end: 0 } })),
         def.typeId,
         // A generic instance (its genericBase set) stays boxed — the knob's
-        // law; a non-generic user enum rides the guarded lever.
-        forceBoxedIfGuardedName(def.name) || def.genericBase !== undefined,
+        // law; a boundary-named enum keeps the boxed layout (the carve-out);
+        // a non-generic user enum rides the guarded lever.
+        forceBoxedIfGuardedName(def.name) || def.genericBase !== undefined || boundaryBoxedName(this, def.name),
       );
       def.variants = relaid.variants;
       def.size = relaid.size;

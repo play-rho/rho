@@ -1003,6 +1003,21 @@ export class Checker {
   exportMode: "explicit" | "default" = "default";
 
   /**
+   * The enum defs a BOUNDARY signature names, collected at registration
+   * (export fns, externs, link doors, and `#[export]`-annotated types'
+   * field shapes): the def names, both the registered spelling and the
+   * bare suffix. An enum named here keeps the BOXED layout — the boundary
+   * wire spells heap composites (spec/abi.md's composite law, "A struct,
+   * enum, Option or Result crosses as ONE i32"), so the guarded inline
+   * lever's qualification excludes it — the finalize sweep's forceBoxed
+   * predicate reads this set. Without the carve-out every boundary-facing
+   * user enum went inline and the boundary refused its own signature
+   * (E0222), stranding the component face's variant rendering, the extern
+   * composite parameters and the abi-conformance surface.
+   */
+  readonly boundaryEnumNames = new Set<string>();
+
+  /**
    * True once any `extern` declaration of the merged module carries the
    * `optional` mark. The `externBound` builtin's check reads it: a probe of
    * boundness in a module that declares no optional extern is a refusal —

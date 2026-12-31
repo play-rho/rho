@@ -6,7 +6,7 @@
  * (`collectFnSignatures` calls in).
  */
 
-import { Attribute, FnDecl, Module, StructDecl } from "../ast.js";
+import { Attribute, EnumDecl, ExternDecl, ExternTypeDecl, FnDecl, Item, Module, Param, StructDecl, TypeExpr } from "../ast.js";
 import { Span } from "../span.js";
 import { Checker } from "./core.js";
 import { moduleOfName } from "./records.js";
@@ -52,6 +52,114 @@ function exportNotPubMessage(name: string, kind: string): string {
  * refusal is `collectExportLaw`'s; this predicate only decides
  * registration.
  */
+/**
+ * The boundary carve-out: the guarded inline lever's exclusion for
+ * boundary-facing enums. `collectBoundaryEnumsFromAst` reads the module's
+ * raw signature ASTs before collectTypeBodies' enum layout sweeps (the
+ * sweeps lay every enum def out, so the carve-out set must be full first);
+ * `boundaryBoxedName` is the sweeps' predicate. The signature walks in
+ * checker/signatures.ts (`markBoundaryEnums`) collect the same set from the
+ * resolved types at registration — a second net over the AST heads.
+ */
+
+  /**
+   * Whether `name` (a registered enum def's name, possibly module-qualified)
+   * sits in the boundary carve-out set: the enum is named by an export,
+   * extern or link-door signature (or an `#[export]`-annotated type's
+   * crossing shape), so the guarded inline lever excludes it and the sweep
+   * lays it out boxed — the boundary wire keeps its heap-composite spelling.
+   * Both spellings test: the signatures store the registered name and its
+   * bare suffix beside.
+   */
+export function boundaryBoxedName(checker: Checker, name: string): boolean {
+  if (checker.boundaryEnumNames.size === 0) return false;
+  if (checker.boundaryEnumNames.has(name)) return true;
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 && checker.boundaryEnumNames.has(name.slice(dot + 1));
+}
+
+  /**
+   * The boundary carve-out's AST collector, run BEFORE collectTypeBodies'
+   * enum layout sweeps: the sweeps lay every enum def out, so the carve-out
+   * set must be full before they run — and the resolved-type marks (the
+   * signature diagnostics' own walk) fire at registration, after these
+   * sweeps. The module's raw signature ASTs carry the answer: the export
+   * law's own export set (every root `pub fn` in the default mode, the
+   * `#[export]`-annotated ones in explicit mode), every extern's signature
+   * (the extern boundary), every extern-class member's, and the
+   * `#[export]`-annotated types' crossing shapes. The walk gathers the
+   * NamedType heads as written (the registered spelling and the bare suffix
+   * both enter the set; a name the program never declares as an enum is
+   * inert).
+   */
+  export function collectBoundaryEnumsFromAst(checker: Checker, module: Module): void {
+    const isRoot = (name: string): boolean => moduleOfName(name) === "";
+    const hasExport = (attrs?: Attribute[]): boolean =>
+      attrs?.some((a) => a.attr === "export") ?? false;
+    const named = (item: Item): string | undefined => {
+      const name = (item as { name?: unknown }).name;
+      return typeof name === "string" ? name : undefined;
+    };
+    const explicit = module.items.some((item) => {
+      const name = named(item);
+      return name !== undefined && isRoot(name) && hasExport(item.attributes);
+    });
+    const walkType = (t: TypeExpr): void => {
+      switch (t.kind) {
+        case "NamedType": {
+          checker.boundaryEnumNames.add(t.name);
+          const dot = t.name.lastIndexOf(".");
+          if (dot >= 0) checker.boundaryEnumNames.add(t.name.slice(dot + 1));
+          for (const arg of t.typeArgs) walkType(arg);
+          break;
+        }
+        case "FnTypeExpr":
+          for (const p of t.params) walkType(p);
+          walkType(t.ret);
+          break;
+        case "TupleTypeExpr":
+          for (const e of t.elems) walkType(e);
+          break;
+        case "ArrayTypeExpr":
+          walkType(t.elem);
+          break;
+        default:
+          break;
+      }
+    };
+    const walkSig = (params: Param[], returnType?: TypeExpr): void => {
+      for (const p of params) {
+        if (p.isSelf !== true) walkType(p.type);
+      }
+      if (returnType !== undefined) walkType(returnType);
+    };
+    for (const item of module.items) {
+      if (item.kind === "FnDecl") {
+        if (!isRoot(item.name)) continue;
+        const exported = explicit ? hasExport(item.attributes) : item.isPub === true;
+        if (!exported) continue;
+        walkSig(item.params, item.returnType);
+      } else if (item.kind === "ExternDecl") {
+        walkSig(item.params, item.returnType);
+      } else if (item.kind === "ExternTypeDecl") {
+        for (const member of item.members) {
+          if (member.kind === "constructor") walkSig(member.params, undefined);
+          else if (member.kind === "getter") walkSig([], member.returnType);
+          else if (member.kind === "setter") walkSig([member.param], undefined);
+          else walkSig(member.params, member.returnType);
+        }
+      } else if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
+        if (!isRoot(item.name) || !hasExport(item.attributes)) continue;
+        if (item.kind === "EnumDecl") {
+          checker.boundaryEnumNames.add(item.name);
+        } else {
+          for (const field of item.fields) walkType(field.type);
+        }
+      }
+    }
+  }
+
+
 export function fnWantsExport(checker: Checker, decl: FnDecl): boolean {
   if (moduleOfName(decl.name) !== "") return false;
   const attr = exportAttrOf(decl);

@@ -14,6 +14,7 @@ import { Module } from "./ast.js";
 import type { RhoType } from "./types.js";
 import type { WasiSetting } from "./capabilities.js";
 import { Checker } from "./checker/core.js";
+import { collectBoundaryEnumsFromAst } from "./checker/exportlaw.js";
 import { hoistAsyncAwaits } from "./await-hoist.js";
 import { CheckResult } from "./checker/records.js";
 import { DIAGNOSTIC_LIMIT_CODE, Diagnostic, diagnosticLimitNote } from "./span.js";
@@ -289,6 +290,10 @@ export function checkModule(
   // build, the build lacking the capability refuses at each call.)
   checker.checkTypeItemContracts(module);
   checker.collectTypeNames(module);
+  // The boundary carve-out's set fills FIRST: the enum layout sweeps inside
+  // collectTypeBodies read it (a boundary-named enum keeps the boxed
+  // layout), so the raw signature ASTs walk before any type body lays out.
+  collectBoundaryEnumsFromAst(checker, module);
   checker.collectTypeBodies(module);
   // The `#[export]`-annotated types' own closure law, before the signatures
   // register: an annotated type is a host-surface export in both modes, and

@@ -436,6 +436,51 @@ export function isClosureComposite(type: RhoType): boolean {
   return false;
 }
 
+/**
+ * The boundary carve-out's collector: every enum def a boundary signature
+ * (an export fn's params/result, an extern's, a link door's, or an
+ * `#[export]`-annotated type's shape) reaches, marked on
+ * `checker.boundaryEnumNames` — the guarded inline lever's qualification
+ * excludes them, so the finalize sweep lays them out boxed and the boundary
+ * wire keeps its heap-composite spelling (spec/abi.md's composite law).
+ * The walk crosses arrays, maps, sets, weak refs and struct fields
+ * transitively; a struct field's embedded enum is part of the crossing
+ * shape's own layout, so it boxes with the outer shape. `seen` guards the
+ * struct recursion (a self-referential box: `struct Node { next: ?Node }`).
+ */
+export function markBoundaryEnums(checker: Checker, type: RhoType, seen?: Set<unknown>): void {
+  switch (type.kind) {
+    case "enum": {
+      const name = type.def.name;
+      checker.boundaryEnumNames.add(name);
+      const dot = name.lastIndexOf(".");
+      if (dot >= 0) checker.boundaryEnumNames.add(name.slice(dot + 1));
+      checker.boundaryEnumNames.add(typeName(type));
+      break;
+    }
+    case "struct": {
+      const seenSet = seen ?? new Set<unknown>();
+      if (seenSet.has(type.def)) return;
+      seenSet.add(type.def);
+      for (const field of type.def.fields) markBoundaryEnums(checker, field.type, seenSet);
+      break;
+    }
+    case "array":
+    case "set":
+      markBoundaryEnums(checker, type.elem, seen);
+      break;
+    case "map":
+      markBoundaryEnums(checker, type.key, seen);
+      markBoundaryEnums(checker, type.val, seen);
+      break;
+    case "weak":
+      markBoundaryEnums(checker, type.inner, seen);
+      break;
+    default:
+      break;
+  }
+}
+
 export function exportSignatureDiagnostics(
   checker: Checker,
   name: string,
@@ -454,6 +499,8 @@ export function exportSignatureDiagnostics(
       "E0300",
     );
   }
+  for (const param of params) markBoundaryEnums(checker, param.type);
+  markBoundaryEnums(checker, returnType);
   for (const param of params) {
     if (param.type.kind === "error") continue;
     // An fn value at an EXPORT position refuses (E0312): the closure-out
@@ -641,6 +688,8 @@ export function externSignatureDiagnostics(
   returnType: RhoType,
   returnSpan: Span,
 ): void {
+  for (const param of params) markBoundaryEnums(checker, param.type);
+  markBoundaryEnums(checker, returnType);
   for (const param of params) {
     if (param.type.kind === "error") continue;
     // An fn PARAMETER is the closures-out crossing     // An fn PARAMETER is the closures-out crossing: the
@@ -796,6 +845,8 @@ export function linkDoorSignatureDiagnostics(
       "E0301",
     );
   };
+  for (const param of params) markBoundaryEnums(checker, param.type);
+  markBoundaryEnums(checker, returnType);
   for (const param of params) {
     if (param.type.kind === "error") continue;
     // An fn PARAMETER refuses with the position law (E0312), the result
