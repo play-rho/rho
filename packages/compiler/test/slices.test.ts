@@ -1130,6 +1130,54 @@ describe("slices: the root's observing reads", () => {
 });
 
 describe("slices: the builtin equality", () => {
+  it("comparing the roots while one holds its view refuses with the move law: the equality is a moving use", () => {
+    // The comparison row of the move law: `==` on two builtin arrays reads
+    // region-wise and moves nothing — but the root holding a live view no
+    // longer accepts MOVING uses, and the builtin equality is one. The
+    // refusal is the move law's own voice naming the binding, spanned on
+    // the compared value, exactly the shape a reader writes after slicing.
+    const src =
+      "fn main() -> i32 {\n  let a = [1, 2, 3];\n  let b = [1, 2, 3];\n  let s = a[0..1];\n  if a == b { return 1; }\n  return 0;\n}";
+    expectExactDiag(
+      src,
+      "E0207",
+      "cannot use 'a': it was moved into a slice view and no longer accepts mutating or moving uses here — one binding yields one root view, and only reads ('a.len()', 'a[i]') observe it; re-slice the view ('s[a..b]') instead",
+      [src.indexOf("if a ==") + 3, src.indexOf("if a ==") + 4],
+    );
+    // The compared ROOT is the one that refuses: flip the view to the
+    // other side and the same law names that binding.
+    const flipped =
+      "fn main() -> i32 {\n  let a = [1, 2, 3];\n  let b = [1, 2, 3];\n  let s = b[0..1];\n  if a == b { return 1; }\n  return 0;\n}";
+    const errs = errorsOf(flipped);
+    const hit = errs.find((d) => d.code === "E0207" && d.message.includes("it was moved into a slice view"));
+    assert.ok(hit !== undefined, `expected the move-law refusal, got: ${JSON.stringify(errs)}`);
+    assert.ok(hit.message.includes("cannot use 'b'"), `the refusal must name the viewed root: ${hit.message}`);
+  });
+
+  it("two named views compare region-wise: s1 == s2 answers the elements, leak-free", async () => {
+    // The named spelling of the region compare: each root yields its one
+    // view, and the views themselves compare element-wise across their
+    // distinct owners. Re-slicing a viewed root here would refuse — that
+    // is the move law above, not the equality's business.
+    const { ret, liveObjects } = await run(`
+      fn main() -> i32 {
+        let a = [1, 2, 3, 4, 5];
+        let b = [7, 8, 3, 4, 5];
+        let c = [7, 8, 3, 4, 9];
+        let sa = a[2..4];
+        let sb = b[2..4];
+        let sc = c[2..5];
+        let mut n = 0;
+        if sa == sb { n += 1; }
+        if sa != sc { n += 10; }
+        if sb != sc { n += 100; }
+        return n;
+      }
+    `);
+    assert.equal(ret, 111);
+    assert.equal(liveObjects, 0);
+  });
+
   it("region compare a[i..j] == b[k..l] answers the element law with the length gate", async () => {
     const { ret, liveObjects } = await run(`
       fn main() -> i32 {
