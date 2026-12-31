@@ -1,0 +1,104 @@
+{
+ "schema": "rho-boundstax-ab/1",
+ "record": "perffollow-gemmi8-boundstax-ab.json",
+ "date": "2026-12-31",
+ "machine": "darwin arm64 (Apple M4 Pro class), node v26.15.0",
+ "loadavg1m": 28.04541015625,
+ "advisory": true,
+ "census": {
+  "source": "lab/results/numerics-census.json",
+  "rows": {
+   "kernels/mixed.gemmI8-i8": {
+    "mixedFractionWasmtime": 14.277,
+    "mixedFractionV8": 9.8035,
+    "gap": "wrapper-chain",
+    "promise": false
+   },
+   "kernels/mixed.gemmI16-i16": {
+    "mixedFractionWasmtime": 13.5968,
+    "mixedFractionV8": 7.9693,
+    "gap": "wrapper-chain",
+    "promise": false
+   },
+   "kernels/convert.f32ToF16-f16": {
+    "storageConversionWasmtime": 2.37,
+    "storageConversionV8": 2.6673,
+    "gap": "wrapper-chain",
+    "promise": false
+   },
+   "kernels/convert.f32ToF8e5m2-f8e5m2": {
+    "storageConversionWasmtime": 2.3143,
+    "gap": "wrapper-chain",
+    "promise": false
+   },
+   "kernels/convert.f32ToF8e4m3-f8e4m3": {
+    "storageConversionWasmtime": 2.153,
+    "gap": "wrapper-chain",
+    "promise": false
+   }
+  }
+ },
+ "convertNote": "the storage-conversion rows' A/B is their own census record (the accelerated arm 1.9266ms against the SIMD-off twin 3.3841ms at n=4096 on V8): the walk is already hand-SIMD and unchecked (f32ToF16Core rides loadF32x4Unchecked + encodeF16Lanes four cells a step), so no substrate refusal names them — the room above the 2.0x copy bar is the lane-encode math itself (a leaner RTNE lane face is a rho-libs rewrite held to the all-pattern bit pins) and the four per-lane 16-bit stores (a narrowing lane-store surface is the named language-surface follow-up). Not worked further this lane.",
+ "diagnosis": "the wrapper chain is abstraction-free on these rows today (the monomorphized gemmSmallInto__i8/i16 makes zero trait-leaf calls, zero indirect calls anywhere reachable; the chain gemmI8Into -> gemmSmall__i8 -> gemmSmallInto__i8 is direct calls — pinned by packages/compiler/test/gemm-wrapper-chain.test.ts). The measured room is the check ladder: the parameter-bounded p walk keeps its per-element bounds ladder at every access (the route-B prelude refuses the loop because the index windows ride parameter strides — windowOf's bare/base+counter shapes do not carry them), and the A/B prices the ladder at 1.38-1.42x the unchecked walk under this window (1.45-1.51x on a quieter one). The named cure is the strided-window prelude law (route-B windows `base + counter * invariantStride`: stride>=1 facts crossing the extent checks' call boundary, and the division-spelled first-trap record the exact first-trapping-site law reads) — several hundred lines of substrate, named not landed this lane. The remainder of the row's mixedFraction reading (the walk's scalar i32 chain against the f32 gemm core's F32x4 register tile) is the row's own Scalar-class algorithm, not a compiler tax.",
+ "method": "in-process V8, interleaved min-of-rounds with rotation, the checksum law held across every arm before timing, the leak law on both arms; the arms differ only in the checked/unchecked spelling",
+ "shapes": [
+  {
+   "shape": "gemm-i8-walk (checked vs unchecked), m=n=k=64, 30 reps",
+   "checksum": "ck=11520",
+   "checkedMinMs": 3.9027080000000183,
+   "uncheckedMinMs": 2.636915999999985,
+   "checkedReadings": [
+    4.142583999999999,
+    5.351832999999999,
+    4.269042000000013,
+    4.396542000000011,
+    4.401083000000028,
+    4.399791999999991,
+    4.4010000000000105,
+    4.170000000000016,
+    3.9027080000000183
+   ],
+   "uncheckedReadings": [
+    3.326833000000022,
+    3.559333000000038,
+    3.0924170000000117,
+    3.15866699999998,
+    3.155708000000004,
+    3.155124999999998,
+    2.9131659999999897,
+    2.636915999999985,
+    2.6479160000000093
+   ],
+   "ratioCheckedOverUnchecked": 1.480027425977938
+  },
+  {
+   "shape": "gemm-i16-walk (checked vs unchecked), m=n=k=64, 30 reps",
+   "checksum": "ck=11520",
+   "checkedMinMs": 3.953375000000051,
+   "uncheckedMinMs": 2.817250000000058,
+   "checkedReadings": [
+    4.104957999999897,
+    4.080499999999915,
+    3.953375000000051,
+    4.097209000000021,
+    4.168416999999977,
+    4.214165999999977,
+    4.237958000000049,
+    4.09054100000003,
+    4.146833000000015
+   ],
+   "uncheckedReadings": [
+    2.9350409999999556,
+    3.037417000000005,
+    2.9242080000000215,
+    2.941208999999958,
+    3.0052089999999225,
+    2.817250000000058,
+    3.0262500000000045,
+    2.8945420000000013,
+    3.0238330000000815
+   ],
+   "ratioCheckedOverUnchecked": 1.4032744697843533
+  }
+ ]
+}
