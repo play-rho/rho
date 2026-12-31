@@ -1,4 +1,4 @@
-// Lab kernel (lane-rcalloc): the trap-record differential leg. The failing
+// Lab kernel (rcalloc): the trap-record differential leg. The failing
 // assert fires the checked trap path — the harness compares the record's
 // words (kind, operands, source offset), the rendered location and the
 // post-trap live count verbatim between the baseline and the cure build.
