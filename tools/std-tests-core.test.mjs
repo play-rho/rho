@@ -1031,6 +1031,30 @@ gatedDescribe("std/props", () => {
       "",
     ]);
   });
+
+  it("shrinks failing string draws per genString's candidate rows: one scalar keeps itself, longer draws land on two scalars", async () => {
+    const out = await driverLines("props_string.rho");
+    assert.deepEqual(out.split("\n"), [
+      // The candidate rows, called directly on the shrink function:
+      // "a" (one scalar), "" (empty), then the first half ("a" for both
+      // "abc" and "ab" — half of 3 and of 2 is 1).
+      "abc n=3 0=len=1 97 1=len=0 2=len=1 97",
+      "ab n=3 0=len=1 97 1=len=0 2=len=1 97",
+      "a n=1 0=len=0", // a one-scalar string proposes only the empty string
+      "empty n=0", // the empty string proposes nothing
+      // The runner over "exactly one scalar fails": the empty candidate
+      // passes, so the failing draw itself is the minimal case — kept
+      // whole, one scalar, its own code (seed 43 draws ö, U+00F6).
+      "one pass=false min=len=1 246 code=246",
+      // The runner over "exactly two scalars fail": the halves shrink the
+      // first longer failing draw until the half stops failing; "a" and ""
+      // pass, so the minimal case carries two scalars (seed 43 draws "W.").
+      "two pass=false min=len=2 87 46",
+      // A second seed holds the same shape law over its own draw.
+      "one-97 pass=false min=len=1 78",
+      "",
+    ]);
+  });
 });
 
 // ----------------------------------------------------------------- DCE --
