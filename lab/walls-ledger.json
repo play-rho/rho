@@ -3437,6 +3437,14 @@
    "engines": "compile-time only (in-process V8 compiles of the ladder rungs), one tree, RSS peaks load-independent",
    "reason": "the optimization-space scan's ladder evidence: the many-functions, match-arm, statement, depth and nesting ladders with per-pass phase attribution — the measurement that names oir-hoist superlinear (exponent ~2.0 in module size), the substrate cap a cliff at the 131072-instruction gate, and memory growth sublinear everywhere",
    "note": "measurement-only scan record; the cures it motivates carry their own A/B records, and the depth ladders' refusal at the parser's 600-nesting cap is the recorded language limit"
+  },
+  {
+   "record": "deinterleave-copyref.json",
+   "kind": "absolute",
+   "harness": "RHO_MEMWATCH_REGISTRY=$PWD/.memwatch-registry python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 1800 -- node lab/numerics/numerics-run.mjs --records census --only kernels/bytes.deinterleave3Into --out-dir lab/results/deinterleave-copyref-after --skip-rust --skip-consumers (the harness's --only subset, its exit law green: 0 unfiled findings, every wall a positive finite number; 3 healthy calibrated V8 rounds, 2 clocked wasmtime rounds)",
+   "engines": "rho on V8 and wasmtime 52.0.1, the walk and its same-bytes 3n copy reference in one take, the row's own rep counts (400 V8 / 16000 wasmtime), calibrations 0.995-1.001 healthy, load 6.36 5.80 5.56 at start",
+   "reason": "the deinterleave3Into twin's own re-take, promised by the resid3into landing: the stored row predating the copyAt declaration kept the same-size join its take rode (the n-byte copy, a third of the row's bytes, the V8 memoryBound cell at the razor 1.5569 miss), and this take measures the family copy op at 3n bytes through the declared baseline and re-judges the row against the corrected join; the evidence take the lane's record cites, not a supersession of the census (the splice is surgical: one row's sizes block, the widened reference, the row's contract entry, the mappings)",
+   "note": "the row HOLDS the copy floor on both engines with the corrected baseline: memoryBound 0.5202 V8 / 0.5222 wasmtime against the 1.5 bar (the committed readings were 1.5569 miss V8 and 1.4438 holds wasmtime against the n-byte key), verdict promise-miss -> promise-holds, the committed tally 133 -> 134 pass and 42 -> 41 miss with the judge's failure set byte-identical apart from the row's own line; the widened reference scales per-byte linearly from the n-byte copy (15.6 vs 15.7 GB/s V8, 22.6 vs 21.4 GB/s wasmtime), ck=1566720 byte-identical across every arm, build, engine and every prior take of the row"
   }
  ]
 }

@@ -1633,6 +1633,7 @@
         "parity",
         "memoryBound"
       ],
+      "copyAt": 3,
       "note": "the RGB plane pair: nine zero-fill swizzles and six ors per sixteen pixels under the default build; the plain twin reads the stride-3 cells",
       "sizes": {
         "n=4096": {
@@ -1648,21 +1649,21 @@
             "wasmtime": {
               "reps": 16000,
               "minMs": {
-                "kernels": 4.431,
-                "scalar": 26.806
+                "kernels": 4.549,
+                "scalar": 29.53
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 4.467708,
-                    "scalar": 26.877625
+                    "kernels": 5.269708,
+                    "scalar": 30.98525
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 26.805792,
-                    "kernels": 4.431084
+                    "scalar": 29.530208,
+                    "kernels": 4.549208
                   },
                   "counted": true
                 }
@@ -1672,40 +1673,40 @@
           "reps": 400,
           "checksum": "ck=1566720",
           "minMs": {
-            "kernels": 0.1627,
-            "scalar": 0.6956,
-            "plain": 2.8708,
-            "js": 1.6972
+            "kernels": 0.1639,
+            "scalar": 0.702,
+            "plain": 2.9576,
+            "js": 1.7559
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.7185410000001866,
-                "plain": 2.8744580000002316,
-                "js": 1.7072079999998095,
-                "kernels": 0.167250000000422
-              },
-              "cal": 1.018,
-              "counted": true
-            },
-            {
-              "ms": {
-                "plain": 2.8775000000005093,
-                "js": 1.701042000000598,
-                "kernels": 0.16587500000059663,
-                "scalar": 0.695624999998472
+                "scalar": 0.7360000000001037,
+                "plain": 2.957583999999997,
+                "js": 1.9835420000000568,
+                "kernels": 0.1688329999999496
               },
               "cal": 0.995,
               "counted": true
             },
             {
               "ms": {
-                "js": 1.6972089999999298,
-                "kernels": 0.16266600000017206,
-                "scalar": 0.6968750000014552,
-                "plain": 2.8707919999997102
+                "plain": 3.0037909999999783,
+                "js": 1.7622499999999945,
+                "kernels": 0.16391699999996945,
+                "scalar": 0.7019579999999905
               },
-              "cal": 1.017,
+              "cal": 1.001,
+              "counted": true
+            },
+            {
+              "ms": {
+                "js": 1.7558749999999463,
+                "kernels": 0.1829169999999749,
+                "scalar": 0.7037500000000136,
+                "plain": 2.9596669999999676
+              },
+              "cal": 0.997,
               "counted": true
             }
           ],
@@ -1713,17 +1714,17 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 1.018,
-              "verdict": "healthy",
-              "counted": true
-            },
-            {
               "ratio": 0.995,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 1.017,
+              "ratio": 1.001,
+              "verdict": "healthy",
+              "counted": true
+            },
+            {
+              "ratio": 0.997,
               "verdict": "healthy",
               "counted": true
             }
@@ -16268,8 +16269,8 @@
       "v8": 0.0724
     },
     "kernels/bytes@byte@n=12288": {
-      "v8": 0.3119,
-      "wt": 9.407
+      "v8": 0.3151,
+      "wt": 8.711
     }
   },
   "consumers": {
@@ -16548,7 +16549,7 @@
         "op": "deinterleave3Into",
         "dtype": "byte",
         "class": "Accelerated",
-        "verdict": "promise-miss",
+        "verdict": "promise-holds",
         "floors": {
           "parity:v8:n=4096": {
             "value": 1.1,
@@ -16556,7 +16557,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "n=4096",
-            "ratio": 0.4099,
+            "ratio": 0.3998,
             "verdict": "holds",
             "gaps": []
           },
@@ -16566,12 +16567,10 @@
             "floor": "memoryBound",
             "engine": "v8",
             "sizeKey": "n=4096",
-            "ratio": 1.5569,
-            "verdict": "miss",
+            "ratio": 0.5202,
+            "verdict": "holds",
             "copyBaseline": true,
-            "gaps": [
-              "vectorizer-refusal"
-            ]
+            "gaps": []
           },
           "memoryBound:wasmtime:n=4096": {
             "value": 1.5,
@@ -16579,7 +16578,7 @@
             "floor": "memoryBound",
             "engine": "wasmtime",
             "sizeKey": "n=4096",
-            "ratio": 1.4438,
+            "ratio": 0.5222,
             "verdict": "holds",
             "copyBaseline": true,
             "gaps": []
@@ -22670,65 +22669,6 @@
     },
     "unfiledMisses": [],
     "gapToRows": {
-      "vectorizer-refusal": [
-        "kernels/bytes.deinterleave3Into-byte:memoryBound:v8:n=4096",
-        "kernels/conv.convolveF64-f64:acceleration:v8:n=4096",
-        "kernels/conv.convolveF64-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.negIntoC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.negIntoC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.negC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.negC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.conjugateIntoC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.conjugateIntoC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.conjugateC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.conjugateC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.realScaleIntoC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.realScaleIntoC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.realScaleC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.realScaleC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.mulIntoC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.mulIntoC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.mulC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.mulC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.macIntoC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.macIntoC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.macC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.macC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.phaseIntoC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.phaseIntoC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.phaseC128-f64:acceleration:v8:n=4096",
-        "kernels/cmath.phaseC128-f64:acceleration:wasmtime:n=4096",
-        "kernels/cmath.negIntoC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.negIntoC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.negC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.negC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.conjugateIntoC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.conjugateIntoC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.conjugateC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.conjugateC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.realScaleIntoC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.realScaleIntoC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.realScaleC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.realScaleC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.mulIntoC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.mulIntoC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.mulC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.mulC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.macIntoC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.macIntoC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.macC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.macC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.phaseIntoC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.phaseIntoC64-f32:acceleration:wasmtime:n=4096",
-        "kernels/cmath.phaseC64-f32:acceleration:v8:n=4096",
-        "kernels/cmath.phaseC64-f32:acceleration:wasmtime:n=4096",
-        "lab/kernels.fft-f64:acceleration:v8:points=4096",
-        "lab/kernels.fft-f64:acceleration:v8:points=65536",
-        "lab/kernels.fft-f64:acceleration:wasmtime:points=4096",
-        "lab/kernels.fft-f64:acceleration:wasmtime:points=65536",
-        "kernels/vector.sub-f64:memoryBound:v8:n=4096",
-        "kernels/intvector.mul-i32:memoryBound:wasmtime:n=4096"
-      ],
       "wrapper-chain": [
         "kernels/gemm.matmulInto-f64:parity:v8:m=64,k=64,n=64",
         "kernels/gemm.matmul-f64:parity:v8:m=64,k=64,n=64",
@@ -22796,6 +22736,64 @@
         "kernels/cmath.realScaleIntoC128-f64:parity:v8:n=4096",
         "ndarray/numeric.sort-f64:parity:v8:n=4096"
       ],
+      "vectorizer-refusal": [
+        "kernels/conv.convolveF64-f64:acceleration:v8:n=4096",
+        "kernels/conv.convolveF64-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.negIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.negIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.negC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.negC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.conjugateIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.conjugateIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.conjugateC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.conjugateC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.realScaleIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.realScaleIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.realScaleC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.realScaleC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.mulIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.mulIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.mulC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.mulC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.macIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.macIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.macC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.macC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseIntoC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.phaseIntoC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseC128-f64:acceleration:v8:n=4096",
+        "kernels/cmath.phaseC128-f64:acceleration:wasmtime:n=4096",
+        "kernels/cmath.negIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.negIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.negC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.negC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.conjugateIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.conjugateIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.conjugateC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.conjugateC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.realScaleIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.realScaleIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.realScaleC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.realScaleC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.mulIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.mulIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.mulC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.mulC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.macIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.macIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.macC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.macC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseIntoC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.phaseIntoC64-f32:acceleration:wasmtime:n=4096",
+        "kernels/cmath.phaseC64-f32:acceleration:v8:n=4096",
+        "kernels/cmath.phaseC64-f32:acceleration:wasmtime:n=4096",
+        "lab/kernels.fft-f64:acceleration:v8:points=4096",
+        "lab/kernels.fft-f64:acceleration:v8:points=65536",
+        "lab/kernels.fft-f64:acceleration:wasmtime:points=4096",
+        "lab/kernels.fft-f64:acceleration:wasmtime:points=65536",
+        "kernels/vector.sub-f64:memoryBound:v8:n=4096",
+        "kernels/intvector.mul-i32:memoryBound:wasmtime:n=4096"
+      ],
       "field-path-access": [
         "ndarray/array.from-f32:parity:v8:n=4096",
         "ndarray/numeric.add-f32:parity:v8:n=4096",
@@ -22857,6 +22855,15 @@
       ],
       "note": "the bytes family's filed residual closed at the reference join, not the kernel: the interleave3Into row is judged by the memoryBound copy floor (the committed contract's own floors for the row — parity + memoryBound, never the 2.5x acceleration bar), and its same-bytes baseline is a 3n-byte copy (the pair reads n pixels and writes 3n bytes), while the same-size key joined the n-byte copy row's reading — a third of the row's traffic, the mis-scoping the algtail record classified structurally and the kernresid lane filed for review. The correction is the harness's copyAt row declaration (the pair declares copyAt: 3): the take measures the family copy op at 3n bytes into the record's copy references under the census's own protocols (the calibrated interleaved rounds on V8, the clocked spawn on wasmtime, the cross-engine bit law enforced), and the floor's join reads the widened key through schema.mjs's copyRefKeyFor — the take's derivation, the gate's re-derivation and this merge all share the one helper. Rows recorded before the declaration carry no copyAt and keep the same-size join their take rode, so the splice re-judges this row alone. The kernel is untouched (the kernresid lane's local-table walk stands; its byteidentity pins hold). The fresh take (lab/results/resid3into-after/numerics-census.json, the command and load window in lab/results/resid3into-copyref.json) reads the walk at the same-bytes copy's own bandwidth — the row's memoryBound floor HOLDS on both engines and the row's verdict moves promise-miss to promise-holds; the probe's in-probe window copy control (lab/results/kernresid-probes.json, 1.06x V8 / 1.19x wasmtime) named this landing before the join existed",
       "filteredRecord": "lab/results/resid3into-after/numerics-census.json"
+    },
+    "kernels/bytes.deinterleave3Into-byte copy-reference join": {
+      "date": "2026-12-31",
+      "lane": "deinterleave",
+      "rows": [
+        "kernels/bytes.deinterleave3Into-byte"
+      ],
+      "note": "the deinterleave3Into twin's own re-take, promised by the resid3into landing: the RGB plane pair reads n pixels and writes 3n bytes each way, so its memoryBound floor's law — the memory copy of the same bytes — names a 3n-byte copy, while the row's stored entry predating the copyAt declaration kept the same-size join its take rode and read the n-byte copy row's arm, a third of the row's traffic (the kernresid window filed the V8 reading a razor miss at 1.5569, vectorizer-refusal). The row declares copyAt: 3 in the harness table (landed with the resid3into correction); this take measures the family copy op at 3n bytes into the record's copy references under the census's own protocols (the calibrated interleaved rounds on V8, the clocked spawn on wasmtime, the cross-engine bit law enforced, the row's own rep counts 400/16000), and the stored row now carries the declaration so the gate's re-derivation joins the widened key through schema.mjs's copyRefKeyFor — the take's derivation, the gate's re-derivation and this merge all share the one helper. The kernel is untouched (the kernresid lane's local-table walk stands verbatim; its byteidentity pins hold). The fresh take (lab/results/deinterleave-copyref-after/numerics-census.json, the command and load window in lab/results/deinterleave-copyref.json) reads the walk at the same-bytes copy's own bandwidth — the row's memoryBound floor HOLDS on both engines and the row's verdict moves promise-miss to promise-holds",
+      "filteredRecord": "lab/results/deinterleave-copyref-after/numerics-census.json"
     }
   }
 }
