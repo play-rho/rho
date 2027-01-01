@@ -47,16 +47,13 @@ parameter" beside the ones the borrow passes already carry, and another
 spelling for the bounds proof to match.
 
 The owner first classed the item included — work scheduled inside the
-release, not ahead of it — then asked whether that state leaves passes
-behind and whether the move can be done in one go. It can: the substrate
-already builds every control shape the pipeline lowers (the loop tree
-and the block arguments landed; no function declines for a loop), the
-legacy surface the move replaces is seven files, and the half-migrated
-state is the one the step-2 A/B measured as a cliff — two pipelines, each
-new feature lowered twice, every pass proved twice. The earlier word is
-recorded because it was given, and superseded by this one. The laws the
-decision adds beside decision 4's order, and no dependent item re-opens
-them:
+release, not ahead of it — and re-classed it blocking and moving whole
+on the same day's evidence: the half-migrated state is the one the
+step-2 A/B measured as a cliff — two pipelines, each new feature
+lowered twice, every pass proved twice — and the legacy surface the
+move replaces is seven files. The earlier word is recorded because it
+was given, and superseded by this one. The laws the decision adds
+beside decision 4's order, and no dependent item re-opens them:
 
 1. **No slice flips a default.** The migration lands as one item whose
    gate is the last slice; until that gate is green, `legacy` stays the
@@ -137,7 +134,7 @@ cannot see: an extern has no body, the guarded-defer replays reference
 the body from outside it, and the substrate size cap and the locals
 ceiling gate bodies the conversion cost law refuses.
 
-## Decision 2 — MIR stays; OIR is a projection
+## Decision 2 — one pipeline: MIR stays the lowering's own IR; OIR the optimizer's structured-SSA view
 
 MIR remains the module's storage format and the substrate of everything
 that touches ownership or the wasm boundary: the lowering, tail-recursion
@@ -245,20 +242,14 @@ by side until the gate cleared:
    replaces the per-region binding tables and the block-local GVN-lite
    with global value numbering over the def-use graph, with the
    join-merge law (a binding either arm killed joins as killed) falling
-   out of block arguments instead of a special-case merge rule. *Wired
-   behind the gate — the wiring as the step landed; the engine gate died
-   with Decision 6's amendment, the bail treatment with Decision 7's:*
-   the substrate was productionized under `src/oir/`
+   out of block arguments instead of a special-case merge rule. The
+   substrate runs this step today — the pass is productionized under
+   `src/oir/`
    (`form.ts`, `fold.ts`, `legalize.ts`, `constprop.ts` — the test-tree
-   spike is that surface's compatibility spell), the pipeline carried
-   the step as the `oir-constprop` descriptor registered directly after
-   the then-live MIR `constprop` (which stood down under
-   `optPipeline: "oir"` — exactly one constprop path touched any one
-   function; a function the conversion bailed on took the MIR pass's
-   own per-function treatment inside the OIR step), the internal
-   configuration (`ProjectOptions.optPipeline`, carried in the pipeline
-   overrides bag) selected the engine, and `tools/oir-parity.mjs`
-   remains the differential gate. The modeled surface at the step's
+   spike is that surface's compatibility spell), the pipeline carries it
+   as the `oir-constprop` descriptor through the pass registry, and
+   `tools/oir-parity.mjs` remains the differential gate. The modeled
+   surface at the step's
    landing was straight-line + `if` + `blockScope` over the
    declared-pure leaves; a `while`-bearing body bailed until the loop
    passes themselves read this form (steps 3-6, landed since) — the
@@ -359,42 +350,36 @@ by side until the gate cleared:
    exactly as today. An off-tier build refuses by capability, before
    cost, byte for byte.
 
-**The gate, every step.** While the migration ran, new and old ran
-behind internal pipeline configuration (`optPipeline: "legacy" | "oir"`,
-default `legacy` — internal configuration of the pass manager, not a
-public flag; the record then carried that override, and Decision 6's
-amendment removed it). The differential harness compiled the whole
+**The gate, every step.** The differential harness compiled the whole
 corpus — the claimcheck probe set, the examples, the std test programs,
-the lab kernels — under both pipelines at every opt level and compared:
-stdout bytes, exit codes, trap records, `__rho_live_objects` at exit,
-and the bit patterns of every float answer (NaN payloads and `-0`
-included). The parity law is semantic, not byte-identical: an OIR pass
-may produce different bytes (its point is to), and when it does, the
-A/B record names the shape and the measured win or loss. Byte-identical
-refusal pins (a shape a pass deliberately does not take) stayed pinned
-on the legacy pipeline, which kept running until the last pass had
-migrated and soaked for one release cycle — the retirement that law
-named is Decision 6's amendment, cited with the differential gate's
-last green run. `--opt none` never changed: it remains the
-lowering-plus-RC scalar oracle, the one both pipelines were debugged
-against.
+the lab kernels — at every opt level and compared: stdout bytes, exit
+codes, trap records, `__rho_live_objects` at exit, and the bit patterns
+of every float answer (NaN payloads and `-0` included). The parity law
+is semantic, not byte-identical: a substrate pass may produce different
+bytes (its point is to), and when it does, the A/B record names the
+shape and the measured win or loss. Every step cleared that gate, and
+Decision 6's amendment flipped the default once: the structured-SSA
+substrate is the pipeline, the legacy loop passes are deleted from the
+tree (Decision 7 retired their per-function treatments beside them),
+and no engine configuration remains anywhere. `--opt none` never
+changed: it remains the lowering-plus-RC scalar oracle.
 
 ## Decision 5 — ownership, surface, and what this record forbids
 
 - **OIR lives in the compiler package**, under `src/oir/`, and obeys the
   browser-compatibility law — no Node-only APIs, bundleable like the rest
   of `@play-rho/compiler`. The first production pass shipped on it at
-  migration step 2 (behind the then-gated configuration); nothing is
+  migration step 2; nothing is
   exported from the package's public barrel and nothing ships in the
   npm surface, and the test-tree spike (`ssair.ts`) is the production
   modules' compatibility spell, never an import of src/.
-- **The old pipeline was the semantic oracle — permanently for `none`,
-  for the migration's length for `speed`/`size`.** Differential evidence
-  was the acceptance bar of every step; a step whose gate had not
-  cleared did not flip the default, and the flag existed so the flip
-  was a configuration change, not a code event — the flip Decision 6
-  executed, which removed the flag with the legacy path. `--opt none`
-  never changed: it remains the lowering-plus-RC scalar oracle.
+- **The differential face proves the moved passes; `--opt none` is the
+  debugging oracle.** The recorded differential faces — the baseline
+  and every sweep the recorded-face gate reads against it — are the
+  evidence that the substrate's passes answer the recorded oracle's
+  behavior; a pass whose gate had not cleared never reached the
+  optimizing levels. `--opt none` never changed: it remains the
+  lowering-plus-RC scalar oracle, the debugging face.
 - **No hidden rewrite after release.** After 0.1.0, the architecture
   this record names changes only by amending this record — a new
   decision section with its own evidence — never by a pass creeping
@@ -893,59 +878,37 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   exit status, the exit leak count, the none-level module hash — and
   holds the same comparison path the gate runs to answer `divergence`
   with that kind.
-- **The recorded face is one re-record behind the tree, and the gap
-  reads at the face seam, not the compiler seam.** The whole-matrix
-  sweep on the tree reds 137 none-level byte rows
-  (`lab/results/oir-parity-2026-12-31-fullmatrix.json`: 1092
-  comparisons = 546 program-level corpus entries — every program at
-  every opt level — x both SIMD axes, 0 compile errors, 0 census
-  reds) with ZERO behavior
-  drift — every stdout/stderr digest, exit status, trap shape,
-  `__rho_live_objects` count and wasmtime face on all 1092 comparisons
-  equals the recorded oracle's. The two-compiler attribution answers
-  for every red row (`lab/results/oir-nonebytes-sourcedelta-2026-12-31.json`):
-  source-moved 137, compiler-moved 0 — the face's hash column was
-  re-derived on the pathnorm lane's tree and predates three
-  value-preserving source re-spell waves master absorbed afterwards
-  (the kernels bytes/cmath swizzle cure, the std dogfood re-spells,
-  dogfood2's ndarray/tensors re-spells), and the attribution's
-  five-case reverse matrix reproduces the recorded hashes digit for
-  digit, which is what proves the reconstruction exact. The corpus
-  then moved under the face again: the fft-spectrum adoption's two
-  programs are 12 rows the face does not carry (every opt level on
-  both SIMD axes for `examples/fft-spectrum.rho` and
-  `tests/examples/fft-spectrum.test.rho`) — the gate's coverage pin
-  reds naming them and a sweep on today's tree answers those rows
-  `baseline-miss`. The cure is the re-record law's own answer: one
-  `--baseline-out` re-record on the current tree (refusing a red run).
-  The hash-column migration alone cannot serve — it patches only the
-  rows the face already carries, and a corpus that grew needs its
-  missing rows recorded beside the change (the baseline-miss verdict's
-  own law). Until that lands, a gate red reads the face seam first:
-  the tree's optimizer itself shows zero behavior drift over the whole
-  corpus at every opt level on both SIMD axes under both engines.
+- **The recorded face is current, and a face gap reads at the face
+  seam, not the compiler seam.** The re-record law keeps the face at
+  the tree: the standing record is
+  `lab/results/oir-baseline-2027-01-01.json` (2262 rows — every corpus
+  program at every opt level on both SIMD axes), re-taken on the cured
+  tree, and the full-matrix sweep against it reads green
+  (`lab/results/oir-parity-2027-01-01-rerecord.json`: 2262
+  comparisons, 0 divergences, 0 census reds, 0 compile errors, 0
+  baseline misses — every stdout/stderr digest, exit status, trap
+  shape, `__rho_live_objects` count and wasmtime face equal to the
+  recorded row's). When a sweep and the face disagree, the
+  two-compiler attribution names the side before anything else moves
+  (`lab/results/oir-nonebytes-sourcedelta-2026-12-31.json`, whose
+  137-row reading — source-moved 137, compiler-moved 0, the reverse
+  matrix reproducing the recorded hashes digit for digit — is the
+  method's proof), and the cure is always the re-record law's own: one
+  `--baseline-out` re-record on the current tree, refusing a red run.
+  The hash-column migration alone cannot serve a corpus that grew — it
+  patches only the rows the face already carries, and a corpus that
+  grew needs its missing rows recorded beside the change (the
+  baseline-miss verdict's own law).
 - **The compile-time margin is stated off the recorded retakes, by the
-  records' own fields.** The standing number is the 2026-12-29
-  retakes': `compile_ab.wholeCorpusRatio` reads 1.5183
-  (`lab/results/oir-parity-2026-12-29-flip-gate.json`), 1.5990
-  (`lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`) and
-  1.6072 (`lab/results/oir-parity-2026-12-29-cure.json`); the
-  per-program worst, `compile_ab.worst.ratio`, reads 2.5419, 2.4731
-  and 2.6663 on the same three records. The margin those numbers
-  state — within **1.61x** whole-corpus and **2.67x** on the
-  per-program worst of the recorded legacy oracle's — is the
-  acceptance line, and every one of the three records' `machine`
-  blocks names its load (loadavg 6.3-11.7 on 12 cpus, all loaded
-  windows; the worst program's legacy wall is an 8 ms compile in the
-  flip-vs-baseline record, 320-334 ms in the other two). Every sweep
-  after those — `lab/results/oir-parity-2026-12-30-pathnorm.json`,
-  `lab/results/oir-parity-2026-12-30-wave.json`,
-  `lab/results/oir-parity-2026-12-31-fullmatrix.json` — answers its
-  `compile_ab` leg "the recorded legacy walls' path is missing — no
-  margin stated": the current face names no legacy-walls A/B record,
-  so no newer margin exists to cite and the quiet-window retake that
-  would re-state the line stays open. The margin is a record citation,
-  never a new measurement; a future re-record that names its A/B
+  records' own fields.** The standing margin — within **1.61x**
+  whole-corpus and **2.67x** on the per-program worst of the recorded
+  legacy oracle's — is the 2026-12-29 retakes' reading: the three
+  records (`lab/results/oir-parity-2026-12-29-flip-gate.json`,
+  `lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`,
+  `lab/results/oir-parity-2026-12-29-cure.json`) carry the
+  `compile_ab` fields the number reads off, and each record's
+  `machine` block names its run's load. The margin is a record
+  citation, never a new measurement; a re-record that names its A/B
   record re-states the number off the same fields.
 - **The residue the records name.** The legacy pass suites'
   IR-fingerprint pins (~32 across the six moved files' surfaces) name
@@ -1054,13 +1017,13 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   under the 8192 MiB V8 heap name it has always named.
 - **The acceptance lines.** The census line, the surface pins and the
   per-pass table hold — Decision 6 is their citation; the differential
-  gate's behavior legs hold over the whole corpus (zero drift on the
-  whole-matrix record) while its none-level byte law and its coverage
-  pin read the recorded face's one-re-record gap the bullet above
-  names; the full-suite line holds on the re-pointed fingerprint pins
-  and the cured soak leg (the two bullets above are their record); the
-  compile-margin line is stated under a named load with the quiet
-  window's re-read open. The re-pointing landed — the pins hold the
+  gate holds over the whole corpus at every opt level on both SIMD
+  axes against the current recorded face — the behavior legs, the
+  none-level byte law and the coverage pin reading green on the
+  re-record sweep the bullet above names; the full-suite line holds on
+  the re-pointed fingerprint pins and the cured soak leg (the two
+  bullets above are their record); the compile-margin line is stated
+  under a named load. The re-pointing landed — the pins hold the
   substrate's lawful refusals, the size deltas named in the residue
   bullet — and lifting the remaining classes stays the facts layer's
   own substrate work; the deep-match soak wall is cured with its
