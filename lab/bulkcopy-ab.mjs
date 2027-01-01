@@ -58,7 +58,7 @@ const REPO = resolve(LAB, "..");
 
 const args = parseArgs({
   options: {
-    base: { type: "string", default: "/Users/ning/Developer/play-rho/rho/packages/compiler/dist" },
+    base: { type: "string", default: join(REPO, "packages/compiler/dist") },
     rounds: { type: "string", default: "7" },
     "wasmtime-rounds": { type: "string", default: "3" },
     out: { type: "string", default: join(REPO, "lab/results/bulkcopy-ab.json") },
