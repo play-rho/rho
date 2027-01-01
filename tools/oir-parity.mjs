@@ -6,8 +6,8 @@
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
  * (lab/results/oir-baseline-2027-01-01-floatsigned.json — the
- * 2027-01-01 re-record taken after two lanes' content landed since the
- * guardedface face — tests/language/float-signed-zero.test.rho
+ * 2027-01-01 re-record taken after two corpus additions moved the
+ * recorded face since the guardedface face — tests/language/float-signed-zero.test.rho
  * (1873e4eb1) grew the corpus by one program at three levels (the 6
  * rows the guardedface face cannot carry) and c065d3fda's appended
  * int-widths shift pins moved that suite's module bytes at every level

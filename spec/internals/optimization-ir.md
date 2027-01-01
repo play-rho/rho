@@ -861,7 +861,8 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
   `lab/results/oir-baseline-2027-01-01-floatsigned.json`, re-taken
-  after two lanes' content landed since the guardedface re-record —
+  after two corpus additions moved the recorded face since the
+  guardedface re-record —
   `tests/language/float-signed-zero.test.rho` (1873e4eb1) grew the
   corpus by one program at three levels (the rows the guardedface face
   cannot carry) and c065d3fda's appended int-widths shift pins moved
@@ -871,7 +872,7 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   `lab/results/oir-baseline-2027-01-01-guardedface.json` — itself taken
   after the lowering-level cures that landed since the earlier
   re-record — the f32 guarded-slot width cure's i64-class word, the
-  rc/lower epilogue drop spell, the ndarray pin waves' suite
+  rc/lower epilogue drop spell, the ndarray pins' suite
   re-spells — moved the none-level module hash on the guarded f32
   rows while every behavioral row held green on the stale face
   (`lab/results/oir-parity-2027-01-01-staleface.json`: 2262

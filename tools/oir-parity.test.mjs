@@ -3,8 +3,8 @@
  * corpus compiled by the one pipeline and held to the RECORDED
  * oracle face — the baseline rows of
  * lab/results/oir-baseline-2027-01-01-floatsigned.json (recorded off
- * the green sweep of 2027-01-01, taken after two lanes' content landed
- * since the predecessor face — tests/language/float-signed-zero.test.rho
+ * the green sweep of 2027-01-01, taken after two corpus additions
+ * moved the recorded face since the predecessor face — tests/language/float-signed-zero.test.rho
  * (1873e4eb1) grew the corpus by one program at three levels (the 6
  * rows the guardedface face cannot carry) and c065d3fda's appended
  * int-widths shift pins moved that suite's module bytes at every level

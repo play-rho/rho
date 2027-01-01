@@ -6,10 +6,20 @@ first" and "The champions"). The measured basis is probe 20
 Some pays 16 B wrapper + 24 B pointee + 4 B slot = 44 B/element; the
 wrapper is 36% of the element's bytes. This note settles the design the
 audit gated the landing on. It was written against the tree at
-`4bb285fac` (the optdesign lane's branch), with every load-bearing claim
-verified by compile+run through the real pipeline (the verification
-probes are listed in the appendix; all ran under the memory-bounded
-runner).
+`4bb285fac`, with every load-bearing claim verified by compile+run
+through the real pipeline (the verification probes are listed in the
+appendix; all ran under the memory-bounded runner).
+
+**Status: landed.** The stamp, the guards and the declension live in
+`types.ts`'s nullable-pointer law and `lower.ts`'s declension walk; the
+landing's gate record is `lab/results/option-niche-gate.json` (probe 20
+re-measured 105p -> 74p against the -25% gate) and the adversarial
+probe net is `packages/compiler/test/option-niche-probes.test.ts`; the
+landing's record section is `lab/mem/README.md`'s "Landed:
+nullable-pointer `Option[heapT]`", which also names the two refusals
+the landing added to this note's list (`Option[weak[T]]` keeps the
+boxed wrapper, and every instantiation a runtime helper-built Option
+reaches declines).
 
 Headline: **the niche is a semantic split at exactly three emit cases,
 not a signature split.** Every wasm position that carries an
@@ -360,7 +370,7 @@ What stays untouched (the audit surface, verified repr-blind):
 
 ## 6. The gate
 
-**Basis, re-confirmed on this lane** (current tree, memwatch-bounded
+**Basis, re-confirmed on the current tree** (memwatch-bounded
 run, exact and load-independent columns): probe 20 = **105 pages**, live 0,
 ret 0 — matching `lab/results/memfoot-face-retake-2026-12-31.json`'s
 record. (The same run re-read probes 13 and 14 at 46p and 74p — the

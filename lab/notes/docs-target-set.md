@@ -87,7 +87,8 @@ resolution below.
   history), and the design/measurement records whose levers stand
   (arena, engines, escape, fir-scheduling, lsp-retention, mem-levers,
   mem-survey, noncapturing-closures, numcure-plan, opcode-coverage,
-  perf-survey, perf3-findings, rc-unswitch-sibling-homing, relaxsimd,
+  option-niche-design, perf-opportunities-2026-12-31, perf-survey,
+  perf3-findings, rc-unswitch-sibling-homing, relaxsimd,
   std-iter-lazy, std-string-append-sites, stdalg-census, strhash-map,
   suggest-quadratic, tailcall, threads, tierbudget, toolchain-findings,
   typed-funcrefs, typed-vectors, vec, wasmopt).
