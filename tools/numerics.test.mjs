@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as osMod from "node:os";
-import { classifyGaps, gapDrift, gapToRowsDrift, unfiledFindings, brokenReadings } from "../lab/numerics/gapfile.mjs";
+import { classifyGaps, gapDrift, gapToRowsDrift, unfiledFindings, brokenReadings, cutGaps } from "../lab/numerics/gapfile.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -197,6 +197,102 @@ describe("numerics: the operation table covers the numeric surface", () => {
     }
     const sort = ROWS.filter((r) => r.family === "sort");
     assert.ok(sort.length >= 1, "the sort family carries no row");
+  });
+});
+
+describe("numerics: the design record declares every floor number the harness resolves", () => {
+  // The floors are the design record's numbers first: the harness's
+  // catalog (lab/numerics/schema.mjs) resolves every bar from section 18,
+  // and a kernel without its declared number does not ship. This pin
+  // holds the two together in both directions — a declared name or number
+  // the catalog does not resolve, and a catalog number the record does
+  // not declare, are the same drift class as a stale contract table and
+  // red here. The record may tighten a number; loosening one needs the
+  // reviewed change that says why, and this pin is where a silent one
+  // stops.
+  const SECTION = (() => {
+    const text = readFileSync(join(root, "spec/internals/numeric-surface.md"), "utf8");
+    const start = text.indexOf("## 18 Performance classes and floors");
+    const end = text.indexOf("## 19 The reduction order");
+    assert.ok(start >= 0 && end > start, "the design record carries section 18 before section 19");
+    return text.slice(start, end);
+  })();
+
+  /** The floors table's Number cell for one row, as floats in order:
+   * "at most **1.10x**" reads [1.1]; "at least **2.5x**; ... within
+   * **1.5x**" reads [2.5, 1.5]. */
+  function floorRowNumbers(n) {
+    const line = SECTION.split("\n").find((l) => l.startsWith(`| ${n} |`));
+    assert.ok(line, `the floors table carries row ${n}`);
+    return [...line.matchAll(/\*\*(?:<=? ?)?([0-9.]+)x\*\*/g)].map((m) => Number(m[1]));
+  }
+
+  it("the floors table declares the catalog's floor numbers, and the promise marks ride rows 1 and 2", async () => {
+    const { FLOORS } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
+    const [parity] = floorRowNumbers(1);
+    assert.equal(FLOORS.parity.value, parity, "floor 1: the parity bar is the declared 1.10x");
+    const [accel, memBound] = floorRowNumbers(2);
+    assert.equal(FLOORS.acceleration.value, accel, "floor 2: the acceleration bar is the declared 2.5x");
+    assert.equal(FLOORS.memoryBound.value, memBound, "floor 2: the memory-bound copy multiple is the declared 1.5x");
+    const [rust] = floorRowNumbers(3);
+    assert.equal(FLOORS.rustBand.value, rust, "floor 3: the Rust-wasm band is the declared 1.5x");
+    const [convert, lane] = floorRowNumbers(6);
+    assert.equal(FLOORS.storageConversion.value, convert, "floor 6: the conversion band is the declared 2.0x");
+    assert.equal(lane, 1.5, "floor 6: the lane arms are held to the declared 1.5x");
+    assert.ok(FLOORS.parity.promise && FLOORS.acceleration.promise && FLOORS.memoryBound.promise, "floors 1 and 2 are the promise floors");
+    assert.ok(!FLOORS.rustBand.promise && !FLOORS.storageConversion.promise, "floors 3 and 6 are reported, not held-on");
+  });
+
+  it("the small-array multiples list declares every census family, in both directions", async () => {
+    const { SMALL_ARRAY_MULTIPLES, FLOORS } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
+    const from = SECTION.indexOf("The small-array time multiples");
+    const to = SECTION.indexOf("The memory-bound baseline");
+    assert.ok(from >= 0 && to > from, "the design record declares the small-array multiples and the copy baseline");
+    const declared = {};
+    for (const m of SECTION.slice(from, to).matchAll(/`([a-z-]+)`\s+\*\*([0-9.]+)x\*\*/g)) {
+      declared[m[1]] = Number(m[2]);
+    }
+    assert.ok(
+      Object.keys(declared).length >= 19,
+      `the declared list carries ${Object.keys(declared).length} families — the census family vocabulary in full`,
+    );
+    for (const [family, bar] of Object.entries(declared)) {
+      assert.equal(
+        SMALL_ARRAY_MULTIPLES[family],
+        bar,
+        `the declared multiple ${family} ${bar}x is not what the harness resolves — the catalog drifted from the design record`,
+      );
+    }
+    for (const [family, bar] of Object.entries(SMALL_ARRAY_MULTIPLES)) {
+      assert.ok(
+        declared[family] !== undefined,
+        `the catalog resolves ${family} at ${bar}x but the design record declares no number for it — a census family without its declared number, and a kernel without its number does not ship`,
+      );
+    }
+    assert.equal(
+      SMALL_ARRAY_MULTIPLES.elementwise,
+      FLOORS.smallArray.value,
+      "the unnamed-family fallback is the elementwise multiple, the catalog's own default",
+    );
+  });
+
+  it("the mixed-precision fractions are declared per dtype and the catalog matches", async () => {
+    const { MIXED_FRACTIONS } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
+    const line = SECTION.split("\n").find((l) => l.startsWith("| 5 |"));
+    assert.ok(line, "the floors table carries the mixed-precision row");
+    const bands = {};
+    for (const m of line.matchAll(/([a-z0-9/]+) \*\*<= ([0-9.]+)x\*\*/g)) bands[m[1]] = Number(m[2]);
+    assert.equal(bands["int8"], MIXED_FRACTIONS.i8, "the int8 band is the declared 0.50x");
+    assert.equal(bands["int16"], MIXED_FRACTIONS.i16, "the int16 band is the declared 0.60x");
+    assert.equal(bands["f16/bf16"], MIXED_FRACTIONS.f16, "the f16 band is the declared 0.75x");
+    assert.equal(bands["f16/bf16"], MIXED_FRACTIONS.bf16, "the bf16 band is the declared 0.75x");
+    assert.equal(bands["f8"], MIXED_FRACTIONS.f8e4m3, "the f8e4m3 band is the declared 0.60x");
+    assert.equal(bands["f8"], MIXED_FRACTIONS.f8e5m2, "the f8e5m2 band is the declared 0.60x");
+  });
+
+  it("the memory-bound same-bytes widening is declared (a row names the multiple its pass moves)", () => {
+    assert.match(SECTION, /`copyAt: 3`/, "the design record declares the copyAt widening with the RGB plane pair's number");
+    assert.match(SECTION, /the memory copy of the same bytes/, "the memory-bound baseline names the same bytes");
   });
 });
 
@@ -759,6 +855,73 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("the cut read off the committed table is the five filed classes, each through a promise miss (pin: which gap holds the cut is read off the table, never argued)", () => {
+    const record = JSON.parse(readFileSync(CENSUS, "utf8"));
+    const cut = cutGaps(record);
+    // The gap rule's mechanical answer on the current tree: every class
+    // the mapping carries is filed against at least one promise miss.
+    // The expected set is named explicitly — a future take that
+    // re-classifies or that files a class only under the reported floors
+    // changes this list mechanically, and the committer updates it as a
+    // record change, never a remark.
+    assert.deepEqual(
+      cut.map((c) => c.gap).sort(),
+      ["field-path-access", "param-bound-checks", "vectorizer-refusal", "widened-below-bar", "wrapper-chain"],
+      "the committed cut set is the five filed classes",
+    );
+    for (const { gap, filings } of cut) {
+      for (const entry of filings) {
+        const [id, floor, engine, sizeKey] = entry.split(":");
+        const f = record.contract.table[id]?.floors?.[`${floor}:${engine}:${sizeKey}`];
+        assert.ok(f, `${gap}: the filing ${entry} names a stored floor entry`);
+        assert.equal(f.promise, true, `${gap}: ${entry} is a promise floor`);
+        assert.equal(f.verdict, "miss", `${gap}: ${entry} misses its floor`);
+        assert.ok((f.gaps ?? []).includes(gap), `${gap}: the row's own filing names the class`);
+      }
+      assert.ok(
+        filings.length <= (record.contract.gapToRows[gap] ?? []).length,
+        `${gap}: the cut filings are the promise subset of the mapping's entries`,
+      );
+      const indexed = new Set(record.contract.gapToRows[gap] ?? []);
+      for (const entry of filings) {
+        assert.ok(indexed.has(entry), `${gap}: the mapping index carries the cut filing ${entry}`);
+      }
+    }
+  });
+
+  it("a gap filed only under a reported floor does not hold the cut (pin: the promise rows decide)", () => {
+    // A synthetic table: the same class filed against one Rust-band miss
+    // (reported, not held-on) and one acceleration miss (a promise row).
+    // The derivation answers with the promise filing alone; strip it and
+    // the gap stops holding the cut. This is the discrimination the gap
+    // rule names — the Rust band's misses are stated with their number,
+    // never the cut.
+    const miss = (promise) => ({ promise, verdict: "miss", gaps: ["wrapper-chain"] });
+    const record = {
+      schema: "rho-numerics/1",
+      record: "census",
+      contract: {
+        table: {
+          "kernels/gemm.matmulIntoF32-f32": { floors: { "rustBand:v8:m=64,k=64,n=64": miss(false) } },
+          "kernels/cmath.magnitudeIntoC128-f64": { floors: { "acceleration:v8:n=4096": miss(true) } },
+        },
+        gapToRows: {
+          "wrapper-chain": [
+            "kernels/gemm.matmulIntoF32-f32:rustBand:v8:m=64,k=64,n=64",
+            "kernels/cmath.magnitudeIntoC128-f64:acceleration:v8:n=4096",
+          ],
+        },
+      },
+    };
+    assert.deepEqual(
+      cutGaps(record),
+      [{ gap: "wrapper-chain", filings: ["kernels/cmath.magnitudeIntoC128-f64:acceleration:v8:n=4096"] }],
+      "only the promise-miss filing holds the cut",
+    );
+    record.contract.table["kernels/cmath.magnitudeIntoC128-f64"].floors["acceleration:v8:n=4096"].gaps = [];
+    assert.deepEqual(cutGaps(record), [], "a class filed only under reported floors does not hold the cut");
   });
 
   it("the four cmath magnitude rows' fresh deltas classify lawfully: the widened walk under the bar files the widened-below-bar class (pin: the filing is the deltas' own answer)", async () => {
