@@ -39,6 +39,11 @@ import {
  * whole documents: an empty file, a mid-typing syntax error (every request
  * still answers), an unresolvable qualified member beside its resolving
  * qualifier, and the ambiguous import's E0202 published on the import line.
+ * The final block pins the session lifecycle's edges: the exit
+ * notification's 0/1 law around `shutdown`, and the cancelled-id set's
+ * bound — a client that cancels ids that never existed cannot grow the
+ * set without end, so ancient cancels fall out and answer their request
+ * normally while recent ones still cancel it.
  */
 
 function createServer(): LspServer {
@@ -839,5 +844,67 @@ describe("negative paths: empty, broken and unresolved cross-module documents", 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("session lifecycle edges", () => {
+  it("exit answers 1 before a shutdown request and 0 after one", () => {
+    // The exit code is the host's process status: a clean session says
+    // goodbye with 0 only after the client asked for shutdown, and an
+    // exit without one is the protocol's error door — the law every
+    // editor host reads.
+    const codes: number[] = [];
+    const bare = new LspServer({
+      sendNotification: () => {},
+      onExit: (code) => {
+        codes.push(code);
+      },
+    });
+    notify(bare, "exit", undefined);
+    assert.deepEqual(codes, [1], "exit without shutdown is the error exit");
+
+    const polite = new LspServer({
+      sendNotification: () => {},
+      onExit: (code) => {
+        codes.push(code);
+      },
+    });
+    const shutdown = request(polite, "shutdown");
+    assert.equal(shutdown?.result, null, "shutdown answers null");
+    notify(polite, "exit", undefined);
+    assert.deepEqual(codes, [1, 0], "the shutdown request flips the exit code to 0");
+  });
+
+  it("the cancelled-id set is bounded: ancient ids fall out, recent ones still cancel", () => {
+    const h = harness();
+    open(h.server, FIXTURE_URI, FIXTURE);
+    // A client gone haywire: 300 cancels for ids that never existed. The
+    // set's bound evicts the oldest, so id 1 is forgotten by the time its
+    // request arrives while id 300 still cancels it.
+    for (let id = 1; id <= 300; id++) notify(h.server, "$/cancelRequest", { id });
+    const hoverFor = (id: number): JsonRpcResponse | undefined => {
+      const msg: JsonRpcMessage = {
+        jsonrpc: "2.0" as const,
+        id,
+        method: "textDocument/hover",
+        params: { textDocument: { uri: FIXTURE_URI }, position: posOf(FIXTURE, "areaAt") },
+      };
+      return h.server.handleMessage(msg);
+    };
+    const evicted = hoverFor(1);
+    assert.equal(evicted?.error, undefined, "an evicted cancel answers its request, not the cancellation");
+    assert.ok(evicted?.result, "the request runs for real: hover answers Point's declaration");
+    const held = hoverFor(300);
+    assert.equal(
+      held?.error?.code,
+      JSON_RPC_ERROR_CODES.REQUEST_CANCELLED,
+      "a cancel still held by the bound cancels the request",
+    );
+    // Malformed cancel notifications are swallowed: a notification has no
+    // channel to error on and no id to remember.
+    notify(h.server, "$/cancelRequest", undefined);
+    notify(h.server, "$/cancelRequest", {});
+    const next = hoverFor(300);
+    assert.equal(next?.error, undefined, "the answered id left the set: the same id runs again");
   });
 });

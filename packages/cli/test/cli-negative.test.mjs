@@ -7,12 +7,18 @@
  * The round-four block adds the program-entry refusals (`rho run` on a
  * source without main, a wrong-signature main), the test runner's
  * exit-status-only verdict, and the diagnostic flags on a trapping run.
+ * The round-five block adds the flag-combination and spelling refusals the
+ * earlier rounds missed: the `--workers` range, its `--wasmtime` conflict
+ * and its plain-module failure, the `--midi-transcripts` `--wasmtime`
+ * conflict (the last transcript family without a pin), the `--features`
+ * list's own spelling law, the `--lcov -` channel conflict, and the
+ * RHO_DEBUG_LOAD scope trace.
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -699,5 +705,129 @@ describe("the flip's removed surface (the optimizer's engine configuration)", ()
       assert.equal(refused.status, 1);
       assert.match(refused.stderr, /unknown '\[build\]' key 'optPipeline'/);
       assert.doesNotMatch(refused.stderr, /pipeline engine|oir/);
+    }));
+});
+
+describe("round five: the pool, transcripts, features and reporter-channel refusals", () => {
+  // The threads pool's size flag validates before anything compiles: the
+  // value law names the range, and the boundary spellings the parser
+  // refuses are the ones no integer parse accepts.
+  it("--workers refuses a non-integer and a value outside 1..64, naming the range", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      assert.equal(
+        rho("run", "--workers", "abc", file).stderr,
+        "error: --workers expects an integer in 1..64, found 'abc'\n",
+      );
+      assert.equal(
+        rho("run", "--workers", "0", file).stderr,
+        "error: --workers expects an integer in 1..64, found '0'\n",
+      );
+      assert.equal(
+        rho("run", "--workers", "65", file).stderr,
+        "error: --workers expects an integer in 1..64, found '65'\n",
+      );
+      assert.equal(
+        rho("run", "--workers", "1.5", file).stderr,
+        "error: --workers expects an integer in 1..64, found '1.5'\n",
+      );
+    }));
+
+  it("--workers beside --wasmtime refuses: the pool runs on this process's worker threads", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      const refused = rho("run", "--wasmtime", "--workers", "2", file);
+      assert.equal(refused.status, 2);
+      assert.equal(
+        refused.stderr,
+        "error: --workers runs the pool on this process's worker threads — --wasmtime runs the module externally and cannot provide them (a plain wasmtime refuses a shared memory besides; see docs/engine-matrix.md's threads row)\n",
+      );
+    }));
+
+  it("--workers on a module built without the threads tier is the named run failure, exit 1", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      const run = rho("run", "--workers", "1", file);
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /^error: module '.*ok\.rho' was built without the threads feature/);
+      assert.match(run.stderr, /\[build\]\.features list includes "threads"/);
+      // The value check above keeps its 2: a bad spelling is the
+      // invocation's fault, this one the build shape's.
+      assert.equal(rho("run", "--workers", "abc", file).status, 2);
+    }));
+
+  it("--midi-transcripts beside --wasmtime refuses like every other transcript family", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      const refused = rho("run", "--wasmtime", "--midi-transcripts", join(dir, "t"), file);
+      assert.equal(refused.status, 2);
+      assert.equal(
+        refused.stderr,
+        "error: --midi-transcripts applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions\n",
+      );
+    }));
+
+  it("--features refuses an empty name and a repeated name in the flag's own list", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, OK_MAIN);
+      // The spelling law fires before the manifest's table is read: the
+      // list's shape is the invocation's fault even above a manifest with
+      // no [features] at all.
+      assert.equal(
+        rho("run", "--features", "a,,b", file).stderr,
+        "error: --features expects a comma-separated name list, found an empty name in 'a,,b'\n",
+      );
+      assert.equal(
+        rho("run", "--features", "a,a", file).stderr,
+        "error: --features names 'a' twice — one spelling per feature\n",
+      );
+      assert.equal(rho("run", "--features", "a,,b", file).status, 2);
+      assert.equal(rho("run", "--features", "a,a", file).status, 2);
+    }));
+
+  it("rho test --lcov - beside a machine reporter refuses: one channel, one document", () =>
+    inScratch((dir) => {
+      // The trace needs the coverage build, so --coverage rides beside it;
+      // without it the pairing refusal names that first.
+      const paired = rhoIn(dir, "test", "--lcov", "-", "--reporter", "json");
+      assert.equal(paired.status, 2);
+      assert.equal(
+        paired.stderr,
+        "error: --lcov writes the coverage counters' LCOV tracefile — pass --coverage beside it\n",
+      );
+      const refused = rhoIn(dir, "test", "--lcov", "-", "--reporter", "json", "--coverage");
+      assert.equal(refused.status, 2);
+      assert.equal(
+        refused.stderr,
+        "error: --lcov - writes the LCOV tracefile on stdout — a --reporter document owns the same channel; name an --lcov <file> instead\n",
+      );
+    }));
+
+  it("RHO_DEBUG_LOAD=1 traces the resolved scopes on stderr without changing the verdict", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.test.rho");
+      writeFileSync(file, OK_MAIN);
+      const quiet = rhoIn(dir, "test", "ok.test.rho");
+      assert.equal(quiet.status, 0, quiet.stderr);
+      assert.equal(quiet.stderr, "", "the default run prints nothing on stderr");
+      const traced = spawnSync(process.execPath, [CLI, "test", "ok.test.rho"], {
+        encoding: "utf8",
+        cwd: dir,
+        env: { ...process.env, RHO_DEBUG_LOAD: "1" },
+      });
+      assert.equal(traced.status, 0, traced.stderr);
+      const line = (traced.stderr ?? "").split("\n").find((l) => l.startsWith("[scopes] "));
+      assert.ok(line !== undefined, `the [scopes] line prints, got: ${traced.stderr}`);
+      const scopes = JSON.parse(line.slice("[scopes] ".length));
+      assert.ok(Array.isArray(scopes) && scopes.length === 1, "the single file resolves one scope");
+      // The scope dir is the file directory's real absolute path (on macOS
+      // the tmp prefix resolves through /var's /private/var symlink).
+      assert.equal(scopes[0].dir, realpathSync(dir), "the scope names the file's directory");
+      assert.deepEqual(scopes[0].dependencies, [], "a plain file carries no dependencies");
     }));
 });
