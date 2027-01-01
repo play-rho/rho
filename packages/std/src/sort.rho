@@ -294,12 +294,13 @@ pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
 
 // Remove CONSECUTIVE duplicates into a NEW array: an element is kept exactly
 // when it is the first of its run. Equality is the caller-supplied closure
-// `eq(a, b)` because rho has no user-defined global equality for arbitrary
-// `T` at this point — an `Eq` bound would need the operator trait to be
-// expressible over generic parameters, which the language does allow, but a
-// closure keeps the module free of trait plumbing and lets callers define
-// equality per call site (case-insensitive text, keys-only record equality).
-// Order of the kept elements is the input order. O(n).
+// `eq(a, b)` — a DELIBERATE API, not a leftover: an `Eq` bound is expressible
+// today (the operator trait rides generic parameters, `iter.sum` is the
+// precedent), but it would pin the dedup to the structural equality the
+// compiler synthesizes, while the closure lets callers define equality per
+// call site (case-insensitive text, keys-only record equality) and covers
+// element types that carry no `Eq` impl at all. Order of the kept elements
+// is the input order. O(n).
 /// Remove CONSECUTIVE duplicates into a NEW array: an element is kept
 /// exactly when it is the first of its run, kept elements in input order.
 /// Equality is the caller's `eq`, defined per call site.

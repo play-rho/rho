@@ -415,10 +415,9 @@ impl Table {
   /// The outstanding requests' sequence numbers, in send order.
   pub fn seqs(self) -> Array[i64] {
     let mut out: Array[i64] = Array.new();
-    let n = self.reqs.len();
-    for i in 0..n {
+    for i, r in self.reqs {
       if self.liveAt(i) {
-        out.push(self.reqs[i].seq);
+        out.push(r.seq);
       }
     }
     out
@@ -427,10 +426,9 @@ impl Table {
   /// The outstanding requests' names, in send order.
   pub fn names(self) -> Array[string] {
     let mut out: Array[string] = Array.new();
-    let n = self.reqs.len();
-    for i in 0..n {
+    for i, r in self.reqs {
       if self.liveAt(i) {
-        out.push(self.reqs[i].name);
+        out.push(r.name);
       }
     }
     out

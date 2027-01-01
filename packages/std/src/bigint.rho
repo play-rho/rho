@@ -304,11 +304,11 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if a.len() == 0 || b.len() == 0 {
     return Array.new();
   }
-  let mut out: Array[i64] = Array.new();
+  // The result's limb slots, zero-filled in one allocation (the fill
+  // constructor's law) — the schoolbook walk below writes every slot it
+  // reads.
   let total = a.len() + b.len();
-  for _ in 0..total {
-    out.push(0);
-  }
+  let mut out: Array[i64] = Array.new(total, 0);
   for i, av in a {
     let mut carry: i64 = 0;
     for k, bv in b {
@@ -372,10 +372,8 @@ pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
   } else {
     0
   };
-  let mut out: Array[i64] = Array.new();
-  for _ in 0..limbShift {
-    out.push(0);
-  }
+  // The low zero limbs in one allocation (the fill constructor's law).
+  let mut out: Array[i64] = Array.new(limbShift, 0);
   let mut carry: i64 = 0;
   for limb in a {
     let cur = limb << bitShift | carry;

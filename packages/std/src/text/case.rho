@@ -210,17 +210,13 @@ pub fn editDistance(a: string, b: string) -> i32 {
   } else {
     na
   };
-  // The two rows: prev is row i-1 (seeded 0..=cn), cur is row i (scratch,
-  // re-seeded per row). Every slot of cur is written before it is read,
-  // so the swap below reuses both arrays row after row.
-  let mut prev: Array[i32] = Array.new();
-  for v in 0..cn + 1 {
-    prev.push(v);
-  }
-  let mut cur: Array[i32] = Array.new();
-  for _ in 0..cn + 1 {
-    cur.push(0);
-  }
+  // The two rows: prev is row i-1 (seeded 0..=cn by the tabulate form,
+  // the identity seeding), cur is row i (scratch, re-seeded per row by
+  // the fill form). Every slot of cur is written before it is read, so
+  // the swap below reuses both arrays row after row; both rows are one
+  // allocation apiece (the fill constructors' law), no growth chain.
+  let mut prev: Array[i32] = Array.new(cn + 1, fn(i) => i);
+  let mut cur: Array[i32] = Array.new(cn + 1, 0);
   for i in 1..rn + 1 {
     cur[0] = i;
     for j in 1..cn + 1 {
