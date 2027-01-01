@@ -1063,11 +1063,11 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "answer the overload with the element type it stores (or the value the impl computes) and spell the non-trapping read as an ordinary method under its own name — `tryGet(...) -> Option[...]` or `getOr(i, fallback)` — which the bracket never reaches",
     example:
       "an Index impl's 'get' cannot answer 'Option[i32]': no overload of an index form answers Option — the bracket's read is the trapping one ('t[i]' traps out of range, and the required 'get' answers the trait's 'Item', never an 'Option'), and a read that may fail is an ordinary method this type's author writes under its own name ('tryGet(...) -> Option[...]', 'getOr(i, fallback)')",
-      repro: {
-        source:
-          "struct Grid { cells: Array[i32] }\nimpl Index for Grid {\n  type Item = i32;\n  fn get(self, i: i32) -> i32 { return self.cells[i]; }\n  fn set(mut self, i: i32, v: i32) { self.cells[i] = v; }\n  fn get(self, i: i32, j: i32) -> Option[i32] { return None; }\n}\nfn main() -> i32 { 0 }",
-      },
+    repro: {
+      source:
+        "struct Grid { cells: Array[i32] }\nimpl Index for Grid {\n  type Item = i32;\n  fn get(self, i: i32) -> i32 { return self.cells[i]; }\n  fn set(mut self, i: i32, v: i32) { self.cells[i] = v; }\n  fn get(self, i: i32, j: i32) -> Option[i32] { return None; }\n}\nfn main() -> i32 { 0 }",
     },
+  },
   {
     code: "E0300",
     name: "export-boundary",
@@ -1684,7 +1684,7 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     summary:
       "a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding",
     cause:
-      "a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import \"json.rho\"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use",
+      "a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import \"json\"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use",
     fix: "import the module under an alias and spell its uses through the alias ('import \"json\" as jsonMod'), or rename the binding",
     example:
       "'json' shadows the imported module 'json' — one later use of 'json.' in this file read this binding, not the module; if you meant the module, import it under an alias ('import \"json\" as jsonMod') and spell its uses through the alias",

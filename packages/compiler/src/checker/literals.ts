@@ -585,6 +585,23 @@ return class extends Base {
               expr.nameSpan,
               "E0226",
             );
+            // No recovery instantiation: the field types would re-resolve
+            // against recovered arguments nothing wrote (an unpinned const
+            // parameter has no value to fold, an unpinned type parameter
+            // rides i32), and every diagnostic past this point — the
+            // declaration's own `[T; N]` reporting its parameter nameless,
+            // a field mismatch against the recovered shape — would be
+            // derivative of the missing annotation. The fields were checked
+            // for effect above; the literal degrades to error exactly the
+            // way a failed instantiation does, and the E0226 is the one
+            // diagnostic. (A declaration with a const parameter always
+            // lands here: inference never binds one — a constant is not
+            // derivable from the fields.)
+            for (const field of expr.fields) {
+              if (!preChecked.has(field.value)) this.checkExpr(field.value, undefined);
+            }
+            checkBase(undefined);
+            return { kind: "error" };
           }
           const instantiated = this.instantiateUserType(
             decl,

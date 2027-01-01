@@ -101,4 +101,77 @@ describe("diagnostics example positions", () => {
     );
     assert.equal(shadow.end, shadow.start + "json".length);
   });
+
+  it("the 2027 audit's position pins: the import, the bare trait, the literal, the comptime call, the slot, the receiver, the twin write, the capture, the drop target", () => {
+    // E0201 spans the whole file-spelled import statement it cannot resolve.
+    const e0201Row = registryRow("E0201");
+    const e0201 = compileRepro(e0201Row);
+    const unresolved = e0201.diagnostics.find((d) => d.code === "E0201")!;
+    assert.deepEqual([unresolved.start, unresolved.end], [0, 'import "std/jso";'.length],
+      "E0201 spans the unresolved import statement");
+
+    // E0206 lands on the bare trait name the impl header spells.
+    const e0206Row = registryRow("E0206");
+    const e0206 = compileRepro(e0206Row);
+    const ambiguous = e0206.diagnostics.find((d) => d.code === "E0206")!;
+    const traitAt = e0206Row.source.indexOf("impl Tr") + "impl ".length;
+    assert.deepEqual([ambiguous.start, ambiguous.end], [traitAt, traitAt + "Tr".length],
+      "E0206 spans the bare trait name");
+
+    // E0209 points at the literal whose digits refuse the width.
+    const e0209Row = registryRow("E0209");
+    const e0209 = compileRepro(e0209Row);
+    const fit = e0209.diagnostics.find((d) => d.code === "E0209")!;
+    assert.equal(fit.start, e0209Row.source.indexOf("1e999"), "E0209 spans the offending literal");
+    assert.equal(fit.end, fit.start + "1e999".length);
+
+    // E0212 lands on the extern call the compile-time world cannot hold.
+    const e0212Row = registryRow("E0212");
+    const e0212 = compileRepro(e0212Row);
+    const comptime = e0212.diagnostics.find((d) => d.code === "E0212")!;
+    const callAt = e0212Row.source.indexOf("now()", e0212Row.source.indexOf("comptime"));
+    assert.deepEqual([comptime.start, comptime.end], [callAt, callAt + "now()".length],
+      "E0212 spans the comptime callee's call");
+
+    // E0213 points at the runtime binding in the const-argument slot.
+    const e0213Row = registryRow("E0213");
+    const e0213 = compileRepro(e0213Row);
+    const slot = e0213.diagnostics.find((d) => d.code === "E0213")!;
+    const slotAt = e0213Row.source.indexOf("Row[n]") + "Row[".length;
+    assert.deepEqual([slot.start, slot.end], [slotAt, slotAt + "n".length],
+      "E0213 spans the runtime binding in the slot");
+
+    // E0217 spans the binding whose declaration must gain the mut — the
+    // message's cure is on that declaration line.
+    const e0217Row = registryRow("E0217");
+    const e0217 = compileRepro(e0217Row);
+    const receiver = e0217.diagnostics.find((d) => d.code === "E0217")!;
+    const xsAt = e0217Row.source.indexOf("let xs") + "let ".length;
+    assert.deepEqual([receiver.start, receiver.end], [xsAt, xsAt + "xs".length],
+      "E0217 spans the binding name");
+
+    // E0218 spans the twin write the array's element never sees.
+    const e0218Row = registryRow("E0218");
+    const e0218 = compileRepro(e0218Row);
+    const twin = e0218.diagnostics.find((d) => d.code === "E0218")!;
+    const writeAt = e0218Row.source.indexOf("p.x = 5");
+    assert.deepEqual([twin.start, twin.end], [writeAt, writeAt + "p.x".length],
+      "E0218 spans the lost write");
+
+    // E0230 spans the capture the loop body would move twice.
+    const e0230Row = registryRow("E0230");
+    const e0230 = compileRepro(e0230Row);
+    const capture = e0230.diagnostics.find((d) => d.code === "E0230")!;
+    const captureAt = e0230Row.source.indexOf("return xs.x") + "return ".length;
+    assert.deepEqual([capture.start, capture.end], [captureAt, captureAt + "xs".length],
+      "E0230 spans the moved capture");
+
+    // E0233 lands on the impl target that cannot carry the hook.
+    const e0233Row = registryRow("E0233");
+    const e0233 = compileRepro(e0233Row);
+    const drop = e0233.diagnostics.find((d) => d.code === "E0233")!;
+    const targetAt = e0233Row.source.indexOf("impl Drop for") + "impl Drop for ".length;
+    assert.deepEqual([drop.start, drop.end], [targetAt, targetAt + "Point".length],
+      "E0233 spans the impl target");
+  });
 });
