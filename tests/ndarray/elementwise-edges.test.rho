@@ -8,6 +8,11 @@
 // cast (`math.f(x as f64) as T.Compute`), so the domain cliffs, the signed
 // zeros, the infinities and the integer rows' truncation are laws of the
 // row spelling, not of the scalar — each pinned here by its exact bits.
+// The NaN cells are the one exception: a NaN's payload and sign are the
+// engine's choice (the wasm spec leaves every arithmetic NaN free), and
+// the hardware answers differ — x86 returns the QNaN floating-point
+// indefinite with the sign bit set where ARM returns the positive default
+// NaN — so a NaN cell holds its answer to NaN-ness, never to a payload.
 // The f32 rows carry their double-rounded corners as i32 bit patterns; the
 // integer rows carry the truncating cast (a NaN answers 0, the finite
 // value truncates toward zero). The empty face answers a 0-cell array.
@@ -63,7 +68,10 @@ fn buildi32(cells: Array[i32]) -> array.NdArray[i32] {
 }
 
 // One row of the walk, cell by cell against the expected f64 bit patterns
-// (a bit comparison sees the signed zeros and the NaN payloads `==` cannot).
+// (a bit comparison sees the signed zeros `==` cannot). A NaN expectation
+// holds the answer to NaN-ness only — the payload and sign are the
+// engine's lawful choice, and x86's indefinite carries the sign bit where
+// ARM's default NaN does not.
 fn bits64(mut s: test.Suite, label: string, got: array.NdArray[f64], want: Array[i64]) {
   let xs = match array.toArray(got) {
     Ok(v) => v,
@@ -77,8 +85,11 @@ fn bits64(mut s: test.Suite, label: string, got: array.NdArray[f64], want: Array
     return;
   }
   for i in 0..xs.len() {
-    s.eq("${label}[${i}] bits", want[i], xs[i].toBits());
-    s.isTrue("${label}[${i}] is not a surprise NaN", !(want[i] != want[i]) || xs[i] != xs[i]);
+    if nanBits64(want[i]) {
+      s.isTrue("${label}[${i}] answers a NaN", xs[i] != xs[i]);
+    } else {
+      s.eq("${label}[${i}] bits", want[i], xs[i].toBits());
+    }
   }
 }
 
@@ -95,11 +106,27 @@ fn bits32(mut s: test.Suite, label: string, got: array.NdArray[f32], want: Array
     return;
   }
   for i in 0..xs.len() {
-    s.eq("${label}[${i}] bits", want[i], xs[i].toBits());
+    if nanBits32(want[i]) {
+      s.isTrue("${label}[${i}] answers a NaN", xs[i] != xs[i]);
+    } else {
+      s.eq("${label}[${i}] bits", want[i], xs[i].toBits());
+    }
   }
 }
 
-// The f64 corner bits this suite pins (read off a run; the IEEE constants).
+// The NaN bit patterns: the exponent all ones and the mantissa nonzero
+// (the quiet and signaling payloads alike).
+fn nanBits64(b: i64) -> bool {
+  return b & 0x7FF0000000000000 == 0x7FF0000000000000 && b & 0x000FFFFFFFFFFFFF != 0;
+}
+
+fn nanBits32(b: i32) -> bool {
+  return b & 0x7F800000 == 0x7F800000 && b & 0x007FFFFF != 0;
+}
+
+// The f64 corner bits this suite pins (the IEEE constants; a NaN here
+// names one lawful spelling, and the bits comparison above holds the cell
+// to NaN-ness, not to this payload).
 fn nan64() -> i64 {
   return 9221120237041090560;
 }
