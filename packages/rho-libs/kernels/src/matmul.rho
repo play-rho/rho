@@ -51,8 +51,10 @@
 ///
 /// Prints `19.0 22.0 43.0 50.0`.
 
+import "markers";
 import "ops";
 import "protocol";
+import "std/complex";
 import "vector";
 
 // The cell count of a window, refusing a malformed storage length.
@@ -127,6 +129,305 @@ fn mmShapeT(
     total = 0;
   }
   return Ok(total);
+}
+
+// The vector-tile row hook: the storage rows whose register tile is the
+// vector walk spell it concretely here — one impl per protocol row, the
+// defaults answering false so every narrow row keeps the generic scalar
+// tile. The generic caller checks the row's folded const and calls the
+// member; no dispatch remains in a monomorphized kernel.
+pub trait MmVecRow {
+  /// Whether this row's storage carries the vector tile (a const folded
+  /// per instantiation).
+  fn isVecRow() -> bool {
+    return false;
+  }
+  /// The contiguous no-transpose vector tile over this row's storage:
+  /// `out` (m x n at `ldc`) reads `a` (m x k at `lda`) and `b` (k x n at
+  /// `ldb`), the column strides 1. Answers false when the row carries no
+  /// tile — the caller checks `isVecRow` first and never reaches the
+  /// call; the default is that no-tile answer.
+  fn vecTileInto(mut out: Slice[Self.Store], a: Slice[Self.Store], b: Slice[Self.Store], m: i32, n: i32, k: i32, lda: i32, ldb: i32, ldc: i32) -> bool {
+    let out = out;
+    let a = a;
+    let b = b;
+    let m = m;
+    let n = n;
+    let k = k;
+    let lda = lda;
+    let ldb = ldb;
+    let ldc = ldc;
+    return false;
+  }
+}
+
+// One impl per protocol row beside `f32`'s: the defaults stand (the
+// scalar tile is those rows' walk; the narrow storages' widening has no
+// plain window face here, and the complex rows' interleaved pairs are
+// the tensor container's own law).
+impl MmVecRow for f64 {}
+
+impl MmVecRow for f16 {}
+
+impl MmVecRow for bf16 {}
+
+impl MmVecRow for markers.F8e4m3 {}
+
+impl MmVecRow for markers.F8e5m2 {}
+
+impl MmVecRow for i64 {}
+
+impl MmVecRow for i32 {}
+
+impl MmVecRow for i16 {}
+
+impl MmVecRow for i8 {}
+
+impl MmVecRow for byte {}
+
+impl MmVecRow for u16 {}
+
+impl MmVecRow for u32 {}
+
+impl MmVecRow for u64 {}
+
+impl MmVecRow for complex.Complex128 {}
+
+impl MmVecRow for complex.Complex64 {}
+
+impl MmVecRow for f32 {
+  #[cfg(simd)]
+  fn isVecRow() -> bool {
+    return true;
+  }
+
+  #[cfg(not(simd))]
+  fn isVecRow() -> bool {
+    return false;
+  }
+
+  #[cfg(simd)]
+  fn vecTileInto(
+    mut out: Slice[f32],
+    a: Slice[f32],
+    b: Slice[f32],
+    m: i32,
+    n: i32,
+    k: i32,
+    lda: i32,
+    ldb: i32,
+    ldc: i32,
+  ) -> bool {
+    mmVecTileF32(out, a, b, m, n, k, lda, ldb, ldc);
+    return true;
+  }
+
+  #[cfg(not(simd))]
+  fn vecTileInto(
+    mut out: Slice[f32],
+    a: Slice[f32],
+    b: Slice[f32],
+    m: i32,
+    n: i32,
+    k: i32,
+    lda: i32,
+    ldb: i32,
+    ldc: i32,
+  ) -> bool {
+    let out = out;
+    let a = a;
+    let b = b;
+    let m = m;
+    let n = n;
+    let k = k;
+    let lda = lda;
+    let ldb = ldb;
+    let ldc = ldc;
+    return false;
+  }
+}
+
+// The f32 column-block width of the vector tile: the block stays near
+// 32 KiB (8192 cells) across the pass, floored at sixteen columns,
+// rounded down to the lane width — the gemm core's own law spelled here
+// (`tileCols32` is that unit's private).
+fn mmTileCols32(k: i32) -> i32 {
+  let mut cols = 8192 / k;
+  cols = cols / 4 * 4;
+  if cols < 16 {
+    16
+  } else {
+    cols
+  }
+}
+
+// The f32 vector register tile behind `MmVecRow::vecTileInto` for the
+// f32 row: the gemm core's four-row register tile (one F32x4 of columns
+// per accumulator, the k walk in quads, the same column blocking at the
+// f32 tile width, the same tails) spelled over slices at the caller's
+// leading dimensions — no transposes, the column strides 1 (the
+// dispatch guards that). The wrapper's extent checks have proven every
+// window the tile touches (`(m - 1) * lda + k <= a` cells and its twins
+// — `mmShapeT`'s own law), so the walk rides the unchecked doors and the
+// per-element trap machinery stays out of the hot loops. Every output
+// cell keeps its own p-ascending `f32` chain over one multiply and one
+// add per term — the scalar tile's arithmetic order exactly, bit for
+// bit.
+#[cfg(simd)]
+fn mmVecTileF32(
+  mut out: Slice[f32],
+  a: Slice[f32],
+  b: Slice[f32],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+) -> unit {
+  let tileCols = mmTileCols32(k);
+  let nVec = n / 4 * 4;
+  let mut jb = 0;
+  while jb < nVec {
+    let je = if jb + tileCols < nVec {
+      jb + tileCols
+    } else {
+      nVec
+    };
+    let mut i = 0;
+    while i + 4 <= m {
+      let a0 = i * lda;
+      let a1 = a0 + lda;
+      let a2 = a1 + lda;
+      let a3 = a2 + lda;
+      let o0 = i * ldc;
+      let o1 = o0 + ldc;
+      let o2 = o1 + ldc;
+      let o3 = o2 + ldc;
+      let mut j = jb;
+      while j < je {
+        let mut acc0 = F32x4.splat(0.0);
+        let mut acc1 = F32x4.splat(0.0);
+        let mut acc2 = F32x4.splat(0.0);
+        let mut acc3 = F32x4.splat(0.0);
+        let kVec = k / 4 * 4;
+        let mut p = 0;
+        while p < kVec {
+          let av0 = a.loadF32x4Unchecked(a0 + p);
+          let av1 = a.loadF32x4Unchecked(a1 + p);
+          let av2 = a.loadF32x4Unchecked(a2 + p);
+          let av3 = a.loadF32x4Unchecked(a3 + p);
+          let bv0 = b.loadF32x4Unchecked(p * ldb + j);
+          let bv1 = b.loadF32x4Unchecked((p + 1) * ldb + j);
+          let bv2 = b.loadF32x4Unchecked((p + 2) * ldb + j);
+          let bv3 = b.loadF32x4Unchecked((p + 3) * ldb + j);
+          acc0 = acc0 + F32x4.splat(av0.lane(0)) * bv0;
+          acc0 = acc0 + F32x4.splat(av0.lane(1)) * bv1;
+          acc0 = acc0 + F32x4.splat(av0.lane(2)) * bv2;
+          acc0 = acc0 + F32x4.splat(av0.lane(3)) * bv3;
+          acc1 = acc1 + F32x4.splat(av1.lane(0)) * bv0;
+          acc1 = acc1 + F32x4.splat(av1.lane(1)) * bv1;
+          acc1 = acc1 + F32x4.splat(av1.lane(2)) * bv2;
+          acc1 = acc1 + F32x4.splat(av1.lane(3)) * bv3;
+          acc2 = acc2 + F32x4.splat(av2.lane(0)) * bv0;
+          acc2 = acc2 + F32x4.splat(av2.lane(1)) * bv1;
+          acc2 = acc2 + F32x4.splat(av2.lane(2)) * bv2;
+          acc2 = acc2 + F32x4.splat(av2.lane(3)) * bv3;
+          acc3 = acc3 + F32x4.splat(av3.lane(0)) * bv0;
+          acc3 = acc3 + F32x4.splat(av3.lane(1)) * bv1;
+          acc3 = acc3 + F32x4.splat(av3.lane(2)) * bv2;
+          acc3 = acc3 + F32x4.splat(av3.lane(3)) * bv3;
+          p += 4;
+        }
+        while p < k {
+          let bv = b.loadF32x4Unchecked(p * ldb + j);
+          acc0 = acc0 + F32x4.splat(a[a0 + p]) * bv;
+          acc1 = acc1 + F32x4.splat(a[a1 + p]) * bv;
+          acc2 = acc2 + F32x4.splat(a[a2 + p]) * bv;
+          acc3 = acc3 + F32x4.splat(a[a3 + p]) * bv;
+          p += 1;
+        }
+        out.storeF32x4Unchecked(o0 + j, acc0);
+        out.storeF32x4Unchecked(o1 + j, acc1);
+        out.storeF32x4Unchecked(o2 + j, acc2);
+        out.storeF32x4Unchecked(o3 + j, acc3);
+        j += 4;
+      }
+      i += 4;
+    }
+    jb += tileCols;
+  }
+  // The remainder rows (m % 4): the same tile one row wide, full vector
+  // width.
+  let mut i = m / 4 * 4;
+  while i < m {
+    let aBase = i * lda;
+    let oBase = i * ldc;
+    let mut j = 0;
+    while j < nVec {
+      let mut acc = F32x4.splat(0.0);
+      let kVec = k / 4 * 4;
+      let mut p = 0;
+      while p < kVec {
+        let av = a.loadF32x4Unchecked(aBase + p);
+        acc = acc + F32x4.splat(av.lane(0)) * b.loadF32x4Unchecked(p * ldb + j);
+        acc = acc + F32x4.splat(av.lane(1)) * b.loadF32x4Unchecked((p + 1) * ldb + j);
+        acc = acc + F32x4.splat(av.lane(2)) * b.loadF32x4Unchecked((p + 2) * ldb + j);
+        acc = acc + F32x4.splat(av.lane(3)) * b.loadF32x4Unchecked((p + 3) * ldb + j);
+        p += 4;
+      }
+      while p < k {
+        acc = acc + F32x4.splat(a[aBase + p]) * b.loadF32x4Unchecked(p * ldb + j);
+        p += 1;
+      }
+      out.storeF32x4Unchecked(oBase + j, acc);
+      j += 4;
+    }
+    i += 1;
+  }
+  // The remainder columns (n % 4): the plain scalar walk, one cell's
+  // exact k-ascending chain.
+  let mut i = 0;
+  while i < m {
+    let aBase = i * lda;
+    let oBase = i * ldc;
+    let mut j = nVec;
+    while j < n {
+      let mut acc: f32 = 0.0;
+      let mut p = 0;
+      while p < k {
+        acc = acc + a[aBase + p] * b[p * ldb + j];
+        p += 1;
+      }
+      out[oBase + j] = acc;
+      j += 1;
+    }
+    i += 1;
+  }
+}
+
+#[cfg(not(simd))]
+fn mmVecTileF32(
+  mut out: Slice[f32],
+  a: Slice[f32],
+  b: Slice[f32],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+) -> unit {
+  let out = out;
+  let a = a;
+  let b = b;
+  let m = m;
+  let n = n;
+  let k = k;
+  let lda = lda;
+  let ldb = ldb;
+  let ldc = ldc;
+  return unreachable("the lane families require the simd build tier");
 }
 
 // One tile of the multiply: rows of the output over full columns, four
@@ -229,7 +530,7 @@ fn mmTileT[T: protocol.Dtype](
 /// # Panics
 ///
 /// - never
-pub fn gemmInto[T: protocol.Dtype](
+pub fn gemmInto[T: protocol.Dtype + MmVecRow](
   mut out: Slice[T.Store],
   a: Slice[T.Store],
   b: Slice[T.Store],
@@ -247,6 +548,15 @@ pub fn gemmInto[T: protocol.Dtype](
   let outCells = mmCellsT[T](out)?;
   mmShapeT(outCells, aCells, bCells, m, n, k, lda, ldb, ldc, transA, transB)?;
   if m > 0 && n > 0 {
+    // The vector-tile rows' contiguous no-transpose walk (the row hook's
+    // own member, the folded const keeping no branch in the
+    // monomorphized kernel); every other row and layout keeps the scalar
+    // tile — the answers are one bit pattern either way.
+    if T.isVecRow() && transA == 0 && transB == 0 {
+      if T.vecTileInto(out, a, b, m, n, k, lda, ldb, ldc) {
+        return Ok(());
+      }
+    }
     mmTileT[T](out, a, b, 0, m, n, k, lda, ldb, ldc, transA, transB, 0, 0, 0);
   }
   return Ok(());

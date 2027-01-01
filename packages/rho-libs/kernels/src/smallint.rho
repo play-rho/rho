@@ -47,13 +47,23 @@ import "vector";
 
 /// A small packed integer row: its cell width in bytes, its widened
 /// bounds and the widened load and wrapping store over a packed byte
-/// slice. Implemented for `i8`, `byte`, `i16` and `u16`.
+/// slice, plus the row's widening lane load — eight packed cells read
+/// as one `I16x8` (sign extended for the signed rows, zero extended for
+/// the unsigned ones), the lane group the dot-product walks feed.
+/// Implemented for `i8`, `byte`, `i16` and `u16`.
 pub trait SmallInt {
   const BYTES: i32;
   const MIN: i32;
   const MAX: i32;
   fn loadSmall(w: Slice[byte], i: i32) -> i32;
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32);
+  /// Eight packed cells at the byte offset `bytePos` read as one
+  /// `I16x8` through the row's widening (the byte view's own extended
+  /// or 16-bit window load). The lane families' law: a
+  /// `features = []` build cannot answer the lane loads, so the walk
+  /// that calls this is `#[cfg(simd)]`-only and the scalar build's impl
+  /// is the unreachable arm the accessor pairs spell.
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8;
 }
 
 /// `i8` as a small row: one byte, sign-extended.
@@ -70,6 +80,18 @@ impl SmallInt for i8 {
 
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
     w.storeI8(i, v as i8);
+  }
+
+  #[cfg(simd)]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    return w.load8x8SUnchecked(bytePos);
+  }
+
+  #[cfg(not(simd))]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    let w = w;
+    let bytePos = bytePos;
+    return unreachable("the lane families require the simd build tier");
   }
 }
 
@@ -88,6 +110,18 @@ impl SmallInt for byte {
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
     w.storeU8(i, v as byte);
   }
+
+  #[cfg(simd)]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    return w.load8x8UUnchecked(bytePos);
+  }
+
+  #[cfg(not(simd))]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    let w = w;
+    let bytePos = bytePos;
+    return unreachable("the lane families require the simd build tier");
+  }
 }
 
 /// `i16` as a small row: two little-endian bytes, sign-extended.
@@ -105,6 +139,18 @@ impl SmallInt for i16 {
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
     w.storeI16(i * 2, v as i16);
   }
+
+  #[cfg(simd)]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    return w.loadI16x8Unchecked(bytePos);
+  }
+
+  #[cfg(not(simd))]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    let w = w;
+    let bytePos = bytePos;
+    return unreachable("the lane families require the simd build tier");
+  }
 }
 
 /// `u16` as a small row: two little-endian bytes, zero-extended.
@@ -121,6 +167,18 @@ impl SmallInt for u16 {
 
   fn storeSmall(mut w: Slice[byte], i: i32, v: i32) {
     w.storeU16(i * 2, v as u16);
+  }
+
+  #[cfg(simd)]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    return w.loadI16x8Unchecked(bytePos);
+  }
+
+  #[cfg(not(simd))]
+  fn loadWide(w: Slice[byte], bytePos: i32) -> I16x8 {
+    let w = w;
+    let bytePos = bytePos;
+    return unreachable("the lane families require the simd build tier");
   }
 }
 

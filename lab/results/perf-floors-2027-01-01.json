@@ -1,0 +1,679 @@
+{
+ "schema": "rho-floors-ab/1",
+ "record": "perf-floors-2027-01-01.json",
+ "date": "2027-01-01",
+ "machine": "darwin arm64 (Apple M4 Pro class, 12-core M-series), node v26.15.0",
+ "loadavg1m": "quiet window across the three takes (max calibration reading 0.972-1.31 across rounds; every round's calibration ratio rides the JSON)",
+ "advisory": true,
+ "harness": "lab/perf-floors-ab.mjs (committed): in-process V8, interleaved min-of-rounds with rotation in ONE process per face; the before era is built by reading the pre-cure sources out of git (rev 8d9191a59, the cure lane's branch point) and compiling the same census-shaped driver against them; `node lab/perf-floors-ab.mjs <face...> --rev <sha> --rounds N [--out file.json]` re-runs it (faces: convert, mixed, ndarray, f32gemm)",
+ "checksumLaw": "every face held before/after checksum equality within its group before timing \u2014 the storage-conversion rows' answers, the mixed gemm rows' answers and the ndarray matmul row's answer are one bit pattern across the cure; the f32 gemm baseline and the copy reference ride their own groups",
+ "censusOrientation": "the committed census readings (lab/results/numerics-census.json, rho-numerics/1, 2026-12-29) are quoted per row as censusV8Ratio for orientation only; the A/B's own before/after pair, measured in one process in one window, is what the cure is judged by \u2014 cross-session absolute levels differ (the ndarray note below spells one instance); the fresh take re-measures both engines against both eras",
+ "families": {
+  "storageConversion": {
+   "floor": "row time within 2.0x of the memory copy of the larger byte side (the census's judged bar, non-promise); the design record's vectorized-spelling stretch is 1.5x",
+   "baseline": "the census join's own key \u2014 the ALLOCATING kernels/vectorf32.copy row (the last copy row in table order wins the key), measured in the same process: 0.6625 ms at n=4096, 400 reps (the census's committed copy reference read 0.7223 ms in its window)",
+   "cure": "packages/rho-libs/kernels/src/convert.rho: the f16/bf16 lane faces leaned (decode: abs/sign/frac masks, one select chain for zero/subnormal/normal/inf/nan, the subnormal path via convertI32x4U*splat scale \u2014 all-pattern bit pins green; bf16 inf no longer flagged NaN), the decode/encode cores re-stepped as 8-cell SIMD walks through gather quad helpers (Slice[f16]/Slice[bf16] admit no SIMD windows \u2014 the element view answers only its own family \u2014 so the gathers ride Array carriers), the f8 decode cores re-stepped as 16-byte window walks (I8x16 load, extendLow/HighU to I16x8, the per-format lane kernel, interleave-shuffle to lane order), the f8 encode cores as 16-cell steps (narrow chains + one storeI8x16)"
+  },
+  "mixedFraction": {
+   "floor": "mixed-row time within 0.50x (int8) / 0.60x (int16, f8) / 0.75x (f16/bf16) of the same-shape f32 gemm kernel (non-promise)",
+   "baseline": "kernels/gemm.matmulIntoF32's kernels arm in the same process: 0.1605-0.1650 ms at m=n=k=64, 8 reps",
+   "cure": "packages/rho-libs/kernels/src/mixed.rho + smallint.rho + matmul.rho: (1) the integer rows got a dot-product tile \u2014 the B panel packed once per tile into an Array[byte] scratch (i16 pairs at fixed 16-byte strides), A widened through the new SmallInt.loadWide half-window door (load8x8S/U, loadI16x8 on the byte carrier), the MAC loop riding I32x4.dotI16x8S over duplicated-A rows with a two-pair ILP step; the dot's adjacent-pair grouping is bit-identical to the scalar p-ascending chain (each i32 pair-sum is exact at these shapes, and wrapping i32 addition is associative and commutative \u2014 the checksums held); (2) the float rows' contiguous decode passes now ride the cured convert buffer kernels through the new MixedFloatRow.decodeRun hook instead of per-cell loops"
+  },
+  "rustBand": {
+   "floor": "within 1.5x of the Rust-wasm reference on V8 (reported, non-promise)",
+   "cure": "packages/rho-libs/kernels/src/matmul.rho: a Slice-native f32 vec tile (the gemm core's four-row register tile over Slices with arbitrary lda/ldb/ldc, k-quad walk, tileCols blocking, m%4 and n%4 scalar remainders) behind the MmVecRow trait (defaults false, 15 empty impls, the f32 impl cfg-split); gemmInto dispatches the tile for f32 with unit strides and no transpose \u2014 the ndarray wrapper stops copying cells in and out of Array[f32]"
+  }
+ },
+ "residuals": [
+  "storageConversion encode rows stay above the 2.0x copy bar: f32ToF16 2.57, f32ToF8e4m3 2.30, f32ToF8e5m2 2.37 (was 2.56/2.41/2.49 in the same window) \u2014 the RTNE lane-encode math is the measured cost (perffollow-gemmi8-boundstax-ab.json's convertNote already named it); the narrow Slice carriers admit no SIMD store doors (no narrow window store on f16/bf16 slices, and the f8 rows' per-cell narrow stores ride the 16-cell step), so the encode's last mile is per-cell. A leaner lane face plus a narrowing store surface is the named follow-up; not worked further this lane.",
+  "mixedFraction float rows hold ~1.83-1.92 of the f32 kernel vs the 0.75/0.6 bands (f16 1.89->1.83, bf16 1.62->1.92, f8e4m3 1.81->1.85, f8e5m2 1.92->1.86 \u2014 the float deltas sit inside the cross-face noise; the face-to-face spread of identical-shaped rows is the same scale). The tile's cost is now decode + the plain f32 gemm on the decoded buffers; the band needs the kernel to BEAT the plain f32 tile \u2014 fused dequantize-MAC tiles or native narrow-width arithmetic, which the ISA lacks (no f16/bf16/f8 compute lanes; i16x8 narrow ops are integer-only). Named, not landed.",
+  "mixedFraction integer rows cure 4.8x but hold 1.34 (i8) / 1.35 (i16) vs the 0.5/0.6 bands \u2014 the pack + wide-load + dot + horizontal extract + store chain still costs more than the plain f32 tile's inner loop saves. The dot is one instruction per 8 MACs; reaching the band needs wider register tiles (8-row) or a packed widen-store surface. Named, not landed.",
+  "FFT (lab/kernels.fft-f64) left untouched by law: the row's acceleration floor is a PROMISE floor currently missing at 1.0165x with gaps [vectorizer-refusal]; the lane's measured SIMD arm would speed the kernels arm ~1.87-2.05x but sit under the 2.5x acceleration bar \u2014 landing it would leave that promise miss unfiled (an unfiled promise miss is a take-failing finding), and the rustBand miss (2.0x/1.97x, reported) files exactly as today. The scalar-spelling law binds; the row waits for the vectorizer."
+ ],
+ "gates": {
+  "parity": [
+   "node --test tools/kernels-tests.test.mjs \u2014 0 fail (the all-pattern lane pins included; the pins caught two inf-lane select bugs in the leaned decode faces before landing)",
+   "node --test tools/kernelsgemm.test.mjs \u2014 0 fail",
+   "node --test tools/ndarray-tests.test.mjs \u2014 0 fail (229 s at the 8192/16384 name)",
+   "node tools/claimcheck.mjs kernels / ndarray / gemm filters \u2014 RED=0",
+   "rho fmt --check on the four touched sources \u2014 clean"
+  ],
+  "guards": "node --test tools/numerics.test.mjs tools/walls-retake.test.mjs \u2014 60 pass / 0 fail",
+  "engines": "this record's A/B legs are V8-only; the fresh take re-measures both engines against the cured tree"
+ },
+ "shapes": [
+  {
+   "shape": "storageConversion: kernels/convert.f16ToF32 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 2.3325,
+   "beforeMinMs": 1.5007090000001426,
+   "afterMinMs": 1.1419589999998152,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    1.529958,
+    1.500709,
+    1.505792,
+    1.507958,
+    1.551292,
+    1.516375,
+    1.566916,
+    1.553042,
+    1.540958
+   ],
+   "afterReadings": [
+    1.203959,
+    1.141959,
+    1.161959,
+    1.147625,
+    1.347375,
+    1.147416,
+    1.22675,
+    1.174459,
+    1.164167
+   ],
+   "ratioBefore": 2.2651,
+   "ratioAfter": 1.7236,
+   "bar": 2.0,
+   "holdsAfter": true,
+   "checksums": {
+    "main": "ck=4372276707328"
+   }
+  },
+  {
+   "shape": "storageConversion: kernels/convert.f32ToF16 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 2.6673,
+   "beforeMinMs": 1.6932080000001406,
+   "afterMinMs": 1.7036660000003394,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    1.832542,
+    1.717708,
+    1.78675,
+    1.731291,
+    1.693208,
+    1.871542,
+    1.696208,
+    1.731958,
+    1.721083
+   ],
+   "afterReadings": [
+    1.707458,
+    1.703666,
+    1.905084,
+    1.715125,
+    1.706833,
+    1.725541,
+    1.7115,
+    1.711375,
+    1.9285
+   ],
+   "ratioBefore": 2.5556,
+   "ratioAfter": 2.5714,
+   "bar": 2.0,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=63963136"
+   }
+  },
+  {
+   "shape": "storageConversion: kernels/convert.bf16ToF32 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 2.0276,
+   "beforeMinMs": 0.7147909999998774,
+   "afterMinMs": 0.7108750000002146,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    0.724916,
+    0.745084,
+    1.970375,
+    0.724667,
+    0.735875,
+    0.714791,
+    0.720292,
+    0.741375,
+    0.720375
+   ],
+   "afterReadings": [
+    0.8265,
+    0.710875,
+    0.711625,
+    0.724792,
+    0.725458,
+    0.742417,
+    0.717542,
+    0.717667,
+    0.731834
+   ],
+   "ratioBefore": 1.0789,
+   "ratioAfter": 1.073,
+   "bar": 2.0,
+   "holdsAfter": true,
+   "checksums": {
+    "main": "ck=4372276707328"
+   }
+  },
+  {
+   "shape": "storageConversion: kernels/convert.f32ToBf16 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 1.2345,
+   "beforeMinMs": 0.8154999999997017,
+   "afterMinMs": 0.7377499999997781,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    0.924291,
+    0.8385,
+    0.816416,
+    0.832667,
+    1.035333,
+    0.848875,
+    0.8155,
+    0.844167,
+    0.838667
+   ],
+   "afterReadings": [
+    0.738208,
+    0.73775,
+    0.756417,
+    0.73925,
+    0.752,
+    0.743708,
+    0.763583,
+    0.748667,
+    0.779292
+   ],
+   "ratioBefore": 1.2309,
+   "ratioAfter": 1.1135,
+   "bar": 2.0,
+   "holdsAfter": true,
+   "checksums": {
+    "main": "ck=66715648"
+   }
+  },
+  {
+   "shape": "storageConversion: kernels/convert.f8e4m3ToF32 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 2.1258,
+   "beforeMinMs": 1.111084000000119,
+   "afterMinMs": 1.1269169999995938,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    1.12725,
+    1.137458,
+    1.116625,
+    1.147833,
+    1.113125,
+    1.134458,
+    1.111084,
+    1.13125,
+    1.120625
+   ],
+   "afterReadings": [
+    1.2635,
+    1.214416,
+    1.371625,
+    1.207833,
+    1.368792,
+    1.325625,
+    1.234167,
+    1.284125,
+    1.126917
+   ],
+   "ratioBefore": 1.677,
+   "ratioAfter": 1.7009,
+   "bar": 2.0,
+   "holdsAfter": true,
+   "checksums": {
+    "main": "ck=4372276707328"
+   }
+  },
+  {
+   "shape": "storageConversion: kernels/convert.f32ToF8e4m3 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 2.6104,
+   "beforeMinMs": 1.5939159999998083,
+   "afterMinMs": 1.5258750000002692,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    1.620791,
+    1.683042,
+    1.593916,
+    1.605375,
+    1.60975,
+    1.620417,
+    1.594666,
+    1.617208,
+    1.803709
+   ],
+   "afterReadings": [
+    1.638541,
+    1.550875,
+    1.539209,
+    1.527959,
+    1.561375,
+    1.62675,
+    1.544625,
+    1.525875,
+    1.540166
+   ],
+   "ratioBefore": 2.4058,
+   "ratioAfter": 2.3031,
+   "bar": 2.0,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=237568"
+   }
+  },
+  {
+   "shape": "storageConversion: kernels/convert.f8e5m2ToF32 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 2.4063,
+   "beforeMinMs": 1.4859590000005483,
+   "afterMinMs": 1.293416999999863,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    1.531583,
+    1.501958,
+    1.485959,
+    1.500084,
+    1.486708,
+    1.514583,
+    1.489792,
+    1.498958,
+    1.493333
+   ],
+   "afterReadings": [
+    1.565666,
+    1.293417,
+    1.536458,
+    1.41375,
+    1.550333,
+    1.539167,
+    1.543709,
+    1.400875,
+    1.548167
+   ],
+   "ratioBefore": 2.2428,
+   "ratioAfter": 1.9522,
+   "bar": 2.0,
+   "holdsAfter": true,
+   "checksums": {
+    "main": "ck=4372276707328"
+   }
+  },
+  {
+   "shape": "storageConversion: kernels/convert.f32ToF8e5m2 n=4096, 400 reps, vs the same-process copy reference",
+   "censusV8Ratio": 2.7065,
+   "beforeMinMs": 1.6496250000000146,
+   "afterMinMs": 1.5695839999998498,
+   "copyRefMinMsSameProcess": 0.6625420000000304,
+   "beforeReadings": [
+    1.67125,
+    1.685416,
+    1.659875,
+    1.655292,
+    1.674,
+    1.673083,
+    1.649625,
+    1.706958,
+    1.66525
+   ],
+   "afterReadings": [
+    1.61225,
+    1.57375,
+    1.591875,
+    1.569584,
+    1.816458,
+    1.580791,
+    1.596958,
+    1.573666,
+    1.601375
+   ],
+   "ratioBefore": 2.4898,
+   "ratioAfter": 2.369,
+   "bar": 2.0,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=249856"
+   }
+  },
+  {
+   "shape": "mixedFraction: kernels/mixed.gemmF16 m=n=k=64, 8 reps, vs the same-process f32 gemm kernel",
+   "censusV8Ratio": 1.7069,
+   "beforeMinMs": 0.3073330000001988,
+   "afterMinMs": 0.297458000000006,
+   "f32GemmMinMsSameProcess": 0.16250000000013642,
+   "beforeReadings": [
+    3.552375,
+    0.449541,
+    0.472958,
+    0.460667,
+    0.45175,
+    0.324834,
+    0.307333,
+    0.321875,
+    0.326625
+   ],
+   "afterReadings": [
+    3.773084,
+    0.597667,
+    0.708792,
+    0.512,
+    0.374959,
+    0.308083,
+    0.322667,
+    0.297458,
+    0.303875
+   ],
+   "f32GemmReadings": [
+    0.334458,
+    0.220792,
+    0.263125,
+    0.229834,
+    0.177708,
+    0.1625,
+    0.1635,
+    0.178333,
+    0.179833
+   ],
+   "fractionBefore": 1.8913,
+   "fractionAfter": 1.8305,
+   "bar": 0.75,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=84934656",
+    "f32": "ck=4544075399168"
+   }
+  },
+  {
+   "shape": "mixedFraction: kernels/mixed.gemmBf16 m=n=k=64, 8 reps, vs the same-process f32 gemm kernel",
+   "censusV8Ratio": 1.9936,
+   "beforeMinMs": 0.2673749999999018,
+   "afterMinMs": 0.31712500000003274,
+   "f32GemmMinMsSameProcess": 0.16504100000020117,
+   "beforeReadings": [
+    2.142542,
+    1.227084,
+    1.127792,
+    0.42275,
+    0.382708,
+    0.43575,
+    0.267375,
+    0.276167,
+    0.286625
+   ],
+   "afterReadings": [
+    1.598084,
+    1.093208,
+    0.971458,
+    0.326625,
+    0.317125,
+    0.421625,
+    0.333167,
+    0.31875,
+    0.333958
+   ],
+   "f32GemmReadings": [
+    0.215458,
+    0.245375,
+    0.223333,
+    0.236834,
+    0.184583,
+    0.165875,
+    0.165041,
+    0.194,
+    0.165958
+   ],
+   "fractionBefore": 1.6201,
+   "fractionAfter": 1.9215,
+   "bar": 0.75,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=69337088",
+    "f32": "ck=4544075399168"
+   }
+  },
+  {
+   "shape": "mixedFraction: kernels/mixed.gemmF8e4m3 m=n=k=64, 8 reps, vs the same-process f32 gemm kernel",
+   "censusV8Ratio": 1.7302,
+   "beforeMinMs": 0.29145799999969313,
+   "afterMinMs": 0.29695799999990413,
+   "f32GemmMinMsSameProcess": 0.1608329999999114,
+   "beforeReadings": [
+    3.53775,
+    0.563,
+    0.456125,
+    0.296375,
+    0.291458,
+    0.311,
+    0.291542,
+    0.293958,
+    0.312041
+   ],
+   "afterReadings": [
+    3.752,
+    0.901125,
+    0.444,
+    0.433667,
+    0.391458,
+    0.299875,
+    0.314375,
+    0.297833,
+    0.296958
+   ],
+   "f32GemmReadings": [
+    0.218458,
+    0.234458,
+    0.217125,
+    0.238792,
+    0.183542,
+    0.166,
+    0.161917,
+    0.180708,
+    0.160833
+   ],
+   "fractionBefore": 1.8122,
+   "fractionAfter": 1.8464,
+   "bar": 0.6,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=401408",
+    "f32": "ck=4544075399168"
+   }
+  },
+  {
+   "shape": "mixedFraction: kernels/mixed.gemmF8e5m2 m=n=k=64, 8 reps, vs the same-process f32 gemm kernel",
+   "censusV8Ratio": 1.8946,
+   "beforeMinMs": 0.31225000000085856,
+   "afterMinMs": 0.30245800000011513,
+   "f32GemmMinMsSameProcess": 0.16295799999988958,
+   "beforeReadings": [
+    3.321625,
+    0.580791,
+    0.478,
+    0.317542,
+    0.314667,
+    0.326666,
+    0.313166,
+    0.31225,
+    0.330541
+   ],
+   "afterReadings": [
+    3.385125,
+    0.895417,
+    0.449375,
+    0.437,
+    0.455875,
+    0.306416,
+    0.319333,
+    0.302458,
+    0.303
+   ],
+   "f32GemmReadings": [
+    0.216333,
+    0.237042,
+    0.21975,
+    0.2425,
+    0.3805,
+    0.177625,
+    0.162958,
+    0.179041,
+    0.16375
+   ],
+   "fractionBefore": 1.9161,
+   "fractionAfter": 1.856,
+   "bar": 0.6,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=331776",
+    "f32": "ck=4544075399168"
+   }
+  },
+  {
+   "shape": "mixedFraction: kernels/mixed.gemmI8 m=n=k=64, 8 reps, vs the same-process f32 gemm kernel",
+   "censusV8Ratio": 9.8035,
+   "beforeMinMs": 1.0345409999999902,
+   "afterMinMs": 0.2149170000002414,
+   "f32GemmMinMsSameProcess": 0.1605410000001939,
+   "beforeReadings": [
+    1.043542,
+    1.0385,
+    1.095292,
+    1.038417,
+    1.034541,
+    1.045417,
+    1.055084,
+    1.045,
+    1.055666
+   ],
+   "afterReadings": [
+    0.232542,
+    0.220583,
+    0.222333,
+    0.23475,
+    0.214917,
+    0.218167,
+    0.236417,
+    0.24175,
+    0.220583
+   ],
+   "f32GemmReadings": [
+    0.215125,
+    0.239291,
+    0.221792,
+    0.239209,
+    0.180792,
+    0.160541,
+    0.160792,
+    0.213166,
+    0.161292
+   ],
+   "fractionBefore": 6.4441,
+   "fractionAfter": 1.3387,
+   "bar": 0.5,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=262144",
+    "f32": "ck=4544075399168"
+   }
+  },
+  {
+   "shape": "mixedFraction: kernels/mixed.gemmI16 m=n=k=64, 8 reps, vs the same-process f32 gemm kernel",
+   "censusV8Ratio": 7.9693,
+   "beforeMinMs": 1.1453749999982392,
+   "afterMinMs": 0.22050000000126602,
+   "f32GemmMinMsSameProcess": 0.16274999999950523,
+   "beforeReadings": [
+    1.1705,
+    1.229084,
+    1.15975,
+    1.146625,
+    1.146542,
+    1.27375,
+    1.145667,
+    1.145375,
+    1.159792
+   ],
+   "afterReadings": [
+    0.281958,
+    0.268959,
+    0.225834,
+    0.244959,
+    0.2205,
+    0.225292,
+    0.239416,
+    0.22225,
+    0.225583
+   ],
+   "f32GemmReadings": [
+    0.220459,
+    0.242375,
+    0.228541,
+    0.240834,
+    0.180875,
+    0.1655,
+    0.16275,
+    0.178375,
+    0.16475
+   ],
+   "fractionBefore": 7.0376,
+   "fractionAfter": 1.3548,
+   "bar": 0.6,
+   "holdsAfter": false,
+   "checksums": {
+    "main": "ck=3932160",
+    "f32": "ck=4544075399168"
+   }
+  },
+  {
+   "shape": "rustBand: ndarray/numeric.matmul-f32 m=n=k=64, 8 reps, vs the committed Rust-wasm reference",
+   "censusKernelsV8MinMs": 2.5165,
+   "censusRustV8MinMs": 0.909,
+   "censusV8Ratio": 2.7684,
+   "beforeMinMs": 1.017833999999766,
+   "afterMinMs": 0.19466700000020865,
+   "bareKernelsGemmMinMsSameProcess": 0.16070799999988594,
+   "beforeReadings": [
+    1.095375,
+    1.055542,
+    1.064583,
+    1.041333,
+    1.041458,
+    1.031708,
+    1.017834,
+    1.408167,
+    1.038375,
+    1.218833,
+    1.019167
+   ],
+   "afterReadings": [
+    0.278125,
+    0.222875,
+    0.221209,
+    0.269042,
+    0.197209,
+    0.194667,
+    0.214833,
+    0.211917,
+    0.198,
+    0.2285,
+    0.199542
+   ],
+   "f32GemmReadings": [
+    0.2255,
+    0.240792,
+    0.217458,
+    0.251041,
+    0.185917,
+    0.160708,
+    0.17425,
+    0.176875,
+    0.162167,
+    0.173375,
+    0.177125
+   ],
+   "ratioBeforeVsCommittedRust": 1.1197,
+   "ratioAfterVsCommittedRust": 0.2142,
+   "bar": 1.5,
+   "holdsAfter": true,
+   "checksums": {
+    "main": "ck=4544075399168",
+    "f32": "ck=4544075399168"
+   },
+   "note": "the after arm carries the ndarray wrapper itself (the shape gate, the fresh output NdArray, the cellsOf); the bare kernels-family gemm call reads 0.1607 ms in the same process. The census's committed kernels reading (2.5165 ms, cal 1.213 window) and the A/B's before-era reading (1.0178 ms, today's quiet window) name different absolute levels for the pre-cure arm \u2014 different sessions, different machine state; the take re-measures both sides. The cure's own delta (5.2x faster, same driver, same process, identical checksums) is window-independent."
+  }
+ ]
+}
