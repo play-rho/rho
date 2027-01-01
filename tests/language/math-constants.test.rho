@@ -1,0 +1,45 @@
+// title: language — math's constant functions' exact bits through the real pipeline
+//
+// In-code pins for std/math's two constants, in the std/test form whose exit
+// status is the verdict: `math.pi()` and `math.e()` are the correctly
+// rounded IEEE 754 doubles their doc comments name, held to those exact
+// bits (float `==`, not an ulp bound) and to their shortest round-trip
+// spellings — and the documented one-ulp divergence between `math.e()`
+// (2.718281828459045) and `math.exp(1.0)` (2.7182818284590455) is pinned
+// as an inequality, so a change to either constant or to exp's rounding
+// reds here. `math.pi()`'s law also holds through its own twin: `acos(-1.0)`
+// answers the same bits, the identity the doc comment states.
+
+import "std/math";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ---- math.pi(): the exact bits, the exact spelling, the acos twin ----
+  s.isTrue("pi is the correctly rounded double 3.141592653589793", math.pi() == 3.141592653589793);
+  s.eq("pi prints as its shortest round-trip form", "3.141592653589793", "${math.pi()}");
+  s.isTrue("acos(-1.0) answers pi's own bits", math.acos(0.0 - 1.0) == math.pi());
+  s.isTrue("pi is positive and under 4", math.pi() > 3.1 && math.pi() < 4.0);
+
+  // ---- math.e(): the exact bits, the exact spelling ----
+  s.isTrue("e is the correctly rounded double 2.718281828459045", math.e() == 2.718281828459045);
+  s.eq("e prints as its shortest round-trip form", "2.718281828459045", "${math.e()}");
+  s.isTrue(
+    "e sits between the neighbouring decimal spellings",
+    math.e() > 2.71828182845904 && math.e() < 2.718281828459046,
+  );
+
+  // ---- the documented divergence: e() and exp(1.0) differ by one ulp ----
+  s.isTrue("exp(1.0) is 2.7182818284590455, one ulp above e", math.exp(1.0) == 2.7182818284590455);
+  s.isTrue("the constant e and exp(1.0) are distinct doubles", math.e() != math.exp(1.0));
+  s.eq("exp(1.0) prints with the trailing 5", "2.7182818284590455", "${math.exp(1.0)}");
+
+  // ---- the constants stay stable across calls: pure reads, no drift ----
+  let first = math.pi() + math.e();
+  let second = math.pi() + math.e();
+  s.isTrue("repeated calls answer identical bits", first == second);
+
+  println(s.report());
+  s.exitCode()
+}

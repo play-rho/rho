@@ -1,0 +1,106 @@
+// title: language — toml's tree conversions: every refusal's exact tag and position
+//
+// In-code pins for the std/toml tree-conversion family's error faces, in
+// the std/test form whose exit status is the verdict. The three refusals —
+// a Null value's `toTree()`, a Datetime's `toTree()` and
+// `fromTree(Json.Null)` — name their exact reason tags, and every
+// conversion failure carries the zero position: a tree carries no places,
+// so `errLine()` and `errCol()` answer 0 where a parse failure names the
+// 1-based line and column. The positive faces ride beside them: the scalar
+// conversions map one-to-one in both directions, and a parsed table
+// round-trips equal through the tree.
+
+import "std/json";
+import "std/test";
+import "std/toml";
+
+// The tree conversion's outcome as one line: a value rides as "ok", a
+// refusal spells its tag and its (always zero) position.
+fn outcome(r: Result[json.Json, toml.ParseErr]) -> string {
+  match r {
+    Ok(_) => "ok",
+    Err(e) => "${e.errMsg()}@${e.errLine()}:${e.errCol()}",
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ---- Null.toTree(): the refusal and the zero position ----
+  let nullV = toml.TomlValue.Null;
+  s.eq(
+    "Null.toTree refuses with its exact tag, at no place",
+    "a Null does not ride the tree@0:0",
+    outcome(nullV.toTree()),
+  );
+
+  // ---- Datetime.toTree(): the sibling refusal, same zero position ----
+  let dtV = toml.TomlValue.Datetime("1979-05-27".intoBytes());
+  s.eq(
+    "Datetime.toTree refuses with its exact tag, at no place",
+    "a datetime does not ride the tree@0:0",
+    outcome(dtV.toTree()),
+  );
+
+  // ---- fromTree(Json.Null): the decode direction's refusal ----
+  let nullConv = toml.fromTree(json.Json.Null);
+  s.isTrue("fromTree(Json.Null) refuses", nullConv.isErr());
+  s.eq("fromTree's exact refusal tag", "null does not fit a TOML document", match nullConv {
+    Ok(_) => "ok",
+    Err(e) => e.errMsg(),
+  });
+  s.eq("fromTree's refusal names no line", 0, match nullConv {
+    Ok(_) => 1,
+    Err(e) => e.errLine(),
+  });
+  s.eq("fromTree's refusal names no column", 0, match nullConv {
+    Ok(_) => 1,
+    Err(e) => e.errCol(),
+  });
+
+  // ---- the positive faces: scalars map one-to-one, a table round-trips ----
+  let intV = toml.TomlValue.Int(42);
+  let intTree = intV.toTree();
+  s.isTrue("an Int converts to the tree", intTree.isOk());
+  match intTree {
+    Ok(j) => {
+      s.isTrue("the Int arrives as json.Json.Int(42)", j.equal(json.Json.Int(42)));
+    },
+    Err(_) => {
+      s.isTrue("the Int conversion unexpectedly errored", false);
+    },
+  }
+  match toml.fromTree(json.Json.Int(0 - 7)) {
+    Ok(v) => {
+      s.isTrue("the decoded negative int keeps its value", v.equal(toml.TomlValue.Int(0 - 7)));
+    },
+    Err(_) => {
+      s.isTrue("the scalar decode unexpectedly errored", false);
+    },
+  }
+  match toml.parse("a = 1\nb = \"two\"\n".intoBytes()) {
+    Ok(doc) => {
+      match doc.toTree() {
+        Ok(tree) => {
+          match toml.fromTree(tree) {
+            Ok(restored) => {
+              s.isTrue("a parsed table round-trips equal through the tree", restored.equal(doc));
+            },
+            Err(_) => {
+              s.isTrue("the round-trip decode unexpectedly errored", false);
+            },
+          }
+        },
+        Err(_) => {
+          s.isTrue("the table's tree conversion unexpectedly errored", false);
+        },
+      }
+    },
+    Err(_) => {
+      s.isTrue("the fixture parse unexpectedly errored", false);
+    },
+  }
+
+  println(s.report());
+  s.exitCode()
+}

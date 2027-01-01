@@ -1,4 +1,10 @@
 {
+ "supersededBy": {
+  "record": "lab/results/oir-baseline-2027-01-01-covstd.json",
+  "date": "2027-01-01",
+  "section": "every corpus program's recorded face at every opt level on both SIMD axes",
+  "reason": "the std coverage lane's three language law suites joined the differential corpus — tests/language/math-constants.test.rho (math's constants' exact bits and the documented one-ulp divergence between e and exp(1.0)), tests/language/toml-tree-conversions.test.rho (the tree-conversion refusals' exact tags and zero positions) and tests/language/bits-aliasing.test.rho (bits' one-register law: a copied BitW/BitR binding is another view of the same object) — nine rows the guardedface face never carried, every behavioral row of the predecessor holding green. The re-record reads 1149 programs x 2 SIMD axes, 2298 rows, 0 failures, off a green sweep (0 compile errors, 0 census reds, 0 leaks, 427.8s under the memory-bounded runner). This file stays for its history; the gate's successors read the successor."
+ },
  "date": "2027-01-01",
  "what": "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
  "adr": "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",
