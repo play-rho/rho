@@ -1389,15 +1389,32 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     // none, so the pin plants the row class whose parity actually reds;
     // a plant that failed to plant (the optimized walk in the label)
     // reads at or under the bar and reds the pin.
+    //
+    // The estimator needs its depth: the ratio's two sides are asymmetric
+    // (an opt-none wasm walk against an allocating JS twin), and the JS
+    // side's windows are where a sibling lane's interference lands — GC
+    // churn from the batch's concurrent compiles inflates the js minima
+    // while the (allocation-free) calibration kernel reads healthy, so
+    // min-of-2 can answer 0.8-0.9x on a shared runner where every local
+    // (node, arch) cell reads 2.0-5.3x. Six rounds deepen the min on the
+    // JS side, and a breach beside a poisoned window skips rather than
+    // answers a misbiased reading (the kernelsconv gate's own law).
     const row = ROWS.find((r) => r.id === "ndarray/numeric.add-f64");
     const shape = { n: 4096 };
     const cfg = { name: "plant-test-regression", reps: 400, ...shape };
     const arms = armSources(row, shape, "scalar-regression");
-    const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm, js: { js: row.jsRun(cfg) } }, { rounds: 2, warmups: 2 });
+    const v8 = await takeV8(cfg, { kernels: arms.kernelsArm, scalar: arms.scalarArm, js: { js: row.jsRun(cfg) } }, { rounds: 6, warmups: 2 });
     const parity = v8.minMs.scalar / v8.minMs.js;
+    if (parity <= FLOORS.parity.value) {
+      const poisoned = v8.calibrationRatios.filter((r) => r.verdict !== "healthy").length;
+      if (poisoned > 0) {
+        t.skip(`the plant's parity read ${parity.toFixed(2)}x against its ${FLOORS.parity.value}x bar beside ${poisoned} poisoned calibration windows of ${v8.attempts} — a burst inside one arm's window compresses the ratio with no spread the round calibration sees, and the pin skips rather than answer it; the quiet readings live in the numerics census's rows`);
+        return;
+      }
+    }
     assert.ok(
       parity > FLOORS.parity.value,
-      `the regression-planted row's parity read ${parity.toFixed(2)}x — the plant did not red the parity floor`,
+      `the regression-planted row's parity read ${parity.toFixed(2)}x — the plant did not red the parity floor (min scalar ${v8.minMs.scalar?.toFixed(3)}ms, min js ${v8.minMs.js?.toFixed(3)}ms, ${v8.healthyRounds} healthy rounds of ${v8.attempts} attempts, calibrations ${JSON.stringify(v8.calibrationRatios.map((r) => r.ratio))})`,
     );
   });
 
