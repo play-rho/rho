@@ -108,7 +108,7 @@
  * — their own instruction-budgeted rewrites) and the group-typed locals'
  * member flattening can never bridge the gap. What the splice gates do not
  * cover is the frame the LOWERER hands them from the source's own spelling
- * — but that frame is no longer uncovered: the lowering refuses a function
+ * — that frame is under the same ceiling: the lowering refuses a function
  * whose own spelling demands more than this same ceiling with the named
  * E0400 diagnostic (`FrameBudgetAbort`, checked in lowerFunction at the
  * IrFunc assembly; the checker's E0220 width law names the single

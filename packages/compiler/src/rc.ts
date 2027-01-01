@@ -467,11 +467,10 @@ function mergeSlotState(a: SlotState | undefined, b: SlotState | undefined): Slo
 }
 
 function mergeStates(a: Map<number, SlotState>, b: Map<number, SlotState>): Map<number, SlotState> {
-  // The union walked directly, b's pass skipping what a's already wrote —
-  // the old shape spread both key sets into a fresh Set per merge, three
-  // throwaway allocations per branch join. Insertion order (a's keys first,
-  // then b's new ones) is unchanged, so the merged map iterates exactly as
-  // before.
+  // The union is walked directly over the two maps — a's keys first, then
+  // b's, skipping the keys a's pass already wrote — so a branch join
+  // allocates the merged map alone, no intermediate key set. Insertion
+  // order (a's keys first, then b's new ones) is the merge's stated order.
   const merged = new Map<number, SlotState>();
   for (const key of a.keys()) {
     merged.set(key, mergeSlotState(a.get(key), b.get(key)));
