@@ -87,8 +87,8 @@ python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300 -
   node lab/numerics/gate.mjs --verdict lab/results/numerics-census.json
 ```
 
-Expected on the pre-take record (re-measured 2027-01-01, lane
-`lane-retake`, tree `032ad1d956addb7959178d1103eafda2ad09455f`):
+Expected on the pre-take record (re-measured 2027-01-01 on
+master, tree `032ad1d956addb7959178d1103eafda2ad09455f`):
 `PROMISE rows=175 pass=134 miss=41 unmeasured=0 findings=1` — the tally
 the cure lanes' splices moved (the bytes family, the four magnitude
 rows and the mixed-gemm band re-taken into the committed `/1` record
