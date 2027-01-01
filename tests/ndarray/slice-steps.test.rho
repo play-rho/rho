@@ -12,12 +12,15 @@
 // reading the view's own positions, the copy twins (reshapeCopy, flatten)
 // answering where reshape refuses NotContiguous, numeric reads over the
 // view's cells, take/put gathering and scattering through the view, every
-// refusal matched by variant and payload (the rank list, the zero step's
-// axis, the start overshoot naming the start as written, the size
-// overshoot naming the size, the negative step's reach past the head,
-// the negative size), and the iterators' face of the alias law: a write
+// refusal matched by variant and payload (each short list named its own
+// length, the zero step's axis, the start overshoot naming the start as
+// written, the size overshoot naming the size, the negative step's reach
+// past the head, the negative size), and the iterators' faces: a write
 // through the source between `next` calls shows in the later windows and
-// cells.
+// cells, and the strided views' flat walks answer only the view's own
+// cells at the view's positions — the transpose's swapped order, the
+// column's stride walk, the tail stepped slice walked strictly inside
+// the buffer.
 
 import "kernels/protocol";
 import "ndarray/array";
@@ -263,7 +266,11 @@ fn main() -> i32 {
   }
   match array.slice(a23, [0, 0], [2, 3], [1]) {
     Ok(_) => s.isTrue("slice step rank answered Err", false),
-    Err(e) => s.eq("slice step rank refuses as a rank mismatch", 2, storage.errCode(e)),
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("slice step rank want", 2, want);
+      s.eq("slice step rank names the short step list", 1, got);
+    },
+    Err(_) => s.isTrue("slice step rank: wrong variant", false),
   }
   // The zero step: the zero-stride law names its axis.
   match array.slice(a23, [0, 0], [2, 3], [1, 0]) {
@@ -373,21 +380,100 @@ fn main() -> i32 {
     None => s.isTrue("the flat walk's third cell answered Some", false),
   }
 
-  // A stepped view iterates over its cell count; the values a flat walk
-  // answers over a strided window are the record's open face (the
-  // contiguous walk is the law this suite pins below).
+  // The stepped view's flat walk answers the view's own cells at the
+  // view's positions: the picks, in the view's order, the last one read
+  // live after a write to the source.
   let mut step5 = build[f64]([0.0, 1.0, 2.0, 3.0, 4.0], [5]);
   match array.slice(step5, [0], [3], [2]) {
     Ok(v) => {
       step5[4] = 44.0;
       let mut count = 0;
+      let mut first = 0.0;
+      let mut second = 0.0;
+      let mut third = 0.0;
       for cell in array.iter(v) {
-        let _ = cell;
+        if count == 0 {
+          first = cell;
+        }
+        if count == 1 {
+          second = cell;
+        }
+        if count == 2 {
+          third = cell;
+        }
         count += 1;
       }
       s.eq("the stepped view's iter visits three cells", 3, count);
+      s.eq("the stepped view's first cell", 0.0, first);
+      s.eq("the stepped view's second cell", 2.0, second);
+      s.eq("the stepped view's third cell reads the write", 44.0, third);
     },
     Err(e) => s.isTrue("the stepped view answered Ok (${storage.errText(e)})", false),
+  }
+
+  // The strided views' flat walk answers only the view's cells: the
+  // transpose's swapped order, the column's stride walk — never the
+  // buffer run the offset happens to spell.
+  let trans6 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  {
+    let mut count = 0;
+    let mut walked: Array[f64] = Array.new();
+    for cell in array.iter(array.transpose(trans6)) {
+      walked.push(cell);
+      count += 1;
+    }
+    s.eq("the transpose's iter visits six cells", 6, count);
+    cellsMatch[f64](
+      s,
+      "the transpose's iter walks the view's order",
+      build[f64](walked, [6]),
+      [1.0, 4.0, 2.0, 5.0, 3.0, 6.0],
+    );
+  }
+  match array.col(trans6, 1) {
+    Ok(cv) => {
+      let mut count = 0;
+      let mut first = 0.0;
+      let mut second = 0.0;
+      for cell in array.iter(cv) {
+        if count == 0 {
+          first = cell;
+        }
+        if count == 1 {
+          second = cell;
+        }
+        count += 1;
+      }
+      s.eq("the column's iter visits two cells", 2, count);
+      s.eq("the column's first cell", 2.0, first);
+      s.eq("the column's second cell", 5.0, second);
+    },
+    Err(_) => s.isTrue("the column view answered Ok", false),
+  }
+  // The tail stepped slice: the view's two cells at the buffer's far
+  // corner, walked strictly inside the six-cell buffer — the flat walk
+  // never reaches past the view's last cell.
+  let tail6 = build[f64]([0.0, 1.0, 2.0, 3.0, 4.0, 5.0], [2, 3]);
+  match array.slice(tail6, [1, 2], [1, 2], [1, -1]) {
+    Ok(v) => {
+      shapeIs(s, "the tail stepped slice shape", array.shape(v), [1, 2]);
+      let mut count = 0;
+      let mut first = 0.0;
+      let mut second = 0.0;
+      for cell in array.iter(v) {
+        if count == 0 {
+          first = cell;
+        }
+        if count == 1 {
+          second = cell;
+        }
+        count += 1;
+      }
+      s.eq("the tail slice's iter visits two cells", 2, count);
+      s.eq("the tail slice's first cell", 5.0, first);
+      s.eq("the tail slice's second cell", 4.0, second);
+    },
+    Err(e) => s.isTrue("the tail stepped slice answered Ok (${storage.errText(e)})", false),
   }
   // The contiguous slice's flat walk reads the view's cells in the view's
   // row-major order, and the later cells answer a mid-walk write (the
@@ -441,7 +527,11 @@ fn main() -> i32 {
   }
   match array.slice(i23, [0, 0], [2], [1, 1]) {
     Ok(_) => s.isTrue("i32 rank refusal answered Err", false),
-    Err(e) => s.eq("i32 size rank refuses as a rank mismatch", 2, storage.errCode(e)),
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("i32 rank refusal want", 2, want);
+      s.eq("i32 rank refusal names the short size list", 1, got);
+    },
+    Err(_) => s.isTrue("i32 rank refusal: wrong variant", false),
   }
   let mut w23 = build[i64]([1, 2, 3, 4, 5, 6], [2, 3]);
   match array.slice(w23, [1, 0], [1, 3], [1, 1]) {
