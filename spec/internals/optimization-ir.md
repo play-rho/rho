@@ -2,8 +2,8 @@
 
 *Architecture decision record — accepted for 0.1.x. This page states the
 decisions, not a survey: what the optimization IR is, what stays MIR, the
-laws its passes may depend on, the migration order, and the evidence bar
-each step must clear. The pipeline it governs the evolution of is
+laws its passes may depend on, the migration order the record executed,
+and the evidence bar each step cleared. The pipeline it governs the evolution of is
 `spec/internals/pipeline.md`; the memory laws its ownership dialect
 serves are `spec/internals/memory.md`.*
 
@@ -55,15 +55,17 @@ move replaces is seven files. The earlier word is recorded because it
 was given, and superseded by this one. The laws the decision adds
 beside decision 4's order, and no dependent item re-opens them:
 
-1. **No slice flips a default.** The migration lands as one item whose
-   gate is the last slice; until that gate is green, `legacy` stays the
-   default and the byte-identity baseline exactly as decision 4 states,
-   and `--opt none` never changes.
+1. **No slice flips a default.** The migration landed as one item whose
+   gate was its last slice, and no slice flipped the default on its way —
+   the one flip is Decision 6's amendment, made with its last green
+   differential run cited — and `--opt none` never changes.
 2. **A pass's legacy file is deleted in the slice that moves it.** The
-   side-by-side state lives in the differential gate — both engines
-   compile and run every corpus program — never in two live pass files:
-   when a move lands, the legacy pass's work is subsumed, its file goes,
-   and the pins that held its exactness move with it.
+   side-by-side state lived in the differential gate, never in two live
+   pass files: when a move landed, the legacy pass's work was subsumed,
+   its file went, and the pins that held its exactness moved with it.
+   The migration is whole — the legacy pass files and the treatments
+   beside them are deleted from the tree (Decisions 6 and 7) — and the
+   differential gate holds the moved passes to the recorded oracle face.
 3. **The facts land once, and the moved passes read them.** Decision 3's
    declared analyses over the block-argument form — the callee
    summaries, the call-free regions, the alias facts, the ranges on the
@@ -134,14 +136,14 @@ cannot see: an extern has no body, the guarded-defer replays reference
 the body from outside it, and the substrate size cap and the locals
 ceiling gate bodies the conversion cost law refuses.
 
-## Decision 2 — one pipeline: MIR stays the lowering's own IR; OIR the optimizer's structured-SSA view
+## Decision 2 — the structured-SSA substrate is the one optimization pipeline; MIR stays the lowering's own IR
 
 MIR remains the module's storage format and the substrate of everything
 that touches ownership or the wasm boundary: the lowering, tail-recursion
 elimination, inlining, devirtualization, escape promotion, bulk fill/copy
 and pre-sizing, RC insertion and the balance verifier, the borrow-elision
-passes, the thunk injection and the emitter. None of them move onto OIR
-in this plan; several of them are the reason MIR is shaped as it is.
+passes, the thunk injection and the emitter. None of them runs on OIR;
+several of them are the reason MIR is shaped as it is.
 
 OIR is derived on demand and consumed in place:
 
@@ -406,7 +408,7 @@ slice that moves it") is executed.
   engine gate anywhere. Each deleted legacy pass source (decision 4's
   steps name them) survived, at this amendment's date, as its driver's
   per-function MIR bail treatment under `src/oir/mir*.ts`; the treatment
-  a converted function never double-runs. Decision 7 retires those
+  a converted function never double-runs. Decision 7 retired those
   treatments — the mir* files are deleted and a bail keeps the original
   body — the census record cited there being the evidence that they were
   dead code. Decision 4's steps 1-7 are complete; the "(today …)"
@@ -487,8 +489,8 @@ slice that moves it") is executed.
   closed on 2026-12-31: the pins' compile spells no `modulePath`, so
   their display path stayed the checkout's absolute path and a
   trap-record-carrying module's hash still moved with the tree's
-  location (`lab/results/oir-nonebytes-checkout-path-2026-12-30.json`
-  proved it byte-exactly on pin/trap-div-zero@none). The gate's hash
+  location — the diagnosis proved the artifact byte-exactly on
+  pin/trap-div-zero@none. The gate's hash
   is now the **normalized display-path law**
   (`tools/oir-parity.mjs`'s `normalizedModuleHash`): the compile's
   display path — the trap record's `[u32 LE length][path]` source-name
@@ -509,10 +511,10 @@ slice that moves it") is executed.
   reading is recorded in
   `lab/results/oir-nonebytes-pathnorm-2026-12-31.json`). The full
   differential leg reads green over the whole corpus on the migrated
-  face (`lab/results/oir-parity-2026-12-30-pathnorm.json`: 1092
-  comparisons, 1014 ok, 30 ok-trap, 24 simd-refused, 24 unbind,
-  0 divergences, 0 census reds, 0 compile errors, 0 baseline misses),
-  and the mask's pins ride the gate's own test file.
+  face — 1092 comparisons, every comparison agreeing with the recorded
+  face or refusing identically under the named law, 0 divergences,
+  0 census reds, 0 compile errors, 0 baseline misses — and the mask's
+  pins ride the gate's own test file.
 
 ## Decision 7 — amendment: the fallback retirement (2026-12-31)
 
@@ -836,7 +838,7 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   reduction suite: the width-2 `f64x2_mul` reduce over two computed
   bases, the bit-identity sweep at 11 sizes, the staying refusal, the
   frame-slot windows).
-- **The differential gate rides the recorded legacy-oracle face.** With
+- **The differential gate rides the recorded oracle face.** With
   the legacy pass files gone there is no live second engine to compile
   against, so the gate's comparison target is the baseline the last
   green pre-flip sweep recorded
@@ -898,18 +900,18 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   seam, not the compiler seam.** The re-record law keeps the face at
   the tree: the whole-matrix sweep reds when the tree moves past the
   recorded face with zero behavior drift — the 137-row fullmatrix gap
-  (`lab/results/oir-parity-2026-12-31-fullmatrix.json`: 1092
-  comparisons = 546 program-level corpus entries x both SIMD axes)
-  and the guarded f32 wave after it
+  (1092 comparisons = 546 program-level corpus entries x both SIMD
+  axes, every behavioral row green) and the guarded f32 wave after it
   (`lab/results/oir-parity-2027-01-01-staleface.json`, the lowering
   cures moving the none-level hash while every behavioral row held
   green) are the law's own catches. The two-compiler attribution
-  answers for every red row
-  (`lab/results/oir-nonebytes-sourcedelta-2026-12-31.json`:
-  source-moved 137, compiler-moved 0 — the reverse matrix reproducing
-  the recorded hashes digit for digit is the method's proof), and the
-  cure is always the re-record law's own: one `--baseline-out`
-  re-record on the current tree, refusing a red run. The corpuswiden
+  answers for every red row — the recorded sources compiled under the
+  current compiler beside the current sources under the recorded one,
+  the reverse matrix reproducing the recorded hashes digit for digit
+  (source-moved 137, compiler-moved 0 on the fullmatrix gap is the
+  method's proof) — and the cure is always the re-record law's own:
+  one `--baseline-out` re-record on the current tree, refusing a red
+  run. The corpuswiden
   wave's re-record stands green
   (`lab/results/oir-parity-2027-01-01-rerecord.json`: 2262
   comparisons, 0 divergences, 0 census reds, 0 compile errors, 0
@@ -925,7 +927,7 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
 - **The compile-time margin is stated off the recorded retakes, by the
   records' own fields.** The standing margin — within **1.61x**
   whole-corpus and **2.67x** on the per-program worst of the recorded
-  legacy oracle's — is the 2026-12-29 retakes' reading: the three
+  oracle's — is the 2026-12-29 retakes' reading: the three
   records (`lab/results/oir-parity-2026-12-29-flip-gate.json`,
   `lab/results/oir-parity-2026-12-29-flip-vs-baseline.json`,
   `lab/results/oir-parity-2026-12-29-cure.json`) carry the
@@ -967,9 +969,9 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   observable face corpus-wide, so every delta along the way was size,
   never behavior. The measured
   run-cost of the biggest named miss: the snapshot-bound loop answers
-  ~1.28x the recorded legacy pipeline's at best-of-interleaved-rounds
+  ~1.28x the recorded oracle's at best-of-interleaved-rounds
   (the len-bound and param-bound shapes hold at ~1.03-1.04x). Where the
-  substrate refuses a site the recorded legacy face refused, its proof
+  substrate refuses a site the recorded oracle face refused, its proof
   runs the other way — the substrate renames sites legacy kept (the
   pop-gap shape) — and the compiled program still traps exactly as the
   checked spelling does (the differential held this over the corpus);

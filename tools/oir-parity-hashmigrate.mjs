@@ -6,8 +6,7 @@
  *
  * Why a migration exists: the face's hash column predates the law in two
  * ways at once. (1) The raw hashes pinned the display path's spelling — the
- * 2026-12-30 checkout-path artifact
- * (lab/results/oir-nonebytes-checkout-path-2026-12-30.json): a
+ * 2026-12-30 checkout-path artifact: a
  * trap-record-carrying module embeds the compile's display path, so the
  * recorded hashes could never bind from a checkout whose absolute path
  * differs from the recording one's. (2) The wave's library-source re-spells
