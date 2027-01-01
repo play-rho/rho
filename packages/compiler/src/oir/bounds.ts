@@ -117,6 +117,36 @@ import { oirFacts } from "./facts.js";
 import type { FactsInduction, OirFacts } from "./facts.js";
 import { I32_TYPE } from "../lower/shared.js";
 
+/**
+ * The pass's debug-dump knob (`RHO_BOUNDS_DUMP`), read through a guarded
+ * `globalThis` property: the compiler rides the site's browser bundle,
+ * where no `process` global exists, and this pass runs in every compile —
+ * a bare `process.env` read here would throw on every page compile and
+ * kill the browser face whole (the same realm law the legalizer's repair
+ * knobs and the incremental layer's env reads live by; a Node host's
+ * environment answers unchanged). When set, the pass prints one
+ * `[bounds-dump]` line per decision to stderr: which proof route an
+ * access site took (access-chain, route-chain), the window it priced
+ * (scale, stride), the checks it composed, and which guard groups it
+ * deleted (spec-delete, group-delete) — the pass's own reasoning, which
+ * no IR dump shows.
+ */
+function boundsEnvValue(name: string): string | undefined {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
+  return proc?.env?.[name];
+}
+
+/** One dump line's checks projection: the record shape the decision dumps
+ * spell (receiver, bound word, base, composed scale/stride, spans, width). */
+function formatChecksDump(checks: PreludeCheck[]): string {
+  return checks
+    .map(
+      (c) =>
+        `{recv:${c.recvSlot},bound:${c.boundConst ?? "s" + c.boundSlot},base:${c.baseSlot === undefined ? "-" : c.baseSlot},scale:${c.scale},stride:${c.stride},spans:${JSON.stringify(c.spans)},w:${c.width}}`,
+    )
+    .join(",");
+}
+
 /** The pass's tally: the rewrite counts plus the conversion split. */
 export interface OirBoundsResult {
   /** Element-access calls renamed to their `_unchecked` twins. */
@@ -1750,6 +1780,9 @@ function analyzeAndRewrite(
       rawC.func = renamed;
       rawC.elided = true;
       result.renamed++;
+      if (boundsEnvValue("RHO_BOUNDS_DUMP")) {
+        console.error(`[bounds-dump] access-chain ${fn.name} site v${site.instr.id} win={scale:${(win as { scale: number }).scale},stride:${(win as { stride: number }).stride}} checks=[${formatChecksDump(spec.checks)}]`);
+      }
       return renamed;
     }
     // The facts layer's independent interval: the seed cross-check below
@@ -1946,6 +1979,9 @@ function analyzeAndRewrite(
       const indParam = innermost.loop.header.params[innermost.rec.index]!;
       if ((idxForm.atoms.get(indParam) ?? 0) !== 1) return undefined;
       preludes.set(prelude.condSlot, prelude);
+      if (boundsEnvValue("RHO_BOUNDS_DUMP")) {
+        console.error(`[bounds-dump] route-chain ${fn.name} site v${site.instr.id} checks=[${formatChecksDump(prelude.checks)}]`);
+      }
     } else {
       // Route A: the length side of the window must be THIS site's
       // receiver — the ascending cap's len word or the descending seed's
@@ -2112,6 +2148,9 @@ function analyzeAndRewrite(
               if (spliceOk) {
                 preludes.set(specE.condSlot, specE);
                 deletableGroups.add(group.branchBlock);
+                if (boundsEnvValue("RHO_BOUNDS_DUMP")) {
+                  console.error(`[bounds-dump] spec-delete ${fn.name} group b${group.branchBlock.id} loop b${innermostE.header.id} win={scale:${winE.scale},stride:${winE.stride},c:${(winE as { c?: number }).c}} checks=[${formatChecksDump(specE.checks)}]`);
+                }
                 return true;
               }
             }
@@ -2252,6 +2291,9 @@ function analyzeAndRewrite(
       }
     }
     deletableGroups.add(group.branchBlock);
+    if (boundsEnvValue("RHO_BOUNDS_DUMP")) {
+      console.error(`[bounds-dump] group-delete ${fn.name} group b${group.branchBlock.id}`);
+    }
     return true;
   };
 
