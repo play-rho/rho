@@ -7,10 +7,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as api from "@play-rho/compiler";
+import type { RhoAbiExport } from "@play-rho/compiler";
 import { callRhoExport, runProgram } from "../src/core.js";
 import {
   exportRows,
   formatSignature,
+  isCallableExport,
   parseScalarArgument,
   scalarInputKind,
   type ExportRow,
@@ -346,5 +348,46 @@ describe("callRhoExport", () => {
     const result = await callRhoExport(wasm, { name: "missing", params: [] }, []);
     assert.equal(result.ok, false);
     assert.match(result.runtimeError ?? "", /no function named 'missing'/);
+  });
+});
+
+describe("isCallableExport", () => {
+  /** An ABI entry of the given name and kind (the fields the filter reads). */
+  const entry = (name: string, kind: "fn" | "memory" | "global" | "table" = "fn"): RhoAbiExport =>
+    ({ name, kind, params: [], paramNames: [] }) as RhoAbiExport;
+
+  it("accepts a pub fn whose name is none of the plumbing exports", () => {
+    assert.equal(isCallableExport(entry("add")), true);
+    assert.equal(isCallableExport(entry("widen")), true);
+    assert.equal(isCallableExport(entry("main2")), true, "only the exact 'main' is plumbing");
+  });
+
+  it("refuses every plumbing name the module itself carries, spelled exactly", () => {
+    const plumbing = [
+      "main",
+      "_start",
+      "memory",
+      "__rho_live_objects",
+      "__rho_trap_leaked",
+      "rho_trap",
+      "rho_abi_alloc",
+      "rho_abi_free",
+      "rho_abi_alloc_obj",
+      "__rho_stats_allocs",
+      "__rho_stats_frees",
+      "__rho_stats_live_bytes",
+      "__rho_stats_high_water",
+      "__rho_stats_pages",
+      "__rho_stats_hist",
+    ];
+    for (const name of plumbing) {
+      assert.equal(isCallableExport(entry(name)), false, name);
+    }
+  });
+
+  it("refuses a non-fn kind whatever its name — a table is not a row", () => {
+    assert.equal(isCallableExport(entry("add", "memory")), false);
+    assert.equal(isCallableExport(entry("rho_optional", "table")), false);
+    assert.equal(isCallableExport(entry("g_heap_ptr", "global")), false);
   });
 });

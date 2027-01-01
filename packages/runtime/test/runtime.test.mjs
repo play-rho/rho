@@ -266,6 +266,59 @@ describe("compile once, instantiate many", () => {
       RhoAbiMismatch,
     );
   });
+
+  it("an engine with no instantiateStreaming loads every Response through the buffered read, and names itself", async () => {
+    const { wasm } = instantiate(PRINT_SOURCE);
+    // The capability-difference law's other leg: an engine whose
+    // WebAssembly object carries no instantiateStreaming (older runtimes,
+    // embedded embedders) still loads — through the buffered read, one
+    // warn per load naming the cause. The stream would have answered; its
+    // absence must be neither silent nor fatal.
+    const hadStreaming = WebAssembly.instantiateStreaming;
+    assert.equal(typeof hadStreaming, "function", "this engine has streaming; the branch is simulated");
+    WebAssembly.instantiateStreaming = undefined;
+    const warns = [];
+    const originalWarn = console.warn;
+    console.warn = (message) => {
+      warns.push(String(message));
+    };
+    try {
+      const loaded = await instantiateModule(
+        new Response(wasm, { headers: { "content-type": "application/wasm" } }),
+        {},
+        { requiredAbi: { major: RHO_ABI_MAJOR, minor: RHO_ABI_MINOR } },
+      );
+      assert.equal(loaded.exports.one(), 1, "the buffered read instantiates the module");
+    } finally {
+      WebAssembly.instantiateStreaming = hadStreaming;
+      console.warn = originalWarn;
+    }
+    assert.equal(warns.length, 1, "one warn per load, not one per byte");
+    assert.match(warns[0], /no instantiateStreaming/, "the warn names the missing capability");
+    assert.match(warns[0], /buffered read/, "the warn names the path taken");
+    // The identity gate still applies on the buffered path.
+    WebAssembly.instantiateStreaming = undefined;
+    try {
+      await assert.rejects(
+        () =>
+          instantiateModule(new Response(wasm, { headers: { "content-type": "application/wasm" } }), {}, {
+            requiredAbi: { major: RHO_ABI_MAJOR + 1, minor: 0 },
+          }),
+        RhoAbiMismatch,
+      );
+      // A 404 still refuses before the warn could mislead: the fetch answer
+      // is checked ahead of the capability branch, exactly as with streaming.
+      await assert.rejects(() => instantiateModule(new Response(null, { status: 404 }), {}), /404/);
+    } finally {
+      WebAssembly.instantiateStreaming = hadStreaming;
+    }
+    WebAssembly.instantiateStreaming = undefined;
+    try {
+      await assert.rejects(() => instantiateModule(new Response(null, { status: 404 }), {}), /404/);
+    } finally {
+      WebAssembly.instantiateStreaming = hadStreaming;
+    }
+  });
 });
 
 describe("the named fs-shim refusal", () => {

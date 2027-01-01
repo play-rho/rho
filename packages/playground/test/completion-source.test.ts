@@ -4,6 +4,7 @@ import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import * as api from "@play-rho/compiler";
 import { createLanguageService } from "../src/lang.js";
+import type { LanguageService } from "../src/lang.js";
 import { rhoCompletionSource, toCmCompletion } from "../src/cm-lang.js";
 import type { ServiceCompletionKind } from "../src/lang.js";
 
@@ -136,6 +137,24 @@ describe("rhoCompletionSource", () => {
     const result = await source(contextAfter(doc, "ma"));
     assert.ok(result !== null);
     assert.equal(result.options.some((option) => option.label === "make"), false);
+  });
+
+  it("a service that throws answers null: the popup sees a decline, never a throw", async () => {
+    // A future service change that throws on some shape must degrade to a
+    // closed popup, not crash the completion loop.
+    const hostile = {
+      completions: () => {
+        throw new Error("analysis exploded");
+      },
+    } as unknown as LanguageService;
+    const source = rhoCompletionSource(hostile);
+    assert.equal(await source(contextAfter("fn main() {}", "main")), null);
+  });
+
+  it("items whose labels are all empty answer null after the filter, not a popup of blanks", async () => {
+    const blanks = { completions: () => [{ label: "" }] } as unknown as LanguageService;
+    const source = rhoCompletionSource(blanks);
+    assert.equal(await source(contextAfter("fn main() {}", "main")), null);
   });
 });
 

@@ -12,6 +12,7 @@ import { compilerUrl, loadCompiler } from "../src/api.js";
 import {
   compileProgram,
   executeProgram,
+  locateDiagnostics,
   runProgram,
   withExecution,
   type ExecutionResult,
@@ -87,6 +88,61 @@ describe("the compiler bundle seam", () => {
     const result = await runProgram(loaded, "fn main() -> i32 {\n  6 * 7\n}\n");
     assert.equal(result.ok, true);
     assert.equal(result.value, "42");
+  });
+
+  it("a bundle url that cannot be imported rejects with the loader's own error", async () => {
+    // The negative row of the seam: a 404 (or a bundle that fails to parse)
+    // surfaces as the import's rejection, so the page's catch owns the
+    // failure — the seam wraps nothing, renames nothing.
+    await assert.rejects(
+      () => loadCompiler(new URL("./definitely-missing-bundle.mjs", import.meta.url).href),
+      (err: unknown) => err instanceof Error,
+    );
+  });
+});
+
+describe("locateDiagnostics", () => {
+  const source = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
+
+  it("maps offsets onto 1-based lines and columns, carrying the code and both ends", () => {
+    // `  let x: i32 = "text";` — the string literal starts at line 2,
+    // column 16, six characters wide.
+    const at = source.indexOf('"text"');
+    const located = locateDiagnostics(api, source, [
+      { severity: "error", message: "mismatched types", start: at, end: at + 6, code: "E0208" },
+    ]);
+    assert.equal(located.length, 1);
+    const row = located[0]!;
+    assert.equal(row.severity, "error");
+    assert.equal(row.message, "mismatched types");
+    assert.equal(row.code, "E0208");
+    assert.equal(row.line, 2);
+    assert.equal(row.col, 16);
+    assert.equal(row.endLine, 2);
+    assert.equal(row.endCol, 22);
+    assert.equal(row.start, at, "the raw offsets ride along for the callers that need them");
+    assert.equal(row.end, at + 6);
+  });
+
+  it("a diagnostic without a code carries none, and a crossed span maps its end to the start", () => {
+    const located = locateDiagnostics(api, source, [
+      { severity: "warning", message: "style only", start: 0, end: 2 },
+      { severity: "error", message: "crossed", start: 10, end: 4 },
+    ]);
+    assert.equal(located.length, 2);
+    const [noCode, crossed] = located;
+    assert.equal(noCode!.code, undefined, "no code, no key — the panel renders no badge");
+    assert.equal(noCode!.line, 1);
+    assert.equal(noCode!.col, 1);
+    assert.equal(noCode!.endLine, 1);
+    assert.equal(noCode!.endCol, 3);
+    // The crossed span's position mapping clamps the end to the start (the
+    // panel never renders a range walking backwards); the raw offsets ride
+    // as the diagnostic spelled them.
+    assert.equal(crossed!.endLine, crossed!.line);
+    assert.equal(crossed!.endCol, crossed!.col);
+    assert.equal(crossed!.end, 4, "the raw end stays the raw end");
+    assert.equal(crossed!.start, 10);
   });
 });
 

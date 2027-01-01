@@ -93,7 +93,7 @@ const TIMEOUT_CUT_FLOOR_MS = 1500;
 const CUT_HEADROOM = 4;
 
 const { parseVersionOutput, probeVersion, probeVersionCached, versionSpawn } = require("../dist/toolchain.js");
-const { statusBarPresentation, startStatusBar } = require("../dist/statusBar.js");
+const { statusBarPresentation, startStatusBar, degradedPresentation, showToolchainMenu } = require("../dist/statusBar.js");
 const { showInstallHelp } = require("../dist/cliHelp.js");
 // The file's tests keep the vscode patch for their lifetime: node --test
 // runs this file in its own process, so nothing leaks elsewhere.
@@ -431,6 +431,123 @@ describe("the live status bar against a fake VS Code", () => {
       off.dispose();
     } finally {
       rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the degraded-latch presentation", () => {
+  it("names the failure count and the restart on the item's face and tooltip", () => {
+    const one = degradedPresentation(1);
+    assert.equal(one.text, "$(warning) rho analysis degraded");
+    assert.match(one.tooltip, /failed 1 time in a row/);
+    assert.match(one.tooltip, /publish no diagnostics/);
+    assert.equal(one.command, "rho.restartServer", "the click is the restart");
+    const many = degradedPresentation(3);
+    assert.match(many.tooltip, /failed 3 times in a row/, "the count pluralizes");
+    assert.equal(many.text, one.text, "the face is the same whatever the count");
+  });
+});
+
+describe("the status bar's toolchain menu", () => {
+  /** Restore the file's shared fake after a test's mutations. */
+  const untouched = {
+    quickPick: fakeVscode.window.showQuickPick,
+    executeCommand: fakeVscode.commands.executeCommand,
+    fetchTasks: fakeVscode.tasks.fetchTasks,
+    executeTask: fakeVscode.tasks.executeTask,
+    getConfiguration: fakeVscode.workspace.getConfiguration,
+    folders: fakeVscode.workspace.workspaceFolders,
+  };
+
+  it("dispatches the picked entry to the task or command it names", async () => {
+    const scratch = mkdtempSync(join(tmpdir(), "rho-vscode-menu-"));
+    const cli = makeCliScript(scratch, 'echo "rho 7.7.7 — menu build"');
+    const executed = [];
+    const commandsRun = [];
+    try {
+      // The quick pick answers the entry at the recorded index; a run task
+      // needs the workspace folder and the configured CLI the real window
+      // would offer.
+      let pickIndex = 0;
+      fakeVscode.window.showQuickPick = async (entries) => entries[pickIndex];
+      fakeVscode.commands.executeCommand = async (id) => {
+        commandsRun.push(id);
+      };
+      fakeVscode.tasks.fetchTasks = async () => [];
+      fakeVscode.tasks.executeTask = async (task) => {
+        executed.push(task);
+      };
+      fakeVscode.workspace.getConfiguration = () => ({
+        get: (key, fallback) => (key === "cli.path" ? cli : fallback),
+      });
+      fakeVscode.workspace.workspaceFolders = [{ uri: { fsPath: scratch }, name: "menu" }];
+
+      pickIndex = 0; // Build Project
+      await showToolchainMenu(fakeVscode);
+      assert.equal(executed.length, 1, "the build entry started one task");
+      assert.equal(executed[0].definition.command, "build");
+      assert.equal(executed[0].execution.command, cli, "the task runs the configured CLI");
+      assert.ok(
+        executed[0].problemMatchers.includes("$rho"),
+        "the task carries the compiler problem matcher",
+      );
+      assert.equal(commandsRun.length, 0, "the task entries go through the task API, not a command");
+
+      pickIndex = 5; // Restart Language Server
+      await showToolchainMenu(fakeVscode);
+      assert.deepEqual(commandsRun, ["rho.restartServer"]);
+      assert.equal(executed.length, 1, "the restart entry starts no task");
+
+      pickIndex = 1; // Check Project
+      await showToolchainMenu(fakeVscode);
+      assert.equal(executed.length, 2);
+      assert.equal(executed[1].definition.command, "check");
+
+      // A dismissed quick pick runs nothing.
+      const tasksBefore = executed.length;
+      const commandsBefore = commandsRun.length;
+      fakeVscode.window.showQuickPick = async () => undefined;
+      await showToolchainMenu(fakeVscode);
+      assert.equal(executed.length, tasksBefore, "a dismissal starts no task");
+      assert.equal(commandsRun.length, commandsBefore, "a dismissal runs no command");
+    } finally {
+      fakeVscode.window.showQuickPick = untouched.quickPick;
+      fakeVscode.commands.executeCommand = untouched.executeCommand;
+      fakeVscode.tasks.fetchTasks = untouched.fetchTasks;
+      fakeVscode.tasks.executeTask = untouched.executeTask;
+      fakeVscode.workspace.getConfiguration = untouched.getConfiguration;
+      fakeVscode.workspace.workspaceFolders = untouched.folders;
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("a task action under a broken CLI refuses with the install dialog, never a dead terminal", async () => {
+    const executed = [];
+    const dialogs = [];
+    const originalError = fakeVscode.window.showErrorMessage;
+    try {
+      fakeVscode.window.showQuickPick = async (entries) => entries[0]; // Build Project
+      fakeVscode.window.showErrorMessage = async (message) => {
+        dialogs.push(message);
+        return undefined;
+      };
+      fakeVscode.tasks.executeTask = async (task) => {
+        executed.push(task);
+      };
+      fakeVscode.workspace.getConfiguration = () => ({
+        get: (key, fallback) => (key === "cli.path" ? "/no/such/rho-for-menu" : fallback),
+      });
+      fakeVscode.workspace.workspaceFolders = [{ uri: { fsPath: tmpdir() }, name: "menu" }];
+      await showToolchainMenu(fakeVscode);
+      assert.equal(executed.length, 0, "a CLI the probe cannot answer runs nothing");
+      assert.equal(dialogs.length, 1, "the install dialog explains instead");
+      assert.match(dialogs[0], /rho CLI was not found/);
+    } finally {
+      fakeVscode.window.showQuickPick = untouched.quickPick;
+      fakeVscode.window.showErrorMessage = originalError;
+      fakeVscode.tasks.executeTask = untouched.executeTask;
+      fakeVscode.workspace.getConfiguration = untouched.getConfiguration;
+      fakeVscode.workspace.workspaceFolders = untouched.folders;
     }
   });
 });
