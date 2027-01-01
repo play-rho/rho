@@ -557,6 +557,97 @@ fn sliceWalks() -> (i32, string) {
   (0, lines)
 }
 
+// --- inline-particles.rho: every element rides the buffer inline ---
+
+// The example's Particle and its three walks, replicated verbatim: the
+// reads go through the indexed for-in's twin binding, the writes land
+// through the round-trip places, and every pair exchanges one
+// equal-and-opposite impulse.
+struct Particle {
+  x: f64,
+  y: f64,
+  vx: f64,
+  vy: f64,
+}
+
+fn attract(mut pts: Array[Particle], dt: f64) {
+  for i, pi in pts {
+    for j in i + 1..pts.len() {
+      let dx = pts[j].x - pi.x;
+      let dy = pts[j].y - pi.y;
+      pts[i].vx += dx * dt;
+      pts[i].vy += dy * dt;
+      pts[j].vx -= dx * dt;
+      pts[j].vy -= dy * dt;
+    }
+  }
+}
+
+fn drift(mut pts: Array[Particle], dt: f64) {
+  for i, p in pts {
+    pts[i].x += p.vx * dt;
+    pts[i].y += p.vy * dt;
+  }
+}
+
+fn momentum(pts: Array[Particle]) -> (f64, f64) {
+  let mut px = 0.0;
+  let mut py = 0.0;
+  for p in pts {
+    px += p.vx;
+    py += p.vy;
+  }
+  (px, py)
+}
+
+// The example's exact run and printed lines, built the same way: five
+// particles, sixty attract/drift steps, then the round-trip place halves
+// the first particle's vy through the slot itself.
+fn particlesRun() -> string {
+  let mut pts: Array[Particle] = Array.new();
+  pts.push(Particle { x: 2.0, y: 0.0, vx: 0.0, vy: 1.0 });
+  pts.push(Particle { x: 0.0, y: 2.0, vx: -1.0, vy: 0.0 });
+  pts.push(Particle { x: -2.0, y: 0.0, vx: 0.0, vy: -1.0 });
+  pts.push(Particle { x: 0.0, y: -2.0, vx: 1.0, vy: 0.0 });
+  pts.push(Particle { x: 1.0, y: 1.0, vx: 0.5, vy: 0.5 });
+  let (px0, py0) = momentum(pts);
+  let steps = 60;
+  let dt = 0.05;
+  for _ in 0..steps {
+    attract(pts, dt);
+    drift(pts, dt);
+  }
+  let (px, py) = momentum(pts);
+  pts[0].vy = pts[0].vy * 0.5;
+  let mut out = "particles: ${pts.len()}, total momentum: (${px0:.3}, ${py0:.3})";
+  out += "\nafter ${steps} steps: (${px:.3}, ${py:.3}) — the same total";
+  out += "\nfirst particle: (${pts[0].x:.3}, ${pts[0].y:.3}) v=(${pts[0].vx:.3}, ${pts[0].vy:.3})";
+  out
+}
+
+// The edge faces the inline-storage laws name: an empty array carries no
+// elements and no momentum, a lone particle attracts nothing (the inner
+// range is empty) and drifts by its own velocity, and the round-trip
+// place's write lands in the slot the next read sees.
+fn particlesEdges() -> string {
+  let none: Array[Particle] = Array.new();
+  let (px0, py0) = momentum(none);
+  attract(none, 0.05);
+  drift(none, 0.05);
+  let mut out = "empty: ${none.len()} particles, momentum (${px0:.1}, ${py0:.1})";
+  let mut lone: Array[Particle] = Array.new();
+  lone.push(Particle { x: 2.0, y: 3.0, vx: 4.0, vy: 0 - 1.0 });
+  attract(lone, 0.05);
+  drift(lone, 0.05);
+  out += "\nlone after a step: (${lone[0].x:.2}, ${lone[0].y:.2}) v=(${lone[0].vx:.2}, ${lone[0].vy:.2})";
+  let before = lone[0].vx;
+  lone[0].vx = before * 2.0;
+  out += "\nthe place write lands: ${lone[0].vx == before * 2.0}";
+  let twin = lone[0];
+  out += "\nthe twin reads the slot: ${twin.vx == lone[0].vx}";
+  out
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -598,6 +689,10 @@ fn main() -> i32 {
     "sectors: 6 repainted: 3 check: 0\nhots: 249 238 254 253 232 231\ntail: 508 len: 97",
     sliceLines,
   );
+
+  s.eq("inline-particles: printed lines (the conserved momentum at .3, the halved vy, the slots' own values)", "particles: 5, total momentum: (0.500, 0.500)\nafter 60 steps: (0.500, 0.500) — the same total\nfirst particle: (2.077, 0.490) v=(-1.668, 0.563)", particlesRun());
+  s.eq("inline-particles: the edge faces (empty, the lone drift, the place write, the twin read)", "empty: 0 particles, momentum (0.0, 0.0)\nlone after a step: (2.20, 2.95) v=(4.00, -1.00)\nthe place write lands: true\nthe twin reads the slot: true", particlesEdges());
+
   println(s.report());
   s.exitCode()
 }

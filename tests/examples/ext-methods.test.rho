@@ -101,6 +101,42 @@ fn main() -> i32 {
   );
   s.eq("ext-methods: printed lines (the vendor's surface, the board line, the ext methods on two element types)", "queue: 4 items, front generator 410g\nboard: generator 410g | pallet 80g | crate 210g | pallet 95g\nheaviest: generator 410g\nnames: anchor | boiler | capstan — heaviest word capstan", extLines());
 
+  // The Option face: an empty queue has no heaviest entry, and a weight
+  // must EXCEED the running best — a queue whose entries all carry the
+  // zero weight (or below) answers None on the same walk.
+  s.eq(
+    "ext-methods: the empty queue has no heaviest entry",
+    true,
+    deque.new[Item]().heaviest(fn(item: Item) -> i32 {
+      item.grams
+    }).isNone(),
+  );
+  s.eq(
+    "ext-methods: nothing exceeds the zero seed, so all-zero weights answer None",
+    true,
+    deque.from([Item { kind: "feather", grams: 0 }, Item { kind: "sheet", grams: 0 }]).heaviest(fn(item: Item) -> i32 {
+      item.grams
+    }).isNone(
+    ),
+  );
+  s.eq(
+    "ext-methods: a negative weight never outs the zero seed either",
+    true,
+    deque.from([Item { kind: "sink", grams: 0 - 5 }]).heaviest(fn(item: Item) -> i32 {
+      item.grams
+    }).isNone(),
+  );
+
+  // The separator is a plain parameter: the same board under ", " renders
+  // the joined line the caller spells.
+  s.eq(
+    "ext-methods: the custom separator renders the names board",
+    "anchor, boiler, capstan",
+    deque.from(["anchor", "boiler", "capstan"]).report(fn(s: string) -> string {
+      s
+    }, ", "),
+  );
+
   println(s.report());
   s.exitCode()
 }

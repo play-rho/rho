@@ -11,6 +11,12 @@ fn main() -> i32 {
   let mut s = test.suite();
   s.eq("compose(5) is 11 under the unit's own law", 11, xf.compose(5));
   s.eq("the unit's scale is 2", 2, xf.SCALE);
+  // The composition law's other faces: the zero crossing, the negative
+  // side, and the scale riding a larger operand — every answer is
+  // x * SCALE + 1 through the same alias.
+  s.eq("compose(0) is the scale's own constant plus one", 1, xf.compose(0));
+  s.eq("compose(-3) crosses zero exactly", 0 - 5, xf.compose(0 - 3));
+  s.eq("compose(97) rides the scale", 195, xf.compose(97));
   println(s.report());
   s.exitCode()
 }
