@@ -95,6 +95,24 @@ fn main() -> i32 {
   let un: u16 = 32768u16;
   s.eq("u16 >> 8 shifts zeros in", 128, un >> 8u16);
 
+  // Counts at and past the width: the narrow word rides its width's i32
+  // shift with the count masked like any i32 shift, then the narrow mask
+  // applies to the result — so a count past the width answers 0, and a
+  // signed right shift past the width saturates the sign.
+  s.eq("i8 1 << 7 lands on the minimum's bit pattern", -128, 1i8 << 7i8);
+  s.eq("i8 1 << 8 masks to 0", 0, 1i8 << 8i8);
+  s.eq("i8 1 << 9 masks to 0", 0, 1i8 << 9i8);
+  s.eq("i8 -128 >> 7 lands on -1", -1, -128i8 >> 7i8);
+  s.eq("i8 -128 >> 8 stays -1", -1, -128i8 >> 8i8);
+  s.eq("i8 -128 >> 9 propagates the sign", -1, -128i8 >> 9i8);
+  s.eq("u16 1 << 15 lands on the high bit", 32768, 1u16 << 15u16);
+  s.eq("u16 1 << 16 masks to 0", 0, 1u16 << 16u16);
+  s.eq("u16 1 << 17 masks to 0", 0, 1u16 << 17u16);
+  s.eq("u16 all ones >> 16 shifts to 0", 0, 65535u16 >> 16u16);
+  s.eq("i16 -32768 >> 16 propagates to -1", -1, -32768i16 >> 16i16);
+  s.eq("byte 1 << 8 masks to 0", 0, 1 as byte << 8 as byte);
+  s.eq("byte all ones >> 8 shifts to 0", 0, 255 as byte >> 8 as byte);
+
   // Comparisons run at the canonical value: the signed pair orders
   // negative, u16 stays non-negative, i8 division truncates signed.
   s.isTrue("i8 -1 < 0 orders signed", sn < 0i8);

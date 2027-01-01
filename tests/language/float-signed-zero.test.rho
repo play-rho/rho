@@ -1,0 +1,86 @@
+// title: language — the signed zeros and infinities through the raw operators, and the sort's stable answer to their ties
+//
+// In-code pins for the IEEE operator corners the language's own + - * /
+// spell: the two zeros compare equal under `==` and never order apart,
+// keep their distinct bit patterns through the slot, answer opposite
+// infinities under `1.0 / z`, and follow the IEEE sign rules through + and
+// * (`-0 + -0` stays -0, `-0 + +0` answers +0, `0 * -0` is -0, `-0 * -0`
+// is +0); the infinities answer the IEEE corners (`inf - inf` is NaN,
+// `inf * 0` is NaN, `1.0 / inf` is the exact +0, `-1.0 / inf` the exact
+// -0, ordering reads `-inf < -0 < inf`); NaN stays unordered from itself
+// and everything else. The second half holds std/sort's stability law at
+// the ties these values make: with the `<` predicate neither zero orders
+// below the other, so sortBy keeps their input order and their bits, and
+// a NaN — tying with everything, both directions false — rides the
+// stable merges to the array's last seat. Every check runs the real
+// operator through the optimized pipeline; the suite's exit status is the
+// verdict.
+
+import "std/sort";
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let pz = 0.0;
+  let nz = -0.0;
+  let negBits = -9223372036854775807i64 - 1;
+
+  // Equality and ordering: the pair reads equal both ways and neither
+  // side orders below the other, while the bits stay apart.
+  s.isTrue("0.0 == -0.0 under the builtin equality", pz == nz);
+  s.isTrue("-0.0 == 0.0 in the other direction too", nz == pz);
+  s.isTrue("neither zero orders below the other", !(nz < pz) && !(pz < nz));
+  s.eq("+0 keeps its bits", 0, pz.toBits());
+  s.eq("-0 keeps its sign bit", negBits, nz.toBits());
+
+  // The zeros divide to opposite infinities: the sign is the only
+  // difference, and the division reads it.
+  s.isTrue("1.0 / 0.0 is the positive infinity", 1.0 / pz > 0.0 && 1.0 / pz == 1.0 / 0.0);
+  s.isTrue("1.0 / -0.0 is the negative infinity", 1.0 / nz < 0.0 && 1.0 / nz == -1.0 / 0.0);
+
+  // The IEEE sign rules through + and *.
+  s.eq("-0 + -0 keeps the negative sign", negBits, (nz + nz).toBits());
+  s.eq("-0 + +0 answers +0", 0, (nz + pz).toBits());
+  s.eq("+0 * -0 answers the negative zero", negBits, (pz * nz).toBits());
+  s.eq("-0 * -0 answers +0", 0, (nz * nz).toBits());
+
+  // The infinities through the raw operators.
+  let inf = 1.0 / 0.0;
+  let ninf = -1.0 / 0.0;
+  s.isTrue("inf - inf is NaN", inf - inf != inf - inf);
+  s.isTrue("inf * 0 is NaN", inf * pz != inf * pz);
+  s.isTrue("-inf + inf is NaN", ninf + inf != ninf + inf);
+  s.eq("1.0 / inf answers the exact +0", 0, (1.0 / inf).toBits());
+  s.eq("-1.0 / inf answers the exact -0", negBits, ((0.0 - 1.0) / inf).toBits());
+  s.isTrue("inf + inf stays infinite", inf + inf == inf);
+  s.isTrue("ordering reads -inf < -0 < inf", ninf < nz && nz < inf);
+
+  // NaN keeps its unordered law through the operators.
+  let nan = 0.0 / 0.0;
+  s.isTrue("NaN == NaN is false", !(nan == nan));
+  s.isTrue("NaN orders with nothing", !(nan < 1.0) && !(1.0 < nan) && !(nan < nan));
+
+  // The sort's stability law at the ties these values make.
+  let less = fn(a: f64, b: f64) -> bool {
+    return a < b;
+  };
+  let zeros = [-0.0, 0.0];
+  let sortedZeros = sort.sortBy(zeros, less);
+  s.eq("the -0 stays ahead of the +0 it tied with", negBits, sortedZeros.get(0).toBits());
+  s.eq("the +0 stays behind it", 0, sortedZeros.get(1).toBits());
+  let flipped = [0.0, -0.0];
+  let sortedFlipped = sort.sortBy(flipped, less);
+  s.eq("flipped input keeps the +0 first", 0, sortedFlipped.get(0).toBits());
+  s.eq("flipped input keeps the -0 second", negBits, sortedFlipped.get(1).toBits());
+  let mixed = [3.0, 0.0 / 0.0, 1.0, -0.0, 2.0];
+  let sortedMixed = sort.sortBy(mixed, less);
+  s.eq("the -0 sorts ahead of the finite run", negBits, sortedMixed.get(0).toBits());
+  s.eq("the finite run orders 1", 1.0, sortedMixed.get(1));
+  s.eq("the finite run orders 2", 2.0, sortedMixed.get(2));
+  s.eq("the finite run orders 3", 3.0, sortedMixed.get(3));
+  s.isTrue("the NaN rides its ties to the last seat", sortedMixed.get(4) != sortedMixed.get(4));
+
+  println(s.report());
+  s.exitCode()
+}

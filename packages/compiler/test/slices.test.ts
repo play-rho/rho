@@ -842,6 +842,52 @@ describe("slices: bounds trap, never clamp", () => {
     assert.equal(rec.index, 3);
     assert.equal(rec.length, 1);
   });
+
+  it("a re-slice's boundary is the WINDOW's own length, never the owner's", async () => {
+    // The bounds law names "the source's length" — for a re-slice the
+    // source is the view, so the window's len word is the boundary and the
+    // record's length word carries it. The owner's 8 slots stay out of
+    // reach: `w[0..4]` over a 3-wide window refuses before any owner byte
+    // is named, with (0, 3), not (0, 8).
+    const windowSrc = (sliceLine: string): string =>
+      `fn main() -> i32 {\n  let xs = [1, 2, 3, 4, 5, 6, 7, 8];\n  let w = xs[2..5];\n${sliceLine}  return 0;\n}\n`;
+    const pastEnd = await recordOf(windowSrc("  let t = w[0..4];\n"));
+    assert.deepEqual(
+      { kind: pastEnd.kind, index: pastEnd.index, length: pastEnd.length },
+      { kind: 1, index: 0, length: 3 },
+      "the past-the-window creation carries the window's length",
+    );
+    const reversed = await recordOf(windowSrc("  let t = w[2..1];\n"));
+    assert.equal(reversed.kind, 1);
+    assert.equal(reversed.index, 2);
+    assert.equal(reversed.length, 3);
+    const negative = await recordOf(windowSrc("  let t = w[0 - 1..2];\n"));
+    assert.equal(negative.kind, 1);
+    assert.equal(negative.index, -1);
+    assert.equal(negative.length, 3);
+    const openPast = await recordOf(windowSrc("  let t = w[4..];\n"));
+    assert.equal(openPast.kind, 1);
+    assert.equal(openPast.index, 4);
+    assert.equal(openPast.length, 3, "the open end reads the window length, and 4 is past it");
+    // The edge spellings stay legal: start == the window's length is the
+    // empty re-slice, and the open end exactly at the window length is the
+    // window's own tail.
+    const legal = `
+      fn main() -> i32 {
+        let xs = [1, 2, 3, 4, 5, 6, 7, 8];
+        let w = xs[2..5];
+        let empty = w[3..3];
+        let tail = w[1..];
+        if empty.len() != 0 { return 1; }
+        if tail.len() != 2 { return 2; }
+        if tail[1] != 5 { return 3; }
+        return 0;
+      }
+    `;
+    const { ret, liveObjects } = await run(legal);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
 });
 
 describe("slices: the grammar spells xs[start..end]", () => {
