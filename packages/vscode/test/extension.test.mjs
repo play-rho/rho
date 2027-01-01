@@ -2907,4 +2907,71 @@ describe("VS Code extension against the real language server", () => {
       fake.vscode.workspace.workspaceFolders = undefined;
     }
   });
+
+  // These two legs sit last on purpose: each one leaves the language server
+  // stopped, so nothing after them may need the live client. They pin the
+  // client's configuration refusals — the negative rows of the start path.
+
+  it("rho.lsp.enabled = false: the restart leaves the server down, the surface deregistered", async () => {
+    const initializedBefore = initialized();
+    // The fake's configuration is nameless: the flat key the client start
+    // reads for rho.lsp.enabled is "enabled" (rho.format.enabled's own key
+    // in the same map — the client start is the only reader left running).
+    fake.config["enabled"] = false;
+    try {
+      await fake.commands.get("rho.restartServer")();
+      assert.ok(
+        fake.output.lines.some((line) => line.includes("rho-lsp is disabled by configuration")),
+        "the start names the knob that stopped it",
+      );
+      assert.equal(initialized(), initializedBefore, "a disabled server starts no second handshake");
+      await waitFor(
+        () => fake.providers.hover.length === 0,
+        "the stopped client's providers to be disposed",
+      );
+      assert.equal(
+        fake.providers.hover.length,
+        0,
+        "the stopped client's providers stay gone — the refused start registers none",
+      );
+      const doc = document(uri, source);
+      assert.equal(await extensionApi.semanticTokensFor(doc), undefined, "no client, no tokens");
+      assert.equal(
+        await extensionApi.inlayHintsFor(doc, new fake.vscode.Range(0, 0, 9, 0)),
+        undefined,
+        "no client, no hints",
+      );
+    } finally {
+      fake.config["enabled"] = true;
+    }
+  });
+
+  it("a server command that cannot start: the failure is logged, the api declines, nothing throws", async () => {
+    // The flat "path" key the client start reads for rho.lsp.path; a
+    // non-default name is never sibling-eligible, so the launch is exactly
+    // this command.
+    fake.config["path"] = "rho-lsp-not-a-real-binary";
+    try {
+      // The restart resolves: the spawn failure is caught inside start() and
+      // logged, never thrown into the command's caller.
+      await fake.commands.get("rho.restartServer")();
+      await waitFor(
+        () => fake.output.lines.some((line) => line.startsWith("rho-lsp initialization failed:")),
+        "the initialization failure line",
+      );
+      const doc = document(uri, source);
+      assert.equal(await extensionApi.semanticTokensFor(doc), undefined, "a failed server answers no tokens");
+      assert.equal(
+        await extensionApi.inlayHintsFor(doc, new fake.vscode.Range(0, 0, 9, 0)),
+        undefined,
+        "a failed server answers no hints",
+      );
+      assert.equal(fake.providers.hover.length, 0, "a failed start registers no providers");
+      // The scheduler the start built still answers its pin: the restart
+      // re-read the configured window before the launch failed.
+      assert.equal(extensionApi.debounceWindowMs(), 150);
+    } finally {
+      fake.config["path"] = "rho-lsp";
+    }
+  });
 });
