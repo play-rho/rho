@@ -1,0 +1,387 @@
+// title: kernels — the strided broadcast family (add, sub, mul, div, rem,
+//        their Into forms) held to its exact answers and refusals
+//
+// The broadcast family over the dtype table: the four remaining binary
+// faces (sub, mul, div, rem) beside the add the surface pin carries, the
+// strided Into forms' fast paths (contiguous, row-broadcast, column
+// broadcast, scalar stretch, the general 3-D odometer walk), the
+// zero-stride stretch law, and every refusal by variant and payload —
+// the stride-table length, the negative stride, the short operand
+// window, the short output buffer, the negative dimension, the empty
+// axis, and the integer division's zero-divisor pre-scan naming the
+// first offending output cell. Expectations live in code, never in a
+// comment header.
+
+import "kernels/broadcast";
+import "kernels/markers";
+import "kernels/ops";
+import "kernels/protocol";
+import "kernels/vector";
+import "std/test";
+
+// ------------------------------------------------------- the row table --
+
+// Four cells of a and four of b, plus the caller's output buffer: the
+// row's whole stage.
+fn broadcastRowChecks[T: protocol.Dtype](mut s: test.Suite, tag: string) {
+  let sp = ops.cellStride[T]();
+  let m = 4 * sp;
+  let mut a: Array[T.Store] = Array.new(m, T.zeroStore());
+  let mut b: Array[T.Store] = Array.new(m, T.zeroStore());
+  let asl = a[0..m];
+  let bsl = b[0..m];
+  ops.fillInto[T](asl, 2.0 as T.Compute);
+  ops.fillInto[T](bsl, 4.0 as T.Compute);
+
+  // -- the four remaining binary faces, the left operand's row 0
+  //    broadcast over a [2, 2] shape: every answer cell names itself.
+  let sh: Array[i32] = [2, 2];
+  let rowA: Array[i32] = [0, 1];
+  let contig: Array[i32] = [2, 1];
+  match broadcast.sub[T](bsl, contig, asl, rowA, sh) {
+    Ok(res) => {
+      let rsl = res[0..m];
+      let mut ok = res.len() == m;
+      let mut k = 0;
+      while k < 4 {
+        ok = ok && ops.eqT[T](T.loadScalar(rsl, k), 2.0 as T.Compute);
+        k += 1;
+      }
+      s.isTrue(tag + " broadcast sub writes the difference row-major", ok);
+    },
+    Err(_) => s.isTrue(tag + " broadcast sub refused", false),
+  }
+  let scalar: Array[i32] = [0, 0];
+  match broadcast.mul[T](asl, scalar, bsl, contig, sh) {
+    Ok(res) => {
+      let rsl = res[0..m];
+      let mut ok = res.len() == m;
+      let mut k = 0;
+      while k < 4 {
+        ok = ok && ops.eqT[T](T.loadScalar(rsl, k), 8.0 as T.Compute);
+        k += 1;
+      }
+      s.isTrue(tag + " broadcast mul stretches the scalar", ok);
+    },
+    Err(_) => s.isTrue(tag + " broadcast mul refused", false),
+  }
+
+  // -- div over integral quotients: a [8, 6, 9, 6] against b [4, 3, 3, 2]
+  //    answers [2, 2, 3, 3] — exact on the float rows and the integer
+  //    rows alike.
+  let mut da: Array[T.Store] = Array.new(m, T.zeroStore());
+  let mut db: Array[T.Store] = Array.new(m, T.zeroStore());
+  let dsl = da[0..m];
+  let dbsl = db[0..m];
+  T.storeScalar(dsl, 0, 8.0 as T.Compute);
+  T.storeScalar(dsl, 1, 6.0 as T.Compute);
+  T.storeScalar(dsl, 2, 9.0 as T.Compute);
+  T.storeScalar(dsl, 3, 6.0 as T.Compute);
+  T.storeScalar(dbsl, 0, 4.0 as T.Compute);
+  T.storeScalar(dbsl, 1, 3.0 as T.Compute);
+  T.storeScalar(dbsl, 2, 3.0 as T.Compute);
+  T.storeScalar(dbsl, 3, 2.0 as T.Compute);
+  let divWant: [f64; 4] = [2.0, 2.0, 3.0, 3.0];
+  match broadcast.div[T](dsl, contig, dbsl, contig, sh) {
+    Ok(res) => {
+      let rsl = res[0..m];
+      let mut ok = res.len() == m;
+      let mut k = 0;
+      while k < 4 {
+        ok = ok && ops.eqT[T](T.loadScalar(rsl, k), divWant[k] as T.Compute);
+        k += 1;
+      }
+      s.isTrue(tag + " broadcast div exact", ok);
+    },
+    Err(_) => s.isTrue(tag + " broadcast div refused", false),
+  }
+
+  // -- rem over small dividends: a [7, 5, 8, 7] against b [3, 2, 5, 4]
+  //    answers [1, 1, 3, 3] — the remainders ride exact on the float
+  //    rows too, and the integer rows answer the truncated law.
+  let mut ra: Array[T.Store] = Array.new(m, T.zeroStore());
+  let mut rb: Array[T.Store] = Array.new(m, T.zeroStore());
+  let rslIn = ra[0..m];
+  let rbsl = rb[0..m];
+  T.storeScalar(rslIn, 0, 7.0 as T.Compute);
+  T.storeScalar(rslIn, 1, 5.0 as T.Compute);
+  T.storeScalar(rslIn, 2, 8.0 as T.Compute);
+  T.storeScalar(rslIn, 3, 7.0 as T.Compute);
+  T.storeScalar(rbsl, 0, 3.0 as T.Compute);
+  T.storeScalar(rbsl, 1, 2.0 as T.Compute);
+  T.storeScalar(rbsl, 2, 5.0 as T.Compute);
+  T.storeScalar(rbsl, 3, 4.0 as T.Compute);
+  let remWant: [f64; 4] = [1.0, 1.0, 3.0, 3.0];
+  match broadcast.rem[T](rslIn, contig, rbsl, contig, sh) {
+    Ok(res) => {
+      let rout = res[0..m];
+      let mut ok = res.len() == m;
+      let mut k = 0;
+      while k < 4 {
+        ok = ok && ops.eqT[T](T.loadScalar(rout, k), remWant[k] as T.Compute);
+        k += 1;
+      }
+      s.isTrue(tag + " broadcast rem exact", ok);
+    },
+    Err(_) => s.isTrue(tag + " broadcast rem refused", false),
+  }
+
+  // -- the integer zero-divisor pre-scan: nothing was written, and the
+  //    payload names the FIRST offending output cell. A zero divisor
+  //    stretched by a zero stride rides the same scan.
+  if !ops.isFloatRow[T]() {
+    let mut za: Array[T.Store] = Array.new(m, T.zeroStore());
+    let mut zb: Array[T.Store] = Array.new(m, T.zeroStore());
+    let zsl = za[0..m];
+    let zbsl = zb[0..m];
+    T.storeScalar(zsl, 0, 1.0 as T.Compute);
+    T.storeScalar(zsl, 1, 2.0 as T.Compute);
+    T.storeScalar(zsl, 2, 3.0 as T.Compute);
+    T.storeScalar(zsl, 3, 4.0 as T.Compute);
+    ops.fillInto[T](zbsl, 1.0 as T.Compute);
+    T.storeScalar(zbsl, 1, 0.0 as T.Compute);
+    match broadcast.div[T](zsl, contig, zbsl, contig, sh) {
+      Ok(_) => s.isTrue(tag + " broadcast div answered Ok over a zero divisor", false),
+      Err(vector.KerErr.DivZero(cell)) => s.eq(tag + " broadcast div names the cell", 1, cell),
+      Err(_) => s.isTrue(tag + " broadcast div wrong variant", false),
+    }
+    match broadcast.rem[T](zsl, contig, zbsl, contig, sh) {
+      Ok(_) => s.isTrue(tag + " broadcast rem answered Ok over a zero divisor", false),
+      Err(vector.KerErr.DivZero(cell)) => s.eq(tag + " broadcast rem names the cell", 1, cell),
+      Err(_) => s.isTrue(tag + " broadcast rem wrong variant", false),
+    }
+    let scalarZero: Array[i32] = [0, 0];
+    let mut zc: Array[T.Store] = Array.new(m, T.zeroStore());
+    let zcsl = zc[0..m];
+    ops.fillInto[T](zcsl, 0.0 as T.Compute);
+    let mut zout: Array[T.Store] = Array.new(m, T.zeroStore());
+    match broadcast.divInto[T](zout[0..m], zsl, contig, zcsl, scalarZero, sh) {
+      Ok(_) => s.isTrue(tag + " stretched zero divisor answered Ok", false),
+      Err(vector.KerErr.DivZero(cell)) => s.eq(tag + " stretched zero divisor names cell 0", 0, cell),
+      Err(_) => s.isTrue(tag + " stretched zero divisor wrong variant", false),
+    }
+  }
+
+  // -- the Into forms: the caller's buffer takes the walk, and a short
+  //    buffer refuses naming the need and the have.
+  let mut out: Array[T.Store] = Array.new(m, T.zeroStore());
+  let osl = out[0..m];
+  match broadcast.subInto[T](osl, bsl, contig, asl, rowA, sh) {
+    Ok(_) => {
+      let mut ok = true;
+      let mut k = 0;
+      while k < 4 {
+        ok = ok && ops.eqT[T](T.loadScalar(osl, k), 2.0 as T.Compute);
+        k += 1;
+      }
+      s.isTrue(tag + " subInto writes the caller's buffer", ok);
+    },
+    Err(_) => s.isTrue(tag + " subInto refused", false),
+  }
+  match broadcast.mulInto[T](osl, asl, rowA, bsl, contig, sh) {
+    Ok(_) => s.isTrue(tag + " mulInto writes", ops.eqT[T](T.loadScalar(osl, 3), 8.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " mulInto refused", false),
+  }
+  match broadcast.divInto[T](osl, dsl, contig, dbsl, contig, sh) {
+    Ok(_) => s.isTrue(tag + " divInto writes", ops.eqT[T](T.loadScalar(osl, 1), 2.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " divInto refused", false),
+  }
+  match broadcast.remInto[T](osl, rslIn, contig, rbsl, contig, sh) {
+    Ok(_) => s.isTrue(tag + " remInto writes", ops.eqT[T](T.loadScalar(osl, 3), 3.0 as T.Compute)),
+    Err(_) => s.isTrue(tag + " remInto refused", false),
+  }
+  let short = osl[0..sp];
+  match broadcast.addInto[T](short, asl, contig, bsl, contig, sh) {
+    Ok(_) => s.isTrue(tag + " short addInto answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq(tag + " short addInto names the need", 4, need);
+      s.eq(tag + " short addInto names the have", 1, have);
+    },
+    Err(_) => s.isTrue(tag + " short addInto wrong variant", false),
+  }
+
+  // -- the stride-table refusals: a table whose length is not the
+  //    shape's rank, a negative stride (the offsets would leave the
+  //    window), and a window the strides outrun.
+  let oneStride: Array[i32] = [1];
+  match broadcast.add[T](asl, oneStride, bsl, contig, sh) {
+    Ok(_) => s.isTrue(tag + " rank-1 strides answered Ok", false),
+    Err(vector.KerErr.LengthMismatch(want, got)) => {
+      s.eq(tag + " stride length names the rank", 2, want);
+      s.eq(tag + " stride length names the table", 1, got);
+    },
+    Err(_) => s.isTrue(tag + " stride length wrong variant", false),
+  }
+  let negative: Array[i32] = [-2, 1];
+  match broadcast.add[T](asl, negative, bsl, contig, sh) {
+    Ok(_) => s.isTrue(tag + " negative stride answered Ok", false),
+    Err(vector.KerErr.ShapeMismatch(0, min, 0)) => s.eq(tag + " negative stride names the offset", -2, min),
+    Err(_) => s.isTrue(tag + " negative stride wrong variant", false),
+  }
+  let wide: Array[i32] = [3, 1];
+  match broadcast.add[T](asl, wide, bsl, contig, sh) {
+    Ok(_) => s.isTrue(tag + " outrunning window answered Ok", false),
+    Err(vector.KerErr.BufferTooSmall(need, have)) => {
+      s.eq(tag + " outrunning window names the need", 5, need);
+      s.eq(tag + " outrunning window names the have", 4, have);
+    },
+    Err(_) => s.isTrue(tag + " outrunning window wrong variant", false),
+  }
+
+  // -- the shape refusals: a negative dimension names itself; an empty
+  //    axis answers an empty output.
+  let negShape: Array[i32] = [2, -1];
+  match broadcast.add[T](asl, contig, bsl, contig, negShape) {
+    Ok(_) => s.isTrue(tag + " negative dim answered Ok", false),
+    Err(vector.KerErr.NegativeDim(d)) => s.eq(tag + " negative dim names itself", -1, d),
+    Err(_) => s.isTrue(tag + " negative dim wrong variant", false),
+  }
+  let emptyShape: Array[i32] = [2, 0];
+  match broadcast.mul[T](asl, contig, bsl, contig, emptyShape) {
+    Ok(res) => s.eq(tag + " an empty axis answers an empty output", 0, res.len()),
+    Err(_) => s.isTrue(tag + " empty-axis mul refused", false),
+  }
+}
+
+// ------------------------------------------------- the strided fast paths --
+
+// The 6-arg addInto's own faces, one pin per fast path: the contiguous
+// window arm, the column-broadcast arm (b's column stride 0), the
+// row-broadcast arm (a's column stride 0), and the general odometer walk
+// over a 3-D shape no fast path claims.
+fn stridedChecks(mut s: test.Suite) {
+  let mut a: Array[i64] = [2, 3, 4, 5, 6, 7, 8, 9];
+  let mut b: Array[i64] = [1, 1, 2, 2, 3, 3, 4, 4];
+  let av = a[0..8];
+  let bv = b[0..8];
+  let mut out: Array[i64] = Array.new(8, 0i64);
+  let osl = out[0..8];
+
+  // The contiguous arm: cellwise, in order.
+  let contig3: Array[i32] = [4, 2, 1];
+  let sh3: Array[i32] = [2, 2, 2];
+  match broadcast.addInto[i64](osl, av, contig3, bv, contig3, sh3) {
+    Ok(_) => {
+      let want: Array[i64] = [3, 4, 6, 7, 9, 10, 12, 13];
+      let mut ok = true;
+      let mut k = 0;
+      while k < 8 {
+        ok = ok && out[k] == want[k];
+        k += 1;
+      }
+      s.isTrue("the contiguous arm answers cellwise", ok);
+    },
+    Err(_) => s.isTrue("contiguous addInto refused", false),
+  }
+
+  // The column-broadcast arm: b is a column vector, its last stride 0 —
+  // out[r][c] = a[r][c] + b[r] over a [2, 4] shape.
+  let mut out2: Array[i64] = Array.new(8, 0i64);
+  let osl2 = out2[0..8];
+  let sh2: Array[i32] = [2, 4];
+  let contig2: Array[i32] = [4, 1];
+  let colB: Array[i32] = [1, 0];
+  let mut bcol: Array[i64] = [10, 20];
+  let bcolV = bcol[0..2];
+  match broadcast.addInto[i64](osl2, av, contig2, bcolV, colB, sh2) {
+    Ok(_) => {
+      let want: Array[i64] = [12, 13, 14, 15, 26, 27, 28, 29];
+      let mut ok = true;
+      let mut k = 0;
+      while k < 8 {
+        ok = ok && out2[k] == want[k];
+        k += 1;
+      }
+      s.isTrue("the column-broadcast arm stretches b's row", ok);
+    },
+    Err(_) => s.isTrue("column-broadcast addInto refused", false),
+  }
+
+  // The row-broadcast arm: a is the column vector this time.
+  let mut acol: Array[i64] = [100, 200];
+  let acolV = acol[0..2];
+  match broadcast.addInto[i64](osl2, acolV, colB, bv, contig2, sh2) {
+    Ok(_) => {
+      let want: Array[i64] = [101, 101, 102, 102, 203, 203, 204, 204];
+      let mut ok = true;
+      let mut k = 0;
+      while k < 8 {
+        ok = ok && out2[k] == want[k];
+        k += 1;
+      }
+      s.isTrue("the row-broadcast arm stretches a's column", ok);
+    },
+    Err(_) => s.isTrue("row-broadcast addInto refused", false),
+  }
+
+  // The general odometer walk: a 3-D shape whose tables no fast path
+  // claims — a steps only its middle axis, b packs [2, 2, 1] — so the
+  // walk itself must answer. a's cell (i, j, k) reads storage 2*j; b
+  // reads 2*i + 2*j + k.
+  let genA: Array[i32] = [0, 2, 0];
+  let genB: Array[i32] = [2, 2, 1];
+  let shGen: Array[i32] = [2, 2, 2];
+  let mut bgen: Array[i64] = [1, 2, 3, 4, 5, 6];
+  let bgenV = bgen[0..6];
+  match broadcast.addInto[i64](osl, av, genA, bgenV, genB, shGen) {
+    Ok(_) => {
+      let want: Array[i64] = [3, 4, 7, 8, 5, 6, 9, 10];
+      let mut ok = true;
+      let mut k = 0;
+      while k < 8 {
+        ok = ok && out[k] == want[k];
+        k += 1;
+      }
+      s.isTrue("the general walk rides the odometer", ok);
+    },
+    Err(_) => s.isTrue("general addInto refused", false),
+  }
+
+  // The scalar stretch on BOTH operands: every cell the same sum.
+  let scalar: Array[i32] = [0, 0, 0];
+  let ones: Array[i64] = [7, 7];
+  let onesV = ones[0..2];
+  match broadcast.addInto[i64](osl, onesV, scalar, onesV, scalar, shGen) {
+    Ok(_) => {
+      let mut ok = true;
+      let mut k = 0;
+      while k < 8 {
+        ok = ok && out[k] == 14i64;
+        k += 1;
+      }
+      s.isTrue("two stretched scalars sum cellwise", ok);
+    },
+    Err(_) => s.isTrue("scalar addInto refused", false),
+  }
+
+  // A size-1 dimension is stride-blind: the [1, 4] shape rides the
+  // contiguous arm with any stride on the unit axis.
+  let shUnit: Array[i32] = [1, 4];
+  let unitStride: Array[i32] = [9, 1];
+  match broadcast.addInto[i64](osl2, av, unitStride, bv, contig2, shUnit) {
+    Ok(_) => {
+      let want: Array[i64] = [3, 4, 6, 7];
+      let mut ok = true;
+      let mut k = 0;
+      while k < 4 {
+        ok = ok && out2[k] == want[k];
+        k += 1;
+      }
+      s.isTrue("a unit dimension is stride-blind", ok);
+    },
+    Err(_) => s.isTrue("unit-dim addInto refused", false),
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  broadcastRowChecks[f64](s, "f64");
+  broadcastRowChecks[f32](s, "f32");
+  broadcastRowChecks[i32](s, "i32");
+  broadcastRowChecks[i16](s, "i16");
+  broadcastRowChecks[u32](s, "u32");
+  broadcastRowChecks[byte](s, "byte");
+  stridedChecks(s);
+  println(s.report());
+  s.exitCode()
+}

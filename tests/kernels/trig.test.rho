@@ -1,0 +1,104 @@
+// title: kernels — the sin and cos allocating forms at exact landmarks
+//
+// The two elementwise faces the Into-family pin does not name: the
+// allocating `sin` / `cos` wrappers answer fresh arrays whose cells hold
+// the exact landmarks (sin(0) = 0, sin(±π/2) = ±1, cos(0) = 1,
+// cos(±π) = -1, sin(π) = 0), the input window is left untouched, and the
+// in-place alias (out the same window) lands the same answers. The Into
+// faces' refusals are the into pin's; here the allocating layer's own
+// contract is the law. Expectations live in code, never in a comment
+// header.
+
+import "kernels/ops";
+import "std/test";
+
+fn trigChecksF64(mut s: test.Suite) {
+  let n = 5;
+  let mut a: Array[f64] = [
+    0.0,
+    1.5707963267948966,
+    -1.5707963267948966,
+    3.141592653589793,
+    -3.141592653589793,
+  ];
+  let av = a[0..n];
+  match ops.sin[f64](av) {
+    Ok(out) => {
+      s.eq("f64 sin answers five cells", 5, out.len());
+      s.approx("f64 sin(0)", 0.0, out[0], 4, 0.0);
+      s.approx("f64 sin(pi/2)", 1.0, out[1], 4, 0.0);
+      s.approx("f64 sin(-pi/2)", -1.0, out[2], 4, 0.0);
+      s.approx("f64 sin(pi)", 0.0, out[3], 4, 1e-15);
+      s.approx("f64 sin(-pi)", 0.0, out[4], 4, 1e-15);
+    },
+    Err(_) => s.isTrue("f64 sin refused", false),
+  }
+  match ops.cos[f64](av) {
+    Ok(out) => {
+      s.eq("f64 cos answers five cells", 5, out.len());
+      s.approx("f64 cos(0)", 1.0, out[0], 4, 0.0);
+      s.approx("f64 cos(pi/2)", 0.0, out[1], 4, 1e-15);
+      s.approx("f64 cos(-pi/2)", 0.0, out[2], 4, 1e-15);
+      s.approx("f64 cos(pi)", -1.0, out[3], 4, 0.0);
+      s.approx("f64 cos(-pi)", -1.0, out[4], 4, 0.0);
+    },
+    Err(_) => s.isTrue("f64 cos refused", false),
+  }
+
+  // The input window is read only: every cell still holds its operand.
+  let srcOk = a[0] == 0.0 && a[1] == 1.5707963267948966 && a[2] == -1.5707963267948966 &&
+    a[3] == 3.141592653589793 &&
+    a[4] == -3.141592653589793;
+  s.isTrue("the operand window keeps its cells", srcOk);
+
+  // The in-place alias: sin over itself lands the same landmarks.
+  let mut b: Array[f64] = [0.0, 1.5707963267948966, -1.5707963267948966, 0.0, 0.0];
+  let bv = b[0..5];
+  match ops.sinInto[f64](bv, bv) {
+    Ok(_) => {
+      s.approx("f64 sin in place at 0", 0.0, b[0], 4, 0.0);
+      s.approx("f64 sin in place at pi/2", 1.0, b[1], 4, 0.0);
+      s.approx("f64 sin in place at -pi/2", -1.0, b[2], 4, 0.0);
+    },
+    Err(_) => s.isTrue("f64 sinInto in place refused", false),
+  }
+}
+
+fn trigChecksF32(mut s: test.Suite) {
+  let n = 3;
+  let mut a: Array[f32] = [0.0, 1.5707963705062866, -3.1415927410125732];
+  let av = a[0..n];
+  match ops.sin[f32](av) {
+    Ok(out) => {
+      s.eq("f32 sin answers three cells", 3, out.len());
+      s.approx("f32 sin(0)", 0.0, out[0] as f64, 4, 1e-15);
+      s.approx("f32 sin(pi/2)", 1.0, out[1] as f64, 4, 0.0);
+    },
+    Err(_) => s.isTrue("f32 sin refused", false),
+  }
+  match ops.cos[f32](av) {
+    Ok(out) => {
+      s.approx("f32 cos(0)", 1.0, out[0] as f64, 4, 0.0);
+      s.approx("f32 cos(-pi)", -1.0, out[2] as f64, 4, 0.0);
+    },
+    Err(_) => s.isTrue("f32 cos refused", false),
+  }
+  // The single-cell row: the wrapper answers a one-element array.
+  let mut one: Array[f32] = [0.0];
+  let oneV = one[0..1];
+  match ops.sin[f32](oneV) {
+    Ok(out) => {
+      s.eq("f32 sin over one cell", 1, out.len());
+      s.approx("f32 sin(0) cell", 0.0, out[0] as f64, 4, 1e-15);
+    },
+    Err(_) => s.isTrue("f32 sin over one cell refused", false),
+  }
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+  trigChecksF64(s);
+  trigChecksF32(s);
+  println(s.report());
+  s.exitCode()
+}

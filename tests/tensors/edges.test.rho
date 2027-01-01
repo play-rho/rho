@@ -1,0 +1,191 @@
+// title: tensors — the boundary edges: the handle's rank cap, the name's
+//        u8 length law, and the scheme-none entry's absent fields
+//
+// The edges the round trips and the hostile bytes never name: a legal
+// rank-8 tensor (the handle's cap) round-trips shape and cells exactly, a
+// 255-byte name (the u8 prefix's own maximum) round-trips through a set
+// while 256 bytes refuse BadName ahead of every other check, two empty
+// names collide as the duplicate they are, a single-entry set reads back
+// its one record, and a dense entry's scheme-none quant block answers the
+// absent fields (scheme 0, the empty scale and zero-point walks).
+// Expectations live in code, never in a comment header.
+
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/test";
+import "tensors/tensors";
+
+fn handleOf[T: protocol.Cell](cells: Array[T.Store], shape: Array[i32]) -> array.NdArray[T] {
+  let mut h = array.NdArray[T] {
+    storage: storage.NdStorage.Owning(storage.makeOwning[T](cells)),
+    offset: 0,
+    rank: shape.len(),
+    shapeInline: [0, 0, 0, 0, 0, 0, 0, 0],
+    stridesInline: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  let mut acc = 1;
+  let mut w = shape.len() - 1;
+  while w >= 0 {
+    h.stridesInline[w] = acc;
+    acc *= shape[w];
+    w -= 1;
+  }
+  for k in 0..shape.len() {
+    h.shapeInline[k] = shape[k];
+  }
+  return h;
+}
+
+fn asciiName(n: i32) -> string {
+  let mut s = "";
+  for i in 0..n {
+    s = s + "a";
+  }
+  return s;
+}
+
+fn cellsOf[T: protocol.Cell](h: array.NdArray[T]) -> Array[T.Store] {
+  match h.storage {
+    storage.NdStorage.Owning(buf) => return storage.bufferCells(buf),
+    storage.NdStorage.Shared(_) => return Array.new(),
+  }
+}
+
+fn shapesEq(got: Array[i32], want: Array[i32]) -> bool {
+  if got.len() != want.len() {
+    return false;
+  }
+  for k in 0..want.len() {
+    if got[k] != want[k] {
+      return false;
+    }
+  }
+  return true;
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // -- the rank cap is LEGAL at 8: a rank-8 tensor round-trips its shape
+  //    and every cell exactly.
+  let r8cells: Array[f64] = [
+    0.0,
+    0.5,
+    1.0,
+    1.5,
+    2.0,
+    2.5,
+    3.0,
+    3.5,
+    4.0,
+    4.5,
+    5.0,
+    5.5,
+    6.0,
+    6.5,
+    7.0,
+    7.5,
+    8.0,
+    8.5,
+    9.0,
+    9.5,
+    10.0,
+    10.5,
+    11.0,
+    11.5,
+    12.0,
+    12.5,
+    13.0,
+    13.5,
+    14.0,
+    14.5,
+    15.0,
+    15.5,
+  ];
+  let r8 = handleOf[f64](r8cells, [2, 1, 2, 1, 2, 1, 2, 2]);
+  match tensors.writeTensorNamed[f64](r8, "r8") {
+    Ok(data) => match tensors.readTensor[f64](data) {
+      Ok(back) => {
+        let mut ok = array.rank(back) == 8 && array.len(back) == 32;
+        let gotShape = array.shape(back);
+        ok = ok && shapesEq(gotShape, [2, 1, 2, 1, 2, 1, 2, 2]);
+        let backCells = cellsOf[f64](back);
+        for k in 0..32 {
+          ok = ok && backCells[k] == r8cells[k];
+        }
+        s.isTrue("a rank-8 tensor round-trips exactly", ok);
+      },
+      Err(e) => s.isTrue("rank-8 read refused (${tensors.errMsg(e)})", false),
+    },
+    Err(e) => s.isTrue("rank-8 write refused (${tensors.errMsg(e)})", false),
+  }
+
+  // -- the name's u8 length law: 255 bytes ride, 256 refuse BadName
+  //    ahead of every other check the add could name.
+  let maxName = asciiName(255);
+  let tooLong = maxName + "a";
+  let mut nb = tensors.setBuilder();
+  match tensors.addTensor[f64](nb, maxName, handleOf[f64]([1.0, 2.0], [2])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("the 255-byte add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[f64](nb, tooLong, handleOf[f64]([3.0], [1])) {
+    Ok(_) => s.isTrue("the 256-byte add answered Ok", false),
+    Err(e) => match e {
+      tensors.TensorsErr.BadName => s.isTrue("the 256-byte add names BadName", true),
+      _ => s.isTrue("the 256-byte add wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+  match tensors.readSet(tensors.writeSet(nb)) {
+    Ok(set) => s.isTrue("the 255-byte name round-trips", tensors.setLen(set) == 1 && tensors.entryName(tensors.entryAt(set, 0)) == maxName),
+    Err(e) => s.isTrue("the 255-byte set read refused (${tensors.errMsg(e)})", false),
+  }
+
+  // Two empty names collide: the empty name is a legal name, and a
+  // second one is the duplicate law's own answer.
+  let mut eb = tensors.setBuilder();
+  match tensors.addTensor[f64](eb, "", handleOf[f64]([1.0], [1])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("the first empty add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.addTensor[f64](eb, "", handleOf[f64]([2.0], [1])) {
+    Ok(_) => s.isTrue("the second empty add answered Ok", false),
+    Err(e) => match e {
+      tensors.TensorsErr.DuplicateName(n) => s.isTrue("the empty duplicate names the empty name", n == ""),
+      _ => s.isTrue("the empty duplicate wrong variant (${tensors.errMsg(e)})", false),
+    },
+  }
+
+  // -- a single-entry set: one record in, one record out, the dense
+  //    scheme-none block answering its absent fields.
+  let mut sb = tensors.setBuilder();
+  match tensors.addTensor[f64](sb, "solo", handleOf[f64]([1.5, -2.5], [2])) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("the solo add refused (${tensors.errMsg(e)})", false),
+  }
+  match tensors.readSet(tensors.writeSet(sb)) {
+    Ok(set) => {
+      s.isTrue("a single-entry set holds one", tensors.setLen(set) == 1);
+      let e = tensors.entryAt(set, 0);
+      s.isTrue(
+        "the solo entry keeps its name and shape",
+        tensors.entryName(e) == "solo" && shapesEq(tensors.entryShape(e), [2]),
+      );
+      s.isTrue("the solo entry keeps its count", tensors.entryCount(e) == 2);
+      s.isTrue("the dense entry's scheme is none", tensors.entryScheme(e) == tensors.SCHEME_NONE);
+      match tensors.entryScales(e) {
+        Ok(scales) => s.isTrue("the absent scales answer empty", scales.len() == 0),
+        Err(_) => s.isTrue("the absent scales refused", false),
+      }
+      match tensors.entryZeroPoints(e) {
+        Ok(zps) => s.isTrue("the absent zero points answer empty", zps.len() == 0),
+        Err(_) => s.isTrue("the absent zero points refused", false),
+      }
+    },
+    Err(e) => s.isTrue("the solo set read refused (${tensors.errMsg(e)})", false),
+  }
+
+  println(s.report());
+  s.exitCode()
+}

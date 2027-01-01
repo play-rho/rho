@@ -28,6 +28,36 @@ fn main() -> i32 {
   s.eq("continue skips to the next pass", 0, picked % 2);
   s.eq("break leaves the loop from the middle of a pass", 16, picked);
 
+  // A false condition skips the body without running it once.
+  let mut runs = 0;
+  while false {
+    runs += 1;
+  }
+  s.eq("a false condition skips the body entirely", 0, runs);
+
+  // Nested whiles: the inner continue targets the inner loop only, and
+  // the inner break leaves it for the outer pass that follows.
+  let mut outerRuns = 0;
+  let mut innerRuns = 0;
+  let mut o = 0;
+  while o < 3 {
+    o += 1;
+    outerRuns += 1;
+    let mut i = 0;
+    while i < 5 {
+      i += 1;
+      if i == 2 {
+        continue;
+      }
+      if i == 4 {
+        break;
+      }
+      innerRuns += 1;
+    }
+  }
+  s.eq("the outer loop ran once per pass", 3, outerRuns);
+  s.eq("the inner continue and break bound each pass", 6, innerRuns);
+
   println(s.report());
   s.exitCode()
 }
