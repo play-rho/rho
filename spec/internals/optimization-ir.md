@@ -873,12 +873,21 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
-  `lab/results/oir-baseline-2027-01-01.json`, re-taken after the
+  `lab/results/oir-baseline-2027-01-01-guardedface.json`, re-taken
+  after the lowering-level cures that landed since the predecessor
+  re-record — the f32 guarded-slot width cure's i64-class word, the
+  rc/lower epilogue drop spell, the ndarray pin waves' suite
+  re-spells — moved the none-level module hash on the guarded f32
+  rows while every behavioral row held green on the stale face
+  (`lab/results/oir-parity-2027-01-01-staleface.json`: 2262
+  comparisons, 0 behavioral divergences, 45 none-level hash moves x
+  both SIMD axes); the predecessor record
+  `lab/results/oir-baseline-2027-01-01.json` — itself taken after the
   guarded-inline-enum wave's byte-moving commits re-spelled every
   compilable module's bytes and the construction walk learned the
   wave's guarded release shapes (the loop-fresh rows' maybe-unwritten
-  releases and the tag-guarded bump kinds); the predecessor files
-  carry the supersededBy headers, and a face whose hash column
+  releases and the tag-guarded bump kinds) — carries the supersededBy
+  header, and a face whose hash column
   predates the normalized law migrates once through
   `tools/oir-parity-hashmigrate.mjs`). The census
   is a gate of its own: the sweep's `census-red`
@@ -921,9 +930,21 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   The hash-column migration alone cannot serve — it patches only the
   rows the face already carries, and a corpus that grew needs its
   missing rows recorded beside the change (the baseline-miss verdict's
-  own law). Until that lands, a gate red reads the face seam first:
-  the tree's optimizer itself shows zero behavior drift over the whole
-  corpus at every opt level on both SIMD axes under both engines.
+  own law). That re-record landed: the corpuswiden wave re-took the
+  face with the grown corpus and the sweep reads green against it
+  (`lab/results/oir-parity-2027-01-01-rerecord.json`: 2262
+  comparisons, 0 divergences, 0 census reds, 0 compile errors,
+  0 baseline misses — every opt level, both SIMD axes, both engines).
+  The law then caught the next wave the same way: the lowering-level
+  cures that landed after that recording moved the none-level hash on
+  the guarded f32 rows with every behavioral row green
+  (`lab/results/oir-parity-2027-01-01-staleface.json`), and the face
+  re-recorded beside them
+  (`lab/results/oir-baseline-2027-01-01-guardedface.json`). A gate red
+  reads the face seam first — the tree's optimizer itself shows zero
+  behavior drift over the whole corpus at every opt level on both SIMD
+  axes under both engines — and a face re-record beside a green
+  behavioral sweep is the standing cure.
 - **The compile-time margin is stated off the recorded retakes, by the
   records' own fields.** The standing number is the 2026-12-29
   retakes': `compile_ab.wholeCorpusRatio` reads 1.5183
@@ -1054,10 +1075,15 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   under the 8192 MiB V8 heap name it has always named.
 - **The acceptance lines.** The census line, the surface pins and the
   per-pass table hold — Decision 6 is their citation; the differential
-  gate's behavior legs hold over the whole corpus (zero drift on the
-  whole-matrix record) while its none-level byte law and its coverage
-  pin read the recorded face's one-re-record gap the bullet above
-  names; the full-suite line holds on the re-pointed fingerprint pins
+  gate holds over the whole corpus against the CURRENT recorded face —
+  the rerecord's green sweep closed the coverage and none-level gap the
+  bullet above carried (`lab/results/oir-parity-2027-01-01-rerecord.json`)
+  and the guardedface re-record answered the next staleness wave the
+  same law names (`lab/results/oir-parity-2027-01-01-staleface.json`
+  is the finding, `lab/results/oir-baseline-2027-01-01-guardedface.json`
+  the face, `lab/results/oir-parity-2027-01-01-guardedface.json` the
+  green sweep against it); the
+  full-suite line holds on the re-pointed fingerprint pins
   and the cured soak leg (the two bullets above are their record); the
   compile-margin line is stated under a named load with the quiet
   window's re-read open. The re-pointing landed — the pins hold the
