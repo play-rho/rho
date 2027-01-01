@@ -5,15 +5,15 @@
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
- * (lab/results/oir-baseline-2027-01-01-guardedface.json — the
- * 2027-01-01 re-record taken after the lowering-level cures that landed
- * since the predecessor face — the f32 guarded-slot width cure's
- * i64-class word, the rc/lower epilogue drop spell, the ndarray pin
- * waves' suite re-spells — moved the none-level module hash on the
- * guarded f32 rows while every behavioral row held green on the stale
- * face (lab/results/oir-parity-2027-01-01-staleface.json names the
- * staleness: 2262 comparisons, 0 behavioral divergences, 45 none-level
- * hash moves x 2 SIMD axes); the predecessor
+ * (lab/results/oir-baseline-2027-01-01-floatsigned.json — the
+ * 2027-01-01 re-record taken after two lanes' content landed since the
+ * guardedface face — tests/language/float-signed-zero.test.rho
+ * (1873e4eb1) grew the corpus by one program at three levels (the 6
+ * rows the guardedface face cannot carry) and c065d3fda's appended
+ * int-widths shift pins moved that suite's module bytes at every level
+ * with every behavioral digest identical — the re-record's delta is
+ * exactly those 12 rows: 6 added, 6 moving their wasmSha alone, zero
+ * removed; the predecessor
  * faces carry the supersededBy headers): the observable outputs
  * the flip-era green sweep recorded, re-taken as the tree moved — after
  * the counting cures legitimately moved the none-level RC spelling,

@@ -1,5 +1,6 @@
 {
  "date": "2027-01-01",
+ "supersededBy": "lab/results/oir-baseline-2027-01-01-floatsigned.json (the face re-recorded off the green sweep after two lanes' content landed since this recording — tests/language/float-signed-zero.test.rho (1873e4eb1) grew the corpus by one program at three levels, the 6 rows this face cannot carry, and c065d3fda's appended int-widths shift pins moved that suite's module bytes at every level; the delta against this face is exactly those 12 rows — 6 added, 6 moving their wasmSha alone with every behavioral digest (stdout/stderr/status/live/wasmtime) identical — and this file's rows are the pre-growth face)",
  "what": "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
  "adr": "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",
  "runner": "node tools/oir-parity.mjs --baseline-out lab/results/oir-baseline-2027-01-01-guardedface.json",
