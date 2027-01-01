@@ -280,9 +280,9 @@ reported-only misses, restated at the take with the fresh readings:
   `kernels/convert.*ToF32`/`*To*`): the production Into forms read
   ~2.0–2.7x on V8 against the 2.0x copy band (the f16ToF32 pair the
   mission names among them), the wasmtime legs filing wrapper-chain.
-  The design record holds the lane-arm spellings to 1.5x — the band
-  that closes the gap is the conversion lane's, so the fresh numbers
-  land as the optimization-room row's evidence.
+  The design record holds the vectorized-conversion spellings to 1.5x —
+  the band that closes the gap is the conversion arms', so the fresh
+  numbers land as the optimization-room row's evidence.
 - **rustBand** (floor 3, reported not held-on): `lab/kernels.fft-f64`
   reads ~2.0x of the Rust-wasm reference at both point counts and
   `ndarray/numeric.matmul-f32` reads ~2.8x at 64³ — both above the 1.5x

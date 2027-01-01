@@ -22,7 +22,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
  * drift from the census rows, a committed record can't go stale against
  * its own readings, a stored gap filing can't contradict the deltas it
  * was generated from, and the plant can't stop breaching. The shipped-
- * surface review verdict (item 173's acceptance, the release ledger's
+ * surface review verdict (the release ledger's
  * I10 row) is held here too: the row cites the surface it speaks of,
  * and its green fill derives from a judge-clean, tree-stamped census
  * record — the take's own judge output, never a hand-written claim.
@@ -527,8 +527,8 @@ describe("numerics: the committed records are fresh and coherent", () => {
 });
 
 describe("numerics: the shipped-surface review verdict (the release ledger's I10 row)", () => {
-  // Item 173's acceptance closes with "the shipped surface is reviewed
-  // against the design record (`spec/internals/numeric-surface.md`)".
+  // The shipped surface is reviewed
+  // against the design record (`spec/internals/numeric-surface.md`).
   // The review's verdict is a row of the release ledger
   // (docs/RELEASE-READINESS.md, row I10), never prose beside the pins,
   // and this pin holds that verdict cell to the surface it speaks of:

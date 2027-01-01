@@ -1,7 +1,7 @@
-// The CI's calibrated JS-parity fast subset — the live face of item 173's
-// CI row: "it gates where a recorded per-(engine, architecture) floor
-// exists and records otherwise, and the nightly job runs the full
-// matrix." The parity promise's numbers live in the committed census
+// The CI's calibrated JS-parity fast subset — it gates where a recorded
+// per-(engine, architecture) floor exists and records otherwise, and the
+// nightly job runs the full matrix. The parity promise's numbers live in
+// the committed census
 // record (lab/results/numerics-census.json, taken by lab/numerics/ on the
 // nightly/local cadence); this pin re-measures a small representative
 // subset of its parity rows LIVE — the same two arms the record rode,
