@@ -329,6 +329,8 @@ process.exit(0);
         ["--fixed-memory", undefined],
         ["--oom-hook", undefined],
         ["--profile", "small"],
+        ["--opt", "none"],
+        ["--features", "simd"],
       ]) {
         const args = value === undefined ? [flag] : [flag, value];
         const proc = rho("run", out, ...args);
