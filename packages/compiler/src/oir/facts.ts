@@ -1167,9 +1167,18 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
   // site-less function: no region (undefined). The composition is the same
   // fixpoint shape the through-write summary runs: each round recomputes
   // every row from the CURRENT states (a caller's own parameter region
-  // feeds its call sites' ranges), the hulls only shrink, and a round that
-  // changes nothing is the answer. A round cap freezes a sound
-  // over-approximation — every refinement was sound, so the frozen row is.
+  // feeds its call sites' ranges), and a round that changes nothing is the
+  // answer. The landing law is the soundness-critical half: a position
+  // lands only when EVERY static site constrained it in the round — one
+  // deferring site (its caller's own region still unresolved upstream)
+  // keeps the position unresolved, because the deferred hops resolve in
+  // later rounds with WIDER hulls than any partial landing could claim
+  // (a partial hull is a wrong narrow claim, not a sound one). Once
+  // landed, the hulls only shrink: the callers' landed states only
+  // narrow, so every re-hulled range narrows with them. A round cap
+  // freezes a sound over-approximation — every landed refinement was
+  // sound, and an unresolved row means anything (the consumer declines;
+  // the settle law poisons it).
   //
   // The caller-side guard comparisons narrow each site's range: the
   // dominating `if (ld < 0) return Err` on the call site's idom chain,
@@ -1383,20 +1392,28 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
    * fallback (its body never legalizes — the pass skips it whole). */
   const regionRound = (final: boolean): boolean => {
     let changed = false;
+    // The per-callee accumulation for the WHOLE round: every caller's
+    // sites hull into one row set per callee, and a position lands only
+    // when EVERY site constrained it — one deferring site (its caller's
+    // own region still unresolved upstream) keeps the position
+    // unresolved this round, because a partial hull over the constrained
+    // sites alone would claim less than the runtime values ride (the
+    // deferred hops resolve in later rounds with WIDER hulls — the
+    // multi-caller last-write class the gemm test's differential leg
+    // caught).
+    const acc = new Map<IrFunc, { rows: RegionState[]; deferred: Set<number> }>();
+    const accOf = (callee: IrFunc): { rows: RegionState[]; deferred: Set<number> } => {
+      let entry = acc.get(callee);
+      if (entry === undefined) {
+        entry = { rows: callee.params.map(() => ({ kind: "unresolved" as const })), deferred: new Set() };
+        acc.set(callee, entry);
+      }
+      return entry;
+    };
     for (const fn of module.funcs) {
       if (fn.extern !== undefined) continue;
       const state = regionStateOf(fn);
       const sub = cachedSubstrate(fn);
-      // The per-callee accumulation for this caller's sites.
-      const acc = new Map<IrFunc, RegionState[]>();
-      const accOf = (callee: IrFunc): RegionState[] => {
-        let rows = acc.get(callee);
-        if (rows === undefined) {
-          rows = callee.params.map(() => ({ kind: "unresolved" as const }));
-          acc.set(callee, rows);
-        }
-        return rows;
-      };
       /** One site's argument range for callee position `a`, or undefined
        * when the site skips the position (heap callee parameter). The
        * call's own shape is the narrowed call type; the OIR pair rides
@@ -1421,21 +1438,24 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       const applySite = (call: Extract<IrInstr, { k: "call" }>, oirOperands: OirValue[] | undefined, oirBlock: OirBlock | undefined): void => {
         const callee = fnByName.get(call.func);
         if (callee === undefined || callee.extern !== undefined) return;
-        const rows = accOf(callee);
+        const entry = accOf(callee);
         for (let a = 0; a < callee.params.length; a++) {
           if (a >= call.args.length) break;
           const arg = siteArgRange(call, callee, a, oirOperands, oirBlock);
           if (arg === undefined) continue;
-          const cur = rows[a]!;
-          if (arg.kind === "defer") continue;
+          const cur = entry.rows[a]!;
+          if (arg.kind === "defer") {
+            entry.deferred.add(a);
+            continue;
+          }
           if (arg.kind === "poison") {
-            if (cur.kind !== "poisoned") rows[a] = { kind: "poisoned" };
+            if (cur.kind !== "poisoned") entry.rows[a] = { kind: "poisoned" };
             continue;
           }
           if (cur.kind === "unresolved") {
-            rows[a] = { kind: "interval", lo: arg.lo, hi: arg.hi };
+            entry.rows[a] = { kind: "interval", lo: arg.lo, hi: arg.hi };
           } else if (cur.kind === "interval") {
-            rows[a] = { kind: "interval", lo: Math.min(cur.lo, arg.lo), hi: Math.max(cur.hi, arg.hi) };
+            entry.rows[a] = { kind: "interval", lo: Math.min(cur.lo, arg.lo), hi: Math.max(cur.hi, arg.hi) };
           }
         }
       };
@@ -1458,23 +1478,29 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
           }
         }
       }
-      // The hulls land on the callees' own states.
-      for (const [callee, rows] of acc) {
-        const calleeState = regionStateOf(callee);
-        for (let i = 0; i < rows.length && i < calleeState.length; i++) {
-          const next = rows[i]!;
-          const cur = calleeState[i]!;
-          if (regionRowDiffers(cur, next)) {
-            // The refinement must narrow: unresolved -> anything, interval
-            // -> sub-interval, poisoned never un-poisons.
-            if (
-              (cur.kind === "unresolved") ||
-              (cur.kind === "interval" && next.kind === "interval" && next.lo >= cur.lo && next.hi <= cur.hi) ||
-              (cur.kind === "interval" && next.kind === "poisoned")
-            ) {
-              calleeState[i] = next;
-              changed = true;
-            }
+    }
+    // The hulls land on the callees' own states — whole-round, the
+    // deferral law above.
+    for (const [callee, entry] of acc) {
+      const calleeState = regionStateOf(callee);
+      for (let i = 0; i < entry.rows.length && i < calleeState.length; i++) {
+        if (entry.deferred.has(i)) continue; // the position waits for its upstream
+        const next = entry.rows[i]!;
+        const cur = calleeState[i]!;
+        if (regionRowDiffers(cur, next)) {
+          // The refinement must narrow once landed: unresolved ->
+          // anything, interval -> sub-interval, poisoned never
+          // un-poisons. The first landing is the round where the
+          // position's LAST deferred upstream resolved; the hull over
+          // every site lands at once, and the later rounds only narrow
+          // it (the callers' own landed states only narrow).
+          if (
+            (cur.kind === "unresolved") ||
+            (cur.kind === "interval" && next.kind === "interval" && next.lo >= cur.lo && next.hi <= cur.hi) ||
+            (cur.kind === "interval" && next.kind === "poisoned")
+          ) {
+            calleeState[i] = next;
+            changed = true;
           }
         }
       }

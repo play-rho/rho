@@ -877,6 +877,96 @@ fn main() -> i32 {
     // fallback ranges a parameter slot only.
   });
 
+  /** The composition's MIR-fallback caller, forced onto the declined
+   * substrate the cap-class bodies ride: the injected instruction's kind
+   * names no OIR shape, so `lowerToOir` bails and the caller's sites read
+   * the MIR lists, where the lowered argument temporaries are unknown and
+   * the site contributes poison (or, for a plain parameter slot argument,
+   * a deferral to the caller's own region). */
+  const withDeclinedCaller = (src: string): ReturnType<typeof compile> => {
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const early = result.ir!.funcs.find((f) => f.name === "early")!;
+    early.body.unshift({ k: "unmodeled-probe" } as never);
+    return result;
+  };
+
+  it("hulls whole-round across callers: a later caller's wider range lands in either order", () => {
+    // The two callers' sites hull into ONE whole-round row set that lands
+    // once, so the region is the hull over every caller's range however
+    // the callers order. A per-caller landing (each caller's sites landing
+    // the callee's row as the round walks) is wrong in both orders: the
+    // narrower caller first freezes [8, 8] and the widening check refuses
+    // the wider range forever; the wider caller first lands [8, 100] and
+    // the narrowing check then accepts the narrower caller's [8, 8] as a
+    // sub-interval, shrinking the hull below the range the wide site
+    // passes. Either way the row claims less than the runtime values ride
+    // — the composed strides would price the narrow lie.
+    const leafAndCallers = (first: string, second: string): string => `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn narrowCaller(a: Array[i32]) -> i32 {
+  return leaf(a, 8);
+}
+fn wideCaller(a: Array[i32]) -> i32 {
+  return leaf(a, 100);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(128, 3);
+  print(${first}(a));
+  print(${second}(a));
+  0
+}`;
+    for (const [first, second] of [["narrowCaller", "wideCaller"], ["wideCaller", "narrowCaller"]] as const) {
+      const result = compile(leafAndCallers(first, second), { opt: "none" });
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      const facts = oirFacts(result.ir!);
+      const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+      assert.deepEqual(
+        regionPair(facts.paramValueRegionOf(leaf, 1)),
+        [8, 100],
+        `${first} first: the hull covers both callers' ranges`,
+      );
+    }
+  });
+
+  it("answers no region when a declined caller's site cannot range its argument: the poison beats the healthy site's range", () => {
+    // The same two-caller shape with the declined substrate forced onto
+    // `early`: its site's scalar argument is a fresh temp the MIR
+    // fallback cannot range — one site the chase cannot range, so the
+    // region refuses whole rather than landing the healthy caller's [8, 8]
+    // alone, which would claim leaf's k rides 8..8 at every entry while
+    // the declined caller passes its own value.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn early(a: Array[i32], k: i32) -> i32 {
+  return leaf(a, k);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(64, 3);
+  print(early(a, 100));
+  print(leaf(a, 8));
+  0
+}`;
+    const result = withDeclinedCaller(src);
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    noRegion(facts, leaf, 1, "the unrangeable site refuses the region: no partial hull lands");
+  });
+
   it("the planted-wrong-region lie is visible at the query and moves the consumer's bytes", async () => {
     // The composed walk: the true region [8, 8] prices the spelled chain
     // with stride 8; the lie plants [1, 1] — the elision fires under both
