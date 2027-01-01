@@ -2,15 +2,16 @@
  * The fast leg of the differential gate: a representative subset of the
  * corpus compiled by the one pipeline and held to the RECORDED
  * oracle face — the baseline rows of
- * lab/results/oir-baseline-2027-01-01-covstd.json (recorded off
- * the green sweep of 2027-01-01, taken after the std coverage lane's
- * three language law suites joined the corpus — math's constant bits,
- * toml's tree-refusal tags and bits' one-register aliasing law, nine
- * rows the guardedface record never carried — with every behavioral
- * row of the predecessor face holding green; the predecessor
- * lab/results/oir-baseline-2027-01-01-guardedface.json carries the
- * supersededBy header; the file's `what` block names the recording run),
- * judged on stdout bytes,
+ * lab/results/oir-baseline-2027-01-01-floatsigned.json (recorded off
+ * the green sweep of 2027-01-01, taken after two lanes' content landed
+ * since the predecessor face — tests/language/float-signed-zero.test.rho
+ * (1873e4eb1) grew the corpus by one program at three levels (the 6
+ * rows the guardedface face cannot carry) and c065d3fda's appended
+ * int-widths shift pins moved that suite's module bytes at every level
+ * with every behavioral digest identical — the re-record's delta is
+ * exactly those 12 rows: 6 added, 6 moving their wasmSha alone, zero
+ * removed; the predecessor files carry the supersededBy headers; the
+ * file's `what` block names the recording run), judged on stdout bytes,
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the
  * byte-identity fixture's enumeration, every `examples/*.rho`, every
@@ -19,7 +20,7 @@
  * dedicated parity pins — each at every opt level) over both SIMD
  * axes, with the wasmtime leg and
  * the compile-time margin, is the explicit script:
- * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01-covstd.json`
+ * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01-floatsigned.json`
  * (see that file's header for the oracle, the axes and the corpus
  * definition).
  *
@@ -56,7 +57,7 @@ import { differentialCorpus, baselineEntry, normalizedModuleHash, parityPins } f
 // bytes, never time, but a dead runner is a dead run).
 const loadSkip = loadGateSkip();
 
-const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2027-01-01-covstd.json", import.meta.url));
+const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2027-01-01-floatsigned.json", import.meta.url));
 const baseline = (() => {
   try {
     return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
@@ -66,7 +67,7 @@ const baseline = (() => {
 })();
 const baselineSkip =
   baseline === undefined
-    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2027-01-01-covstd.json) — land the differential gate's baseline record"
+    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2027-01-01-floatsigned.json) — land the differential gate's baseline record"
     : false;
 
 const corpus = loadSkip === false && baselineSkip === false ? differentialCorpus() : [];
