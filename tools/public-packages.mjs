@@ -41,6 +41,7 @@ export const PUBLIC = [
   "rho-libs/nn",
   "rho-libs/kernels",
   "rho-libs/ndarray",
+  "rho-libs/tensors",
   "lsp",
   "playground",
   "vite-plugin",

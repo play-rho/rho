@@ -84,7 +84,7 @@ describe("release metadata", () => {
   });
 
   it("publishable packages carry the metadata npm needs", () => {
-    for (const pkg of ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
+    for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       const manifest_ = manifest(pkg);
       assert.ok(manifest_.description, `packages/${pkg}: description`);
       assert.ok(manifest_.name === `@play-rho/${pkg}` || manifest_.name === `@rho-libs/${pkg.slice("rho-libs/".length)}`, `packages/${pkg}: scope name`);
@@ -150,7 +150,7 @@ describe("release metadata", () => {
   });
 
   it("internal dependencies use the workspace:^ protocol", () => {
-    for (const pkg of ["cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin"]) {
+    for (const pkg of ["cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "resolver"]) {
       const deps = manifest(pkg).dependencies ?? {};
       for (const [name, range] of Object.entries(deps)) {
         if (name.startsWith("@play-rho/")) {
@@ -170,14 +170,14 @@ describe("release metadata", () => {
   it("each publishable package's LICENSE is a copy of the root LICENSE", () => {
     const root = readFileSync(`${ROOT}LICENSE`, "utf8");
     // packages/site is private (built static files, never published) and carries no LICENSE copy.
-    for (const pkg of ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "std", "vscode", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
+    for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "vscode", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
       assert.equal(readFileSync(`${ROOT}packages/${pkg}/LICENSE`, "utf8"), root, `packages/${pkg}`);
     }
   });
 
   it("each publishable package has a README", () => {
-    for (const pkg of ["compiler", "runtime", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
-      const readme = readFileSync(`${ROOT}packages/${pkg}/README.md`, "utf8");
+  for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", ...LIBRARIES.map((lib) => `rho-libs/${lib.pkg}`)]) {
+    const readme = readFileSync(`${ROOT}packages/${pkg}/README.md`, "utf8");
       const name = pkg.startsWith("rho-libs/")
         ? `@rho-libs/${pkg.slice("rho-libs/".length)}`
         : `@play-rho/${pkg}`;
