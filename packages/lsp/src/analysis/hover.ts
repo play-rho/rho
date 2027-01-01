@@ -1090,12 +1090,29 @@ function hoverFromContext(
         if (onModuleHead(doc, word, qualifiedHead, qualifiedSegs.length === 3 ? qualifiedSegs[1] : undefined)) {
           return hoverForImportedModule(doc, writtenHeadOfSpan(doc, ctx.expr.span) ?? word, range);
         }
+        // The route the written source took: the checker's rewrite keeps the
+        // written callee's last segment's span (`lens.sum` resolves to the
+        // ident `iter.sum` spanning `sum` alone), so the written head reads
+        // backward over the dot from the segment's start. A head the
+        // document spells as the module (stem or alias) is a
+        // module-qualified reference; any other head is a receiver the
+        // checker resolved through its ext block — the sugar callee's
+        // instantiated route below.
+        const dottedHead = ((): string | undefined => {
+          if (!(ctx.expr.span.start > 0 && doc.text[ctx.expr.span.start - 1] === ".")) return undefined;
+          let end = ctx.expr.span.start - 1;
+          while (end > 0 && /[A-Za-z0-9_]/.test(doc.text[end - 1]!)) end -= 1;
+          const head = doc.text.slice(end, ctx.expr.span.start - 1);
+          return head.length > 0 ? head : undefined;
+        })();
+        const sugarResolved = dottedHead !== undefined && importedModule(doc, dottedHead) === undefined;
         const itemHover = hoverForQualifiedItem(
           doc,
-          writtenHeadOfSpan(doc, ctx.expr.span) ?? qualifiedHead,
+          qualifiedHead,
           qualifiedSegs[1]!,
           qualifiedSegs.length === 3 ? qualifiedSegs[2] : undefined,
           range,
+          sugarResolved,
         );
         if (itemHover !== null) return itemHover;
         return null;
@@ -1354,6 +1371,14 @@ function hoverForImportedModule(
  * Hover for a module-qualified item through the merged project tables:
  * `vector.helper` (a function), `vector.Point` (a type),
  * `vector.Color.Red` (a variant). Returns null outside project mode.
+ *
+ * `sugarResolved` names the route the written source took: the checker
+ * rewrites BOTH a module-qualified use (`sort.byCmp`) and a method-sugar
+ * use resolved through the receiver's ext block (`lens.sum`) into the same
+ * qualified identifier, but the written head tells them apart — a module
+ * stem (or its alias) hovers the generic as WRITTEN (the fn's own
+ * contract), while a receiver-headed sugar callee hovers the INSTANTIATED
+ * instances the call materialized.
  */
 function hoverForQualifiedItem(
   doc: AnalysisDoc,
@@ -1361,6 +1386,7 @@ function hoverForQualifiedItem(
   itemName: string,
   variantName: string | undefined,
   range: LspRange,
+  sugarResolved = false,
 ): Hover | null {
   const project = doc.project;
   if (project === undefined) return null;
@@ -1406,16 +1432,16 @@ function hoverForQualifiedItem(
         range,
       };
     }
+    const paramSpell = (p: { name: string; type: RhoType }, i: number, v?: { paramIndex: number; elem: RhoType }): string =>
+      v !== undefined && i === v.paramIndex
+        ? `${p.name}: ${formatRhoType(v.elem)}...`
+        : `${p.name}: ${formatRhoType(p.type)}`;
     const sig = project.functions.get(qualified);
     if (sig !== undefined) {
       // An overload set lists every member, one line each, the qualified
       // plain name spelled on every line (a later member's own signature
       // carries the mangled internal name). A variadic rest spells the
       // element it gathers (`rest: i32...`), the shape the source wrote.
-      const paramSpell = (p: { name: string; type: RhoType }, i: number, v?: { paramIndex: number; elem: RhoType }): string =>
-        v !== undefined && i === v.paramIndex
-          ? `${p.name}: ${formatRhoType(v.elem)}...`
-          : `${p.name}: ${formatRhoType(p.type)}`;
       const set = project.overloads.get(qualified);
       const lines =
         set !== undefined && set.length > 0
@@ -1424,6 +1450,29 @@ function hoverForQualifiedItem(
       // The declaration's doc comment (a std unit's `///` block, a project
       // module's `//` run): the same module-source scan the generic path
       // answers with, read off the imported module's own AST.
+      const hit = findAcrossEntries((ast) => findFnDecl(ast, qualified));
+      const decl = hit?.found as FnDecl | undefined;
+      const ownerEntry = hit?.owner ?? owner;
+      const docText = decl !== undefined ? moduleDocCommentAbove(ownerEntry, decl.nameSpan) : undefined;
+      return { contents: rhoMarkdown(lines.join("\n"), docMarkdown(docText)), range };
+    }
+    // A generic fn's monomorphized instances: the checker's tables key each
+    // instance the project's calls materialized under the mangled name
+    // (`iter.sum__i32`), so the plain name answers nothing and the raw
+    // declaration below would spell the type parameters as written. The
+    // sugar route spells the instances — the same substituted shapes the
+    // dot completions' details read — one line each (the overload set's
+    // shape); the module-qualified route keeps the written signature.
+    const instanceSigs: { params: { name: string; type: RhoType }[]; returnType: RhoType; variadic?: { paramIndex: number; elem: RhoType } }[] = [];
+    if (sugarResolved) {
+      for (const [key, instance] of project.functions) {
+        if (key.startsWith(`${qualified}__`)) instanceSigs.push(instance as { params: { name: string; type: RhoType }[]; returnType: RhoType; variadic?: { paramIndex: number; elem: RhoType } });
+      }
+    }
+    if (instanceSigs.length > 0) {
+      const lines = instanceSigs.map(
+        (instance) => `(function) fn ${display}(${instance.params.map((p, i) => paramSpell(p, i, instance.variadic)).join(", ")}) -> ${formatRhoType(instance.returnType)}`,
+      );
       const hit = findAcrossEntries((ast) => findFnDecl(ast, qualified));
       const decl = hit?.found as FnDecl | undefined;
       const ownerEntry = hit?.owner ?? owner;

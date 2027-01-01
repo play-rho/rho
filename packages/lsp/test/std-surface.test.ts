@@ -821,7 +821,7 @@ describe("dot completion offers the imported units' callable fns", () => {
     }
   });
 
-  it("an array receiver gets the iter fns with its element substituted; wrong first params stay out", () => {
+  it("an array receiver gets the iter fns with its element substituted", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-dotarr-"));
     declareStdDependency(dir);
     try {
@@ -854,9 +854,16 @@ describe("dot completion offers the imported units' callable fns", () => {
         /xs: Array\[string\]/,
         `the receiver's element substitutes into the shown signature: ${map.detail}`,
       );
-      assert.ok(
-        !labels.includes("iter.sum"),
-        "a fn whose first parameter is Array[i32] refuses an Array[string] receiver",
+      // The sums' zero-of-T merge made iter.sum generic over Zero + Add
+      // (the string zero is ""), so the Array[string] receiver takes it —
+      // the pre-merge concrete Array[i32] spelling refused it, and the
+      // element substitution reads the same on both faces.
+      assert.ok(labels.includes("iter.sum"), `the generic sum surfaces: ${labels.join(", ")}`);
+      const sum = items.find((item) => item.label === "iter.sum")!;
+      assert.match(
+        sum.detail ?? "",
+        /xs: Array\[string\]/,
+        `the receiver's element substitutes into sum's signature: ${sum.detail}`,
       );
       assert.ok(
         !labels.some((label) => label.startsWith("math.")),
@@ -894,9 +901,18 @@ describe("dot completion offers the imported units' callable fns", () => {
         position: after(source, "s."),
       }) as CompletionItem[];
       const labels = items.map((item) => item.label);
+      // The scalar trio collapsed to one generic walk per name over the
+      // ordering trait: string is Cmp (text.compare), so min/max/clamp take
+      // a string receiver now — and every concrete f64-taking math fn still
+      // refuses it.
+      assert.deepEqual(
+        labels.filter((label) => label.startsWith("math.")),
+        ["math.min", "math.max", "math.clamp"],
+        `the Cmp-generic trio takes a string receiver, the f64 fns refuse it: ${labels.join(", ")}`,
+      );
       assert.ok(
-        !labels.some((label) => label.startsWith("math.")),
-        `the f64-taking math fns refuse a string receiver: ${labels.join(", ")}`,
+        !labels.includes("math.sqrt"),
+        "a concrete f64-taking fn refuses a string receiver",
       );
       assert.ok(
         !labels.includes("text.isAsciiDigit"),
