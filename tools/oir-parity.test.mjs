@@ -45,6 +45,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadGateSkip } from "./load-gate.mjs";
 import { compileProject } from "../packages/compiler/dist/src/index.js";
+import { PIPELINE_PASSES } from "../packages/compiler/dist/src/pipeline.js";
+import { walkInstrs } from "../packages/compiler/dist/src/irwalk.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { differentialCorpus, baselineEntry, normalizedModuleHash, parityPins } from "./oir-parity.mjs";
@@ -371,6 +373,47 @@ describe("the differential gate's self-test (a planted regression reds)", () => 
     const verdict = await baselineEntry(entryOf(label), "on", undefined, planted);
     assert.equal(verdict.class, "divergence", `moved none-level bytes must red the gate: ${verdict.class}`);
     assert.equal(verdict.kind, "none-level-bytes");
+  });
+});
+
+describe("the differential gate's planted-pass regression (a real bug in a moved pass reds)", () => {
+  // The self-test above corrupts the RECORDED face to prove the
+  // comparison path reds on each observable kind. This one plants a real
+  // bug into a moved pass's registry entry — the constprop/GVN driver —
+  // and compiles a corpus slice through the sabotaged pipeline: the
+  // pass's window mis-folds every integer addition into a subtraction
+  // (same type, same operands, same RC class — purely a wrong answer,
+  // exactly the shape a fold regression carries). The recorded oracle
+  // face is untouched, so the moved observable must answer `divergence`
+  // — a regression inside a substrate pass cannot ride through the
+  // differential as ok. The registry entry is restored in `finally`, and
+  // the same label rides the gate green again on the restored pass.
+  it("a planted mis-fold in oir-constprop reds the gate", { skip: baselineSkip || loadSkip }, async () => {
+    const descriptor = PIPELINE_PASSES.find((p) => p.name === "oir-constprop");
+    assert.ok(descriptor !== undefined, "the oir-constprop descriptor must be in the pass registry");
+    const original = descriptor.run;
+    descriptor.run = (ctx) => {
+      original(ctx);
+      for (const fn of ctx.module.funcs) {
+        walkInstrs(fn.body, (instr) => {
+          if (instr.k === "binop" && instr.op === "add" && instr.wasm === "i32") {
+            instr.op = "sub";
+          }
+        });
+      }
+    };
+    try {
+      const verdict = await baselineEntry(entryOf("examples/loops.rho@speed"), "on", undefined, baseline);
+      assert.equal(
+        verdict.class,
+        "divergence",
+        `a planted pass bug must red the gate: ${verdict.class}${verdict.kind ? ` (${verdict.kind})` : ""} — ${verdict.detail}`,
+      );
+    } finally {
+      descriptor.run = original;
+    }
+    const restored = await baselineEntry(entryOf("examples/loops.rho@speed"), "on", undefined, baseline);
+    assert.equal(restored.class, "ok", `the restored pass must ride the gate green again: ${restored.class}`);
   });
 });
 

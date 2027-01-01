@@ -897,11 +897,18 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   conversion census (`packages/compiler/test/bail-census.test.ts`)
   holds the zero-decline law over the previously-bailing shapes — a
   new decline cannot hide inside an already-pinned reason. The gate tests
-  itself: `tools/oir-parity.test.mjs`'s planted-regression describe
-  corrupts each recorded observable in turn — the stdout digest, the
-  exit status, the exit leak count, the none-level module hash — and
-  holds the same comparison path the gate runs to answer `divergence`
-  with that kind.
+  itself two ways: `tools/oir-parity.test.mjs`'s planted-regression
+  describe corrupts each recorded observable in turn — the stdout
+  digest, the exit status, the exit leak count, the none-level module
+  hash — and holds the same comparison path the gate runs to answer
+  `divergence` with that kind; and its planted-pass describe plants a
+  real mis-fold into a moved pass's registry entry (the constprop/GVN
+  driver's `run`: every i32 `add` in the pass's window re-spells to
+  `sub` after the pass's own work) and compiles a corpus slice through
+  the sabotaged pipeline against the untouched recorded face — the
+  verdict answers `divergence`, and the restored pass rides green
+  again. A regression inside a substrate pass cannot ride through the
+  differential as ok.
 - **The recorded face is one re-record behind the tree, and the gap
   reads at the face seam, not the compiler seam.** The whole-matrix
   sweep on the tree reds 137 none-level byte rows
