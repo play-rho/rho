@@ -66,6 +66,7 @@ import {
   StructType,
   constArgText,
   ConstArgValue,
+  constRecoveryValue,
   displayTypeName,
   isFormattable,
   layoutEnumVariants,
@@ -1207,13 +1208,22 @@ return class extends Base {
     for (const name of constCtx.names) {
       if (!constPins.has(name)) {
         const c = decl.constParams?.find((p) => p.name === name);
-        const scalar = c !== undefined ? typeName(this.resolveTypeExpr(c.type)) : "i32";
+        // The declaration walk already refused a non-scalar const type, so
+        // the quiet prim narrow holds; a (reported) non-scalar recovers on
+        // i32 like the type parameters above.
+        const resolved = c !== undefined ? this.resolveTypeExpr(c.type) : undefined;
+        const scalarType = resolved !== undefined && resolved.kind === "prim" ? resolved : this.ctx.i32;
         this.error(
-          `const parameter '${name}' has no argument at this call — a constant is never inferred: pass it in the list, '${decl.name}[..., ${name}: ${scalar}, ...](...)' spells the shape (write the value, not the parameter)`,
+          `const parameter '${name}' has no argument at this call — a constant is never inferred: pass it in the list, '${decl.name}[..., ${name}: ${typeName(scalarType)}, ...](...)' spells the shape (write the value, not the parameter)`,
           expr.span,
           "E0226",
         );
-        constPins.set(name, { type: this.ctx.i32, value: 0 });
+        // The recovery pin rides the parameter's own family at its lawful
+        // carry value: the instance's signature re-resolves its `[T; N]`
+        // lengths against this pin, and a 0-length fold would report the
+        // declaration's own spelling as its own refusal — the call's E0226
+        // above is the diagnostic.
+        constPins.set(name, { type: scalarType, value: constRecoveryValue(scalarType) });
       }
     }
 

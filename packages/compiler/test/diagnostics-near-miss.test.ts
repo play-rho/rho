@@ -219,3 +219,160 @@ describe("diagnostics near-miss: the one-token-off shapes beside each raise", ()
     );
   });
 });
+
+/**
+ * The 2027 audit's round: the user-facing rows the first ten left out — the
+ * import families, the float literal fit, the comptime and const-generic
+ * laws, and the mutability/capture/drop trio — each with its trigger and the
+ * legal shapes beside it. The near-miss here is the same law as above: the
+ * one-token-off program compiles and the code stays silent.
+ */
+describe("diagnostics near-miss, round two: the 2027 audit's thin rows", () => {
+  it("E0201 unresolved-import: the same path answers at every candidate-law shape beside the refusal", () => {
+    // The trigger: no location the candidate law searches holds the module
+    // (beside the importing file, and under the named dependency's root).
+    const trigger = checkProject('import "geom/vec";\nfn main() -> i32 { 0 }', {
+      path: "/proj/src/main.rho",
+      scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
+      resolve: () => null,
+    });
+    assert.ok(
+      trigger.diagnostics.some((d) => d.code === "E0201"),
+      `expected E0201 in: ${JSON.stringify(trigger.diagnostics.map((d) => [d.code, d.message]))}`,
+    );
+    // Near-miss one: the file module beside the importing file answers.
+    missesInProject(
+      'import "util";\nfn main() -> i32 { let v = util.sum(1); 0 }',
+      "E0201",
+      { "util.rho": "pub fn sum(x: i32) -> i32 { x }" },
+    );
+    // Near-miss two: the directory module answers.
+    missesInProject(
+      'import "util";\nfn main() -> i32 { let v = util.total(1); 0 }',
+      "E0201",
+      { "util/mod.rho": "pub fn total(x: i32) -> i32 { x }" },
+    );
+    // Near-miss three: the named dependency's root answers.
+    const viaDep = checkProject('import "geom/vec";\nfn main() -> i32 { let v = vec.sum(1); 0 }', {
+      path: "/proj/src/main.rho",
+      scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
+      resolve: (candidate: string) =>
+        candidate === "/proj/vendor/geom/vec.rho" ? "pub fn sum(x: i32) -> i32 { x }" : null,
+    });
+    const hit = viaDep.diagnostics.find((d) => d.code === "E0201");
+    assert.ok(hit === undefined, `expected no E0201, found: ${hit?.message}`);
+    assert.equal(
+      viaDep.ok,
+      true,
+      `the near-miss must compile, it refused: ${JSON.stringify(viaDep.diagnostics.map((d) => `[${d.code}] ${d.message}`))}`,
+    );
+  });
+
+  it("E0206 ambiguous-imported-trait: one owner, and the qualified spelling, each name one trait", () => {
+    // The trigger: two imported modules each declare a pub trait 'Tr', and
+    // the impl header spells it bare.
+    const files = {
+      "a.rho": "pub trait Tr { fn a(self) -> i32; }",
+      "b.rho": "pub trait Tr { fn b(self) -> i32; }",
+    };
+    const trigger = checkProject(
+      'import "a";\nimport "b";\nstruct Local { v: i32 }\nimpl Tr for Local { fn a(self) -> i32 { return self.v; } }\nfn main() -> i32 { return 0; }',
+      { resolve: (candidate: string) => (files as Record<string, string>)[candidate] ?? null },
+    );
+    assert.ok(
+      trigger.diagnostics.some((d) => d.code === "E0206"),
+      `expected E0206 in: ${JSON.stringify(trigger.diagnostics.map((d) => [d.code, d.message]))}`,
+    );
+    // Near-miss one: a single owner declares the name — the bare spelling
+    // names one trait and the impl registers.
+    missesInProject(
+      'import "a";\nstruct Local { v: i32 }\nimpl Tr for Local { fn a(self) -> i32 { return self.v; } }\nfn main() -> i32 { return 0; }',
+      "E0206",
+      { "a.rho": files["a.rho"]! },
+    );
+    // Near-miss two: the same two imports, the qualified spelling — the cure
+    // the refusal itself names.
+    missesInProject(
+      'import "a";\nimport "b";\nstruct Local { v: i32 }\nimpl a.Tr for Local { fn a(self) -> i32 { return self.v; } }\nfn main() -> i32 { return 0; }',
+      "E0206",
+      files,
+    );
+  });
+
+  it("E0209 float-literal-fit: the boundary values each width holds never raise it", () => {
+    raises("fn main() -> i64 { let x: f64 = 1e999; 0 }", "E0209");
+    // The f32 face: a literal that fits f64 but not its own width.
+    raises("fn main() -> i64 { let x: f32 = 1e60f32; 0 }", "E0209");
+    // Near-misses: f64's largest finite value and smallest non-zero
+    // magnitude compile, and the f32 ceiling holds.
+    misses("fn main() -> i64 { let x: f64 = 1.7976931348623157e308; 0 }", "E0209");
+    misses("fn main() -> i64 { let x: f64 = 5e-324; 0 }", "E0209");
+    misses("fn main() -> i64 { let x: f32 = 3.4e38f32; 0 }", "E0209");
+  });
+
+  it("E0212 comptime-eval: the pure source callee the compile holds evaluates clean", () => {
+    // The trigger: an extern — a body the compile does not hold.
+    raises('extern "rho_clock" fn now() -> f64;\nconst T: f64 = comptime now();\nfn main() -> i32 { 0 }', "E0212");
+    // Near-miss: the same prefix over a pure source function folds.
+    misses("fn sq(x: i32) -> i32 { x * x }\nconst T: i32 = comptime sq(7);\nfn main() -> i32 { T }", "E0212");
+  });
+
+  it("E0213 const-generic-argument: the literal and the const item fill the slot, the runtime binding refuses", () => {
+    const decl = "struct Row[const N: i32] { xs: [f64; N] }\n";
+    raises(
+      decl + "fn main() -> i32 {\n  let n = 4;\n  let r: Row[n] = Row { xs: [0.0; 4] };\n  return 0;\n}",
+      "E0213",
+    );
+    misses(decl + "fn main() -> i32 {\n  let r: Row[3] = Row { xs: [0.0; 3] };\n  return 0;\n}", "E0213");
+    misses(
+      decl + "const W: i32 = 2;\nfn main() -> i32 {\n  let r: Row[W] = Row { xs: [0.0; 2] };\n  return 0;\n}",
+      "E0213",
+    );
+  });
+
+  it("E0217 mut-self-law: the same push over a 'let mut' binding rides", () => {
+    raises("fn main() -> i32 { let xs = Array.new[i32](); xs.push(1); 0 }", "E0217");
+    misses("fn main() -> i32 { let mut xs = Array.new[i32](); xs.push(1); 0 }", "E0217");
+  });
+
+  it("E0218 unboxed-twin-write: the round-trip place is the supported mutation", () => {
+    const decl = "struct Point { x: i32, y: i32 }\n";
+    raises(
+      decl +
+        "fn main() -> i32 {\n  let mut a: Array[Point] = Array.new();\n  a.push(Point { x: 1, y: 2 });\n  let mut p = a[0];\n  p.x = 5;\n  return 0;\n}",
+      "E0218",
+    );
+    misses(
+      decl +
+        "fn main() -> i32 {\n  let mut a: Array[Point] = Array.new();\n  a.push(Point { x: 1, y: 2 });\n  a[0].x = 5;\n  return a[0].x;\n}",
+      "E0218",
+    );
+  });
+
+  it("E0230 closure-capture-error: the per-iteration copy is the legal shape", () => {
+    const decl = "struct Point { x: i32 }\n";
+    raises(
+      decl +
+        "fn main() -> i32 {\n  let xs = Point { x: 1 };\n  let mut total = 0;\n  for i in 0..3 {\n    let f = fn() -> i32 { return xs.x; };\n    total += f();\n  }\n  return total;\n}",
+      "E0230",
+    );
+    misses(
+      decl +
+        "fn main() -> i32 {\n  let xs = Point { x: 1 };\n  let mut total = 0;\n  for i in 0..3 {\n    let snap = xs;\n    let f = fn() -> i32 { return snap.x; };\n    total += f();\n  }\n  return total;\n}",
+      "E0230",
+    );
+  });
+
+  it("E0233 drop-impl-law: the heap struct carries the hook, the value struct refuses it", () => {
+    const hook = "impl Drop for Point {\n  fn drop(mut self) {\n    println(\"gone\");\n  }\n}\n";
+    raises("value struct Point { x: i32 }\n" + hook + "fn main() -> i32 { 0 }", "E0233");
+    misses("struct Point { x: i32 }\n" + hook + "fn main() -> i32 { 0 }", "E0233");
+  });
+
+  it("E0001/E0006: the closed comment and the closed string are the ordinary shapes", () => {
+    raises("fn main() -> i32 { /* } 0", "E0001");
+    misses("fn main() -> i32 { /* closed */ 0 }", "E0001");
+    raises('fn main() -> i32 { let s = "abc; 0 }', "E0006");
+    misses('fn main() -> i32 { let s = "abc"; 0 }', "E0006");
+  });
+});

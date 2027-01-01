@@ -432,6 +432,21 @@ export function constArgText(v: ConstArgValue): string {
 }
 
 /**
+ * The value an unpinned const parameter recovery-binds to when a refusal has
+ * already named the real problem and the instantiation must still form: one
+ * lawful carry value of the parameter's own family (1, `true`, `'a'`), never
+ * 0 — a fixed-array length folds against this binding inside the recovered
+ * instantiation, and 0 would fold one into the zero-length refusal (E0213)
+ * the recovery must not earn. The honest diagnostic is the one that sent the
+ * walk here.
+ */
+export function constRecoveryValue(type: PrimType): number | bigint | boolean {
+  if (type.name === "bool") return true;
+  if (type.name === "char") return 97;
+  return 1;
+}
+
+/**
  * Whether a primitive names a family a `const` parameter may declare: the
  * integer widths (every value identity is the bit pattern) plus `bool` and
  * `char`. Floats refuse (a float's bit pattern is not its value — the same

@@ -954,7 +954,6 @@ fn main() -> i32 {
 
 ```text
 main.rho:4:14: error[E0213]: the type arguments of 'Row': 'n' names no constant here — the slot fills 'N', a const parameter of 'Row', and takes a constant expression: a literal, a const item, or arithmetic over those (E0213)
-main.rho:1:38: error[E0213]: the fixed-array length: the name 'N' (it names no constant in scope) — a const argument must be a literal of the parameter's scalar type, a const item, a const parameter of the enclosing declaration, or an arithmetic expression over those (E0213)
 ```
 
 <a id="E0214"></a>
@@ -2830,7 +2829,7 @@ main.rho:8:5: warning[W0008]: 'Option.None' resolves to the same constructor as 
 
 a local binding named like an imported module — the fixed resolution order answers a local binding first, so the file's later `mod.` chains read the binding
 
-**Cause.** a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import "json.rho"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use
+**Cause.** a binding declares a name one of the file's imports binds (`let json = json.parse(s)` under `import "json"`), and a later `json.` chain in the same file silently reads the binding, not the module — `.` resolves a local binding before any type or module, so the shadow changes the meaning of every later qualified use
 
 **Fix.** import the module under an alias and spell its uses through the alias ('import "json" as jsonMod'), or rename the binding
 

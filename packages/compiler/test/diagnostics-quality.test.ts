@@ -670,6 +670,55 @@ describe("corpus: one diagnostic per root cause", () => {
     );
   });
 
+  it("a generic-struct literal missing its annotation reports once — the declaration never re-reports its own const parameter", () => {
+    // The unpinned const parameter used to ride the recovery instantiation:
+    // the field type `[f64; N]` re-resolved with no binding and the
+    // declaration's own spelling re-reported as 'the name N (it names no
+    // constant in scope)' (E0213 at the declaration) — a false accusation of
+    // code the user wrote right. The literal now degrades to error and the
+    // honest annotation refusal is the one diagnostic.
+    const source =
+      "struct Row[const N: i32] { xs: [f64; N] }\nfn main() -> i32 { let r = Row { xs: [0.0; 4] }; return 0; }";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    const errors = result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `one error only: ${JSON.stringify(result.diagnostics)}`);
+    assert.equal(errors[0]!.code, "E0226");
+    assert.ok(errors[0]!.message.includes("add a type annotation"), errors[0]!.message);
+    assert.ok(
+      !result.diagnostics.some((d) => d.code === "E0213"),
+      `no declaration-site re-report: ${JSON.stringify(result.diagnostics)}`,
+    );
+    // The same law where the annotation itself refused: the slot refusal and
+    // the annotation's own E0226 recovery name the two real facts; the
+    // declaration stays out of it.
+    const brokenAnnotation =
+      "struct Row[const N: i32] { xs: [f64; N] }\nfn main() -> i32 { let n = 4; let r: Row[n] = Row { xs: [0.0; 4] }; return 0; }";
+    const broken = compile(brokenAnnotation);
+    assert.equal(broken.ok, false);
+    assert.ok(broken.diagnostics.some((d) => d.code === "E0213" && d.message.includes("names no constant here")));
+    assert.ok(
+      !broken.diagnostics.some((d) => d.code === "E0213" && d.message.includes("fixed-array length")),
+      `no fixed-array-length re-report: ${JSON.stringify(broken.diagnostics)}`,
+    );
+  });
+
+  it("a const parameter with no argument at the call never turns into the declaration's own length refusal", () => {
+    // The recovery pin used to carry 0: the instance signature re-resolved
+    // `[f64; N]` with it and folded one zero-length refusal (E0213) onto the
+    // declaration's legal spelling. The pin now rides the parameter's own
+    // family at a lawful value, so the call's two honest E0226 voices are
+    // the whole report.
+    const source =
+      "fn take[const N: i32](xs: [f64; N]) -> f64 { xs[0] }\nfn main() -> i32 { let v = take([0.0, 1.0]); return 0; }";
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    for (const d of result.diagnostics) {
+      assert.equal(d.code, "E0226", `no E0213 cascade: ${JSON.stringify(result.diagnostics)}`);
+    }
+    assert.ok(result.diagnostics.some((d) => d.message.includes("has no argument at this call")));
+  });
+
   // The open-expectation carrier: a light `=>` closure argument whose
   // parameter types cannot be derived BECAUSE the call carrying it was
   // already refused registers its parameter sites as open expectations keyed
