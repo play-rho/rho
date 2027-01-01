@@ -102,7 +102,7 @@ Two structural facts fall out of the dup/drop columns:
    their cost is the constructions (129-193 per frame) plus the walk
    itself, which is what the sim legs delete.
 
-## The walls (V8, min-of-12 interleaved, churn-guarded; loadavg 49-63 — parallel lanes on the machine, so absolute walls are provisional and only within-record ratios are claims)
+## The walls (V8, min-of-12 interleaved, churn-guarded; loadavg 49-63 — parallel jobs on the machine, so absolute walls are provisional and only within-record ratios are claims)
 
 Committed run (`lab/results/arena-probe.json`):
 
@@ -221,7 +221,7 @@ checksum is the bit-identity proof):
 | census-today (`lab/arena/today-structs.rho`) | 1.136 | 0.832 | 0.732 | 256,000 -> 0 | 257,000 -> 1,000 |
 | census-reuse (`lab/arena/reuse-structs.rho`) | 0.504 | 0.136 | 0.270 | 256,000 -> 0 | 256,001 -> 1 |
 
-Recorded 2026-12-22 (Apple M4 Pro, node v26, load_1m 8.3 — parallel lanes
+Recorded 2026-12-22 (Apple M4 Pro, node v26, load_1m 8.3 — parallel jobs
 on the box, so absolute walls are provisional and the within-record ratios
 are the claims; every round's own verdict read on-faster on both kernels).
 The 256k retains + 256k releases per run the probe named are gone on both

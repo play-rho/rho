@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The compile-time cure's A/B composer: reads the lane's BEFORE and AFTER
+ * The compile-time cure's A/B composer: reads the BEFORE and AFTER
  * phase-profile records (lab/ctime-profile.mjs's schema, same corpus, same
  * harness, same machine class) and writes the cure record — the ratio form
  * (per program per phase, the pipeline's interior per pass, the corpus
@@ -8,10 +8,11 @@
  * verification faces carried beside the numbers.
  *
  * The comparison class: BOTH sides ride the profile harness's loaded-window
- * form (the lane runs beside other lanes; the min across interleaved rounds
- * is the load-robust estimator on each side and the RANKING and the ratio
- * are same-harness, same-day, same-machine-class readings — a cross-lane
- * noise floor rides both sides equally; the record names each side's
+ * form (the profile runs beside the machine's other work; the min across
+ * interleaved rounds is the load-robust estimator on each side and the
+ * RANKING and the ratio are same-harness, same-day, same-machine-class
+ * readings — a same-machine noise floor rides both sides equally; the
+ * record names each side's
  * loadavg readings so the reader can judge). No record here judges a
  * quiet-window absolute wall; the quiet re-take is the walls ledger's
  * retake command.

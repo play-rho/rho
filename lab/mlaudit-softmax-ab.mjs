@@ -3,7 +3,7 @@
  * Interleaved A/B for the fused stable softmax cure
  * (lab/results/mlaudit-softmax-ab.json).
  *
- * The mlaudit lane's ndarray cure added `numeric.softmax`/`logSoftmax` —
+ * The mlaudit ndarray cure added `numeric.softmax`/`logSoftmax` —
  * the stable max-shifted axis walk in one pass. Before it, the
  * classifier head spelled the composition by hand: maxAxis (keepdims),
  * sub, exp, sumAxis (keepdims), div — five walks and four temporaries

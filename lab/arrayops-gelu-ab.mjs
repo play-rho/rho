@@ -3,7 +3,7 @@
  * Interleaved A/B for the fused gelu activation row
  * (lab/results/arrayops-gelu-ab.json).
  *
- * The arrayops lane's ndarray cure added `numeric.gelu` (and `silu`) —
+ * The arrayops ndarray cure added `numeric.gelu` (and `silu`) —
  * one fused walk, one read and one write per cell. Before it, the
  * activation had to be spelled as a composition over the surface: two
  * scalar muls, an `exp`-class callback map and an add — five walks and

@@ -33,7 +33,7 @@ The split, per engine per kernel:
 
 Engines are interleaved inside every round (the starting engine rotates
 round to round), the record keeps the min across rounds per metric, and
-`loadavg` rides the record — the machine may carry parallel lanes while a
+`loadavg` rides the record — the machine may carry parallel builds while a
 run happens, and mins across interleaved rounds are the honest floor under
 that load. The tool asserts values only (checksums, zero live heap
 objects) and never wall-clock; it exits 0 with any engine set.
