@@ -82,10 +82,11 @@ describe("the whole-heap reset in the web glue", () => {
       assert.ok(view instanceof Uint8Array, "the blob result is a live view");
       assert.equal(view.byteLength, 1);
       assert.equal(view[0], 65);
-      // The pair() ring leaks by design (2 Nodes + 2 Some wrappers); the
-      // held blob adds one more live object.
+      // The pair() ring leaks by design (2 Nodes — the Option payload rides
+      // the niche repr, so no wrapper boxes); the held blob adds one more
+      // live object.
       assert.equal(m.pair(), 2);
-      assert.equal(m.liveObjects(), 5);
+      assert.equal(m.liveObjects(), 3);
       assert.throws(
         () => m.reset(),
         (err) => {
@@ -98,13 +99,13 @@ describe("the whole-heap reset in the web glue", () => {
       // Released, the reset goes through: the ring drops (the counter reads
       // zero) and the answer is the exact dropped count.
       m.release(view);
-      assert.equal(m.reset(), 4);
+      assert.equal(m.reset(), 2);
       assert.equal(m.liveObjects(), 0);
       // A rewound allocator keeps working: the leak rebuilds and the next
       // reset answers it again.
       assert.equal(m.pair(), 2);
-      assert.equal(m.liveObjects(), 4);
-      assert.equal(m.reset(), 4);
+      assert.equal(m.liveObjects(), 2);
+      assert.equal(m.reset(), 2);
       assert.equal(m.liveObjects(), 0);
     }));
 
@@ -155,7 +156,7 @@ describe("the whole-heap reset in the web glue", () => {
       // survivors with the rewind.
       assert.equal(m.pair(), 2);
       assert.deepEqual(m.trapState(), { kind: 0, leaked: 0 });
-      assert.equal(m.reset(), state.leaked + 4, "the reset drops the trap's survivors and pair()'s ring");
+      assert.equal(m.reset(), state.leaked + 2, "the reset drops the trap's survivors and pair()'s ring");
       assert.equal(m.liveObjects(), 0);
     }));
 

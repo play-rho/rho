@@ -85,14 +85,15 @@ describe("rho run --mem-report", () => {
       const run = rho("run", file, "--mem-report");
       // Leaks fail by default; the report rides the failing run.
       assert.equal(run.status, 1);
-      assert.match(run.stderr, /leaked — 4 live objects alive at exit/);
+      assert.match(run.stderr, /leaked — 2 live objects alive at exit/);
       assert.match(
         run.stderr,
-        /mem report: 6 allocations, 2 deallocations, 4 live objects, 64 live bytes \(high-water 80\), 1 page/,
+        /mem report: 2 allocations, 0 deallocations, 2 live objects, 32 live bytes \(high-water 32\), 1 page/,
       );
-      // The histogram line names the class holding the leaks: four 16-byte
-      // blocks — class 0 in the ladder.
-      assert.match(run.stderr, /class 16 B: 4/);
+      // The histogram line names the class holding the leaks: two 16-byte
+      // blocks — the Option payload rides the niche repr, so the cycle is
+      // the two Node objects alone.
+      assert.match(run.stderr, /class 16 B: 2/);
     }));
 
   it("a clean run names no class (every class empty)", () =>

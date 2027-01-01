@@ -134,17 +134,18 @@ describe("the leak exit check (leaks fail by default)", () => {
       const result = rhoIn(dir, "test", "cycle.test.rho");
       assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.deepEqual(result.stdout.split("\n"), [
-        "✘ cycle — two nodes linked through an Option payload — 4 live objects at exit at cycle.test.rho:4:15",
+        "✘ cycle — two nodes linked through an Option payload — 2 live objects at exit at cycle.test.rho:4:15",
         "0 passed, 1 failed",
         "",
       ]);
-      // The report prints under the failing verdict, indented: the two
-      // Node rows' sites are the two struct literals — the pair the fix
-      // note's weak-reference remedy addresses.
+      // The report prints under the failing verdict, indented: the Node
+      // row's sites are the two struct literals — the pair the fix note's
+      // weak-reference remedy addresses. The Option payload rides the
+      // niche repr (the reference stores in the field, no wrapper box), so
+      // the cycle is the two nodes and nothing else.
       assert.deepEqual(result.stderr.split("\n"), [
-        "  leak report: 4 live objects at exit",
+        "  leak report: 2 live objects at exit",
         "    2 × Node (allocated at cycle.test.rho:4, cycle.test.rho:5)",
-        "    2 × Option[Node] (allocated at cycle.test.rho:6, cycle.test.rho:7)",
         "  leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off",
         "",
       ]);
@@ -158,10 +159,9 @@ describe("the leak exit check (leaks fail by default)", () => {
       assert.equal(run.status, 1, run.stderr);
       assert.equal(run.stdout, "", "a failed run prints no return value");
       assert.deepEqual(run.stderr.split("\n"), [
-        `error: '${file}' leaked — 4 live objects alive at exit (a run that leaks fails by default)`,
-        "leak report: 4 live objects at exit",
+        `error: '${file}' leaked — 2 live objects alive at exit (a run that leaks fails by default)`,
+        "leak report: 2 live objects at exit",
         `  2 × Node (allocated at ${file}:3, ${file}:4)`,
-        `  2 × Option[Node] (allocated at ${file}:5, ${file}:6)`,
         "leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off",
         "",
       ]);
@@ -231,7 +231,11 @@ describe("the leak exit check (leaks fail by default)", () => {
       writeFileSync(join(dir, "ring.test.rho"), DAEMON_RING);
       const on = rhoIn(dir, "test", "ring.test.rho");
       assert.equal(on.status, 1, on.stdout + on.stderr);
-      assert.match(on.stdout, /6 live objects at exit at ring\.test\.rho:8:\d+/);
+      // The niche repr's face: the ring's middle blocks drop when the
+      // anchor's fields re-point, so the leak is the last ring pair — two
+      // Block objects — and the verdict rides the first row's site (the
+      // anchor's literal).
+      assert.match(on.stdout, /2 live objects at exit at ring\.test\.rho:4:\d+/);
 
       mkdirSync(join(dir, "src"), { recursive: true });
       writeFileSync(join(dir, "src", "main.rho"), DAEMON_RING.replace(/^\/\/ title:.*\n/m, ""));
@@ -327,8 +331,8 @@ describe("the leak exit check (leaks fail by default)", () => {
       assert.equal(fail.status, 1, fail.stderr);
       // A prebuilt module carries no alloc log here, so the report degrades
       // to the bare count and names the build flags.
-      assert.match(fail.stderr, /error: 'plain\.wasm' leaked — 4 live objects alive at exit/);
-      assert.match(fail.stderr, /leak report: 4 live objects at exit — the module carries no allocation log/);
+      assert.match(fail.stderr, /error: 'plain\.wasm' leaked — 2 live objects alive at exit/);
+      assert.match(fail.stderr, /leak report: 2 live objects at exit — the module carries no allocation log/);
       assert.ok(!fail.stderr.includes("main.rho"), fail.stderr);
     }));
 

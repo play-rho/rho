@@ -91,11 +91,10 @@ const TRAP_BODY = "at tests/trap.test.rho:7:3";
  * The leak family's evidence: the exit check's verdict line and the full
  * report — the type and the allocation site per object, the fix note last.
  */
-const LEAK_REASON = "4 live objects at exit at tests/leak.test.rho:12:15";
+const LEAK_REASON = "2 live objects at exit at tests/leak.test.rho:12:15";
 const LEAK_REPORT = [
-  "leak report: 4 live objects at exit",
+  "leak report: 2 live objects at exit",
   "  2 × Node (allocated at tests/leak.test.rho:12, tests/leak.test.rho:13)",
-  "  2 × Option[Node] (allocated at tests/leak.test.rho:14, tests/leak.test.rho:15)",
   "leak fix: break the cycle with a weak reference — store 'Weak.new(x)', read it back with '.upgrade()' — or drop every owner before main returns; '[build] allow-leaks = true' turns this check off",
 ].join("\n");
 

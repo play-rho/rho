@@ -1,7 +1,7 @@
 /**
  * Black-box tests of `rho run --leak-report`: the host reads the alloc-log
  * side table after `main` returns and prints the histogram to stderr — one
- * line per leaked type, `2 × Node (allocated at main.rho:6, main.rho:7)` —
+ * line per leaked type, `2 × Node (allocated at main.rho:3, main.rho:4)` —
  * resolving every site offset against the source it compiled. A clean run
  * prints nothing extra; a module without the log names the build flags;
  * `--wasmtime` cannot read the table, so the pair refuses. The leak exit
@@ -97,18 +97,16 @@ fn main() -> i32 {
       // The hooks never ran: no "dropped" output ever prints. The leaking
       // run fails, so its quiet return value never prints either.
       assert.equal(run.stdout, "", run.stdout);
-      assert.ok(run.stderr.includes(`error: '${file}' leaked — 4 live objects alive at exit`), run.stderr);
-      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
+      assert.ok(run.stderr.includes(`error: '${file}' leaked — 2 live objects alive at exit`), run.stderr);
+      assert.ok(run.stderr.includes("leak report: 2 live objects at exit"), run.stderr);
       assert.ok(
         /2 × Node \[Drop\] \(allocated at .*main\.rho:8, .*main\.rho:9\)/.test(run.stderr),
         run.stderr,
       );
-      // The Option payloads carry no hook: their rows stay unmarked.
-      assert.ok(
-        /2 × Option\[Node\] \(allocated at /.test(run.stderr),
-        run.stderr,
-      );
-      assert.ok(!run.stderr.includes("Option[Node] [Drop]"), run.stderr);
+      // The Option payload rides the niche repr (no wrapper box), so the
+      // stranded heap is the two Nodes alone — and no row can carry a
+      // hook-less Option spelling.
+      assert.ok(!run.stderr.includes("Option[Node]"), run.stderr);
       assert.ok(run.stderr.includes(FIX_NOTE), run.stderr);
     });
   });
@@ -148,15 +146,13 @@ fn main() -> i32 {
       // The histogram rides stderr (diagnostics stay off the program's
       // stdout); the leaking run fails, so the return value never prints.
       assert.equal(run.stdout, "", run.stdout);
-      assert.ok(run.stderr.includes(`error: '${file}' leaked — 4 live objects alive at exit`), run.stderr);
-      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
-      // One line per leaked type, the sites resolved to source lines.
+      assert.ok(run.stderr.includes(`error: '${file}' leaked — 2 live objects alive at exit`), run.stderr);
+      assert.ok(run.stderr.includes("leak report: 2 live objects at exit"), run.stderr);
+      // One line per leaked type, the sites resolved to source lines: the
+      // cycle is the two Nodes alone (the Option payload rides the niche
+      // repr — no wrapper boxes).
       assert.ok(
         /2 × Node \(allocated at .*main\.rho:3, .*main\.rho:4\)/.test(run.stderr),
-        run.stderr,
-      );
-      assert.ok(
-        /2 × Option\[Node\] \(allocated at .*main\.rho:5, .*main\.rho:6\)/.test(run.stderr),
         run.stderr,
       );
       assert.ok(run.stderr.includes(FIX_NOTE), run.stderr);
@@ -182,7 +178,7 @@ fn main() -> i32 {
       assert.equal(build.status, 0, build.stderr);
       const run = rho("run", out, "--leak-report");
       assert.equal(run.status, 1, run.stderr);
-      assert.ok(run.stderr.includes("4 live objects at exit"), run.stderr);
+      assert.ok(run.stderr.includes("2 live objects at exit"), run.stderr);
       assert.ok(run.stderr.includes("alloc-log"), run.stderr);
       assert.ok(run.stderr.includes(FIX_NOTE), run.stderr);
       // The degraded report still cannot name lines (no compile in hand).
@@ -201,7 +197,7 @@ fn main() -> i32 {
       // The project run compiles with the manifest's log and names lines.
       const run = rhoIn(dir, "run", "--leak-report");
       assert.equal(run.status, 1, run.stderr);
-      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
+      assert.ok(run.stderr.includes("leak report: 2 live objects at exit"), run.stderr);
       assert.ok(/2 × Node \(allocated at .*main\.rho:3/.test(run.stderr), run.stderr);
     });
   });
@@ -216,7 +212,7 @@ fn main() -> i32 {
       );
       const run = rhoIn(dir, "run", "--leak-report");
       assert.equal(run.status, 1, run.stderr);
-      assert.ok(run.stderr.includes("leak report: 4 live objects at exit"), run.stderr);
+      assert.ok(run.stderr.includes("leak report: 2 live objects at exit"), run.stderr);
     });
   });
 
@@ -242,11 +238,13 @@ fn main() -> i32 {
 
   it("one allocation site leaking N objects prints one line with the full count; frequency orders the lines", async () => {
     await inScratch(async (dir) => {
-      // Two leak shapes in one program: a 41-link chain whose every element
-      // comes from the SAME struct literal (the (tag, site) buckets collapse
-      // to one line carrying the whole count) and a two-object cycle through
+      // Two leak shapes in one program: forty self-cycling P objects whose
+      // every element comes from the SAME struct literal (each iteration's
+      // reassignment strands the last — the (tag, site) buckets collapse to
+      // one line carrying the whole count) and a two-object cycle through
       // a table-holding struct (the table object itself is allocated inside
-      // the shared runtime helper, which has no source site). The histogram
+      // the shared runtime helper, which has no source site; the Option
+      // payloads ride the niche repr — no wrapper boxes). The histogram
       // prints one line per type, bigger totals first, ties in name order —
       // the exact stderr pins the whole shape.
       const file = join(dir, "main.rho");
@@ -274,13 +272,11 @@ fn main() -> i32 {
       assert.equal(
         run.stderr,
         [
-          `error: 'main.rho' leaked — 86 live objects alive at exit (a run that leaks fails by default)`,
-          "leak report: 86 live objects at exit",
-          "  40 × Option[P] (allocated at main.rho:11)",
+          `error: 'main.rho' leaked — 44 live objects alive at exit (a run that leaks fails by default)`,
+          "leak report: 44 live objects at exit",
           "  40 × P (allocated at main.rho:10)",
           "  2 × H (allocated at main.rho:4, main.rho:5)",
           "  2 × Map (allocated at runtime helpers)",
-          "  2 × Option[H] (allocated at main.rho:6, main.rho:7)",
           FIX_NOTE,
           "",
         ].join("\n"),
@@ -315,9 +311,11 @@ fn main() -> i32 {
       assert.equal(build.status, 0, build.stderr);
       const run = rhoIn(dir, "run", "out.wasm", "--leak-report");
       assert.equal(run.status, 1, run.stderr);
-      assert.ok(run.stderr.includes("leak report: 10 live objects at exit"), run.stderr);
+      // The niche repr's face: the five P objects self-cycle with no
+      // wrapper boxes, so the bare-tag histogram carries one line.
+      assert.ok(run.stderr.includes("leak report: 5 live objects at exit"), run.stderr);
       const tagLines = run.stderr.split("\n").filter((l) => l.includes("× type tag"));
-      assert.equal(tagLines.length, 2, `one line per leaked type tag, got: ${run.stderr}`);
+      assert.equal(tagLines.length, 1, `one line per leaked type tag, got: ${run.stderr}`);
       for (const line of tagLines) {
         assert.match(line, /5 × type tag \d+ \(allocated at source offset \d+\)/, run.stderr);
       }

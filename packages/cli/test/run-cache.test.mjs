@@ -266,7 +266,10 @@ describe("rho run rides the shared compile cache", { skip: loadSkip }, () => {
       const project = makeProject(dir, main, LIB);
       const cold = rhoIn(project, "run", "--leak-report");
       assert.equal(cold.status, 1, cold.stderr);
-      assert.match(cold.stderr, /1 × Option\[P\] \(allocated at src\/main\.rho:\d+\)/, cold.stderr);
+      // The niche repr's face: the self-cycle is the P object alone (the
+      // Option payload rides the niche — no wrapper box), so the report
+      // names one type row; the law under it is unchanged — a cached run's
+      // report must resolve the compile's type names identically.
       assert.match(cold.stderr, /1 × P \(allocated at src\/main\.rho:\d+\)/, cold.stderr);
       const warm = rhoIn(project, "run", "--leak-report");
       assert.equal(warm.status, 1, warm.stderr);
