@@ -222,7 +222,12 @@ example, project, std driver, language pin and ndarray suite (the linalg
 engine-parity checksums among them) running bit-for-bit identically
 under every engine — is the parity sweep:
 
-    python3 tools/memwatch.py run --timeout 3600 -- node tools/wasmparity.mjs        # the whole corpus, Node + wasmtime, under the memory-bounded runner
+    python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 3600 -- node tools/wasmparity.mjs   # the whole corpus, Node + wasmtime, under the memory-bounded runner
+
+The runner budgets are the sweep's own named ceiling — the default
+2048 MiB per process ceiling died on the substrate tree — so the command
+names 4096 MiB per process and 8192 MiB per tree (the measurement note:
+`lab/notes/wall-measurement-recipe.md`).
 
 The sweep's exit-status window (wasmtime refuses `proc_exit` codes above
 126) and its skip law (a missing engine skips its leg cleanly) are pinned
@@ -247,8 +252,9 @@ legs the local gate deliberately does not carry; `pnpm build && pnpm test`
 stays wall-clock-free and browser-free. The workflow runs:
 
 - **`chrome-contract`** (ubuntu, every push and PR): `pnpm test:browser` —
-  the contract suite, the site page test and the vite plugin's browser E2E,
-  plus the feature grid's Chrome row inside the contract suite.
+  the contract suite, the security corpus in headless Chrome, the site page
+  test, the vite plugin's browser E2E and realhw's browser leg, plus the
+  feature grid's Chrome row inside the contract suite.
 - **`firefox-contract`** (ubuntu, every push and PR): Firefox and geckodriver
   from Mozilla's own release channels (the `firefox-latest` installer
   endpoint and Mozilla's geckodriver repository — official prebuilts,
