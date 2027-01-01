@@ -87,17 +87,24 @@ python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 300 -
   node lab/numerics/gate.mjs --verdict lab/results/numerics-census.json
 ```
 
-Expected on the pre-take record: `PROMISE rows=175 pass=127 miss=48
-unmeasured=0 findings=6` (the 6 findings are the committed census's
-broken walls — five negative wasmtime scalar arms on the magnitude/pack
-rows and one negative `vector.zipMap-f64` kernels arm, the clocked
-timestamp's sign seam the committed `/1` record predates the cure of).
-The output opens with the freshness citation
-`record-stamp date=2026-12-29 tree=none head=<this tree's commit>` —
-`tree=none` because the committed `/1` record predates the header's tree
-slot, and the release gate's verify reds it as stale by design (green
-only ever reads from a fresh record). Measured on this lane: exit 0,
-peak 64.5 MiB, 0.31 s.
+Expected on the pre-take record (re-measured 2027-01-01, lane
+`lane-retake`, tree `032ad1d956addb7959178d1103eafda2ad09455f`):
+`PROMISE rows=175 pass=134 miss=41 unmeasured=0 findings=1` — the tally
+the cure lanes' splices moved (the bytes family, the four magnitude
+rows and the mixed-gemm band re-taken into the committed `/1` record
+flipped 7 rows to holds and re-took five of the six sign-seam broken
+walls positive); the one remaining finding is the
+`vector.zipMap-f64@n=4096` wasmtime kernels arm reading −147.151, the
+clocked timestamp's sign seam the fresh take replaces. Earlier
+readings of this step (the runbook's first writing) named
+`pass=127 miss=48 findings=6` — the same pre-take record at the
+earlier tree; judge today's run against today's line above, never
+against the older numbers. The output opens with the freshness citation
+`record-stamp date=<the committed record's take date> tree=none
+head=<this tree's commit>` — `tree=none` because the committed `/1`
+record predates the header's tree slot, and the release gate's verify
+reds it as stale by design (green only ever reads from a fresh
+record). Measured on this lane: exit 0, 0.31 s.
 
 ### Step 2 — THE take (the one command)
 
@@ -249,8 +256,10 @@ python3 tools/memwatch.py run --process-mib 8192 --tree-mib 12288 --timeout 1800
   node --test tools/numerics.test.mjs tools/readme-tables.test.mjs tools/walls-retake.test.mjs
 ```
 
-Measured on this lane against the committed records: 67 tests, 0 fail,
-9.9 s, peak 415.6 MiB process / 640.9 MiB tree. After the take this
+Measured on this lane against the committed records: 72 tests, 0 fail
+(re-measured 2027-01-01, tree `032ad1d95…`: 13.7 s, peak 400.8 MiB
+process / 685.3 MiB tree; the batch's earlier readings named 67 tests —
+the pins moved with the lanes that landed them). After the take this
 batch judges the fresh `/2` records: the census guard re-derives the
 contract, the filings and the surface keys; the readme-tables guard
 re-checks the blocks; the shipped-surface review pin holds the release
