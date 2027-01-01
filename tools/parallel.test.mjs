@@ -163,6 +163,27 @@ describe("std/parallel: the deterministic data-parallel proofs", () => {
   });
 });
 
+// --------------------------------------- the pool-free parallel doors --
+
+describe("std/parallel: the pool-free doors (copy kernels, folds, snapshot handles, split edges)", () => {
+  it("the single-threaded faces answer their exact values on the main instance (rho run)", () => {
+    // tests/threads/parallel-doors.rho: the faces the pooled proofs
+    // never name or drive only under a pool — the f32/f64 copy kernels'
+    // exact-bit round trips (the srcStart window form included), the
+    // i32/i64/f32/f64 folds' worker-id order with the workers-below-1
+    // identity answers, ringLen/ringCap and the SpscRing handle, the
+    // ringInit and queueInit clamps, the still-fresh capacity answer,
+    // queueCap and the Queue handle, and regionPlan/chunkCount/chunkLen
+    // at their boundaries. Deterministic — one round pins it.
+    const run = runCli(["run", join(proofsDir, "parallel-doors.rho")]);
+    assert.equal(run.status, 0, `failed: ${run.stderr}`);
+    assert.ok(
+      run.stdout.includes("doors=ok fold=match copy=match ring=match queue=match plan=match chunk=match"),
+      `stdout: ${run.stdout}`,
+    );
+  });
+});
+
 // --------------------------------------------------- the SPSC ring API --
 
 describe("std/parallel: the bounded SPSC ring at its documented boundary", () => {

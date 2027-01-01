@@ -40,6 +40,61 @@ fn main() -> i32 {
   }
   s.eq("a label names a loop the same way on loop", 4, spun);
 
+  // The break value: a bare break hands a value out of the innermost
+  // loop it targets, every exit of a loop agrees on the type, and the
+  // value binds through let like any expression's.
+  let mut probe = 0;
+  let found = loop {
+    let step = loop {
+      probe += 1;
+      if probe == 5 {
+        break probe;
+      }
+    };
+    if step == 5 {
+      break step * 2;
+    }
+  };
+  s.eq("a break hands its value out of the loop it targets", 10, found);
+
+  // Two SIBLING loops may share a label (a nested same-named loop is
+  // the rejected shape); each break resolves to its own loop.
+  let mut both = 0;
+  round: for k in 0..2 {
+    if k == 1 {
+      break round;
+    }
+    both += 1;
+  }
+  round: for j in 0..2 {
+    if j == 1 {
+      break round;
+    }
+    both += 1;
+  }
+  s.eq("sibling loops may share a label, each break its own loop", 2, both);
+
+  // Divergence: a loop no break targets proves the loop diverges, so the
+  // function ending in it owes no tail return — the helper's gate return
+  // is the observable.
+  s.eq("the diverging helper returns through its own gate", 3, markAndSpin());
+
   println(s.report());
   s.exitCode()
+}
+
+// The helper ends in a loop whose only break belongs to an INNER loop —
+// the checker proves the outer loop diverges and asks for no tail
+// return. The body spins until the gate trips and returns through it.
+fn markAndSpin() -> i32 {
+  let mut gate = 0;
+  spinForever: loop {
+    inner: loop {
+      break inner;
+    }
+    gate += 1;
+    if gate == 3 {
+      return gate;
+    }
+  }
 }

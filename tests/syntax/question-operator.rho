@@ -34,6 +34,34 @@ fn errText(r: Result[i32, string]) -> string {
   }
 }
 
+// A three-deep chain: ? hands each failure to the caller above it, so a
+// refusal at the bottom names the top call's error type unchanged.
+fn bottom(text: string) -> Result[i32, string] {
+  if text == "bad" {
+    return Err("bottom");
+  }
+  Ok(text.len())
+}
+
+fn middle(text: string) -> Result[i32, string] {
+  let n = bottom(text)?;
+  Ok(n + 1)
+}
+
+fn top(text: string) -> Result[i32, string] {
+  let n = middle(text)?;
+  Ok(n * 10)
+}
+
+// The early-return law, observed through a log: the steps before a ?
+// run on every pass, the steps after it run only when it answered Ok.
+fn step(mut log: Array[string], text: string) -> Result[i32, string] {
+  log.push("before");
+  let n = parseScore(text)?;
+  log.push("after");
+  Ok(n)
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -46,6 +74,16 @@ fn main() -> i32 {
     greet(1).unwrapOr("nobody"),
   );
   s.eq("a None answers the caller's own None", "nobody", greet(2).unwrapOr("nobody"));
+
+  s.eq("a chain hands each Ok up one level", 40, top("abc").unwrapOr(0));
+  s.eq("a chain hands the bottom Err out of the top unchanged", "bottom", errText(top("bad")));
+
+  let mut log: Array[string] = [];
+  s.eq("an Ok ? lets the steps after it run", 4, step(log, "abcd").unwrapOr(0));
+  s.eq("the Ok pass ran both steps", 2, log.len());
+  let refused = step(log, "");
+  s.eq("an Err ? returns before the steps after it", "empty", errText(refused));
+  s.eq("the Err pass ran only the steps before ?", 3, log.len());
 
   println(s.report());
   s.exitCode()

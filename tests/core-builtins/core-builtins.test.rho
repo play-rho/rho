@@ -211,6 +211,125 @@ fn main() -> i32 {
   fails = check(trunc.len() == 0, "arrayTruncate clamps negatives to empty", fails);
 
   // ------------------------------------------------------------------
+  // The boundary edges the happy paths above never reach
+  // ------------------------------------------------------------------
+
+  // The search family over the integer rows and duplicate hits: the
+  // FIRST match's index, the structural miss (a prefix is not the
+  // element), and the -1 on a missing nested payload.
+  let mut ints: Array[i32] = [5, 6, 7];
+  fails = check(arrayContains(ints, 6), "arrayContains over i32 hits", fails);
+  fails = check(eq(arrayContains(ints, 4), false), "arrayContains over i32 misses", fails);
+  let mut dup: Array[string] = ["a", "b", "a"];
+  fails = check(arrayIndexOf(dup, "a") == 0, "arrayIndexOf answers the first match", fails);
+  let mut deep2: Array[Array[i32]] = [[1], [2, 3]];
+  fails = check(eq(arrayContains(deep2, [2]), false), "arrayContains refuses a prefix", fails);
+  fails = check(arrayIndexOf(deep2, [3]) == -1, "arrayIndexOf misses a suffix", fails);
+
+  // arrayFirst / arrayLast over heap elements: the option carries the
+  // fresh reference, the walk stays leak-free with it dropped.
+  let emptyRow: Array[i32] = [0];
+  let headDeep = arrayFirst(deep2);
+  fails = check(
+    optionIsSome(headDeep) && optionUnwrapOr(headDeep, emptyRow).len() == 1,
+    "arrayFirst over heap elements",
+    fails,
+  );
+  let tailDeep = arrayLast(deep2);
+  fails = check(
+    optionUnwrapOr(tailDeep, emptyRow).get(0) == 2,
+    "arrayLast over heap elements",
+    fails,
+  );
+
+  // arrayInsert at the front and into an empty array: the slide runs to
+  // the bottom, the element lands at 0.
+  let mut front: Array[string] = ["b", "c"];
+  arrayInsert(front, 0, "a");
+  fails = check(
+    front.len() == 3 && front.get(0) == "a" && front.get(2) == "c",
+    "arrayInsert at 0 slides the whole tail",
+    fails,
+  );
+  let mut grown: Array[i32] = [];
+  arrayInsert(grown, 0, 9);
+  fails = check(grown.len() == 1 && grown.get(0) == 9, "arrayInsert into an empty array", fails);
+
+  // arrayRemoveAt on a single-element array: the answer is the element,
+  // the array lands empty.
+  let mut single: Array[string] = ["only"];
+  let taken1 = arrayRemoveAt(single, 0);
+  fails = check(
+    taken1 == "only" && single.len() == 0,
+    "arrayRemoveAt empties a one-element array",
+    fails,
+  );
+
+  // arrayClear over heap elements: every nested array drops through the
+  // pop law, the run's live-object walk answers 0.
+  let mut heapClear: Array[Array[i32]] = [[1, 2], [3], [4, 5, 6]];
+  arrayClear(heapClear);
+  fails = check(heapClear.len() == 0, "arrayClear drops heap elements", fails);
+
+  // arrayTruncate's exact-length no-op and the heap array's truncate to
+  // zero: a clamp at the length itself never grows, and the heap
+  // elements drop through the same pop law.
+  let mut exact: Array[i32] = [1, 2];
+  arrayTruncate(exact, 2);
+  fails = check(
+    exact.len() == 2 && exact.get(1) == 2,
+    "arrayTruncate at the length is a no-op",
+    fails,
+  );
+  let mut heapTrunc: Array[Array[i32]] = [[1], [2], [3]];
+  arrayTruncate(heapTrunc, 0);
+  fails = check(heapTrunc.len() == 0, "arrayTruncate drops heap elements to empty", fails);
+
+  // The Result family's unexplored corners: a map whose payload is a
+  // heap array, an andThen whose closure refuses, and a heap fallback.
+  let okArr: Result[Array[i32], string] = Ok([1, 2, 3]);
+  let mapped = resultMap(okArr, fn(xs: Array[i32]) -> i32 {
+    xs.len()
+  });
+  fails = check(
+    resultIsOk(mapped) && resultUnwrapOr(mapped, -1) == 3,
+    "resultMap over a heap payload",
+    fails,
+  );
+  let refused: Result[i32, string] = Err("no");
+  let chained = resultAndThen(refused, fn(v: i32) -> Result[string, string] {
+    Ok("got ${v}")
+  });
+  let chainedText = match chained {
+    Ok(t) => t,
+    Err(e) => e,
+  };
+  fails = check(chainedText == "no", "resultAndThen answers the Err it was given", fails);
+  let heapFallback: Array[i32] = [7, 8];
+  let errArr: Result[Array[i32], string] = Err("absent");
+  let fb = resultUnwrapOr(errArr, heapFallback);
+  fails = check(fb.len() == 2 && fb.get(1) == 8, "resultUnwrapOr answers the heap fallback", fails);
+
+  // The Option family's unexplored corners: an andThen whose closure
+  // answers None, and a heap payload bridging into Result.
+  let noneChain = optionAndThen(optionMap(Some("xy"), fn(s: string) -> i32 {
+    s.len()
+  }), fn(n: i32) -> Option[i32] {
+    if n > 10 {
+      return Some(n);
+    }
+    None
+  });
+  fails = check(optionIsNone(noneChain), "optionAndThen keeps a closure None", fails);
+  let heapOpt: Option[Array[i32]] = Some([4, 5, 6, 7]);
+  let bridgedHeap = optionOkOr(heapOpt, "missing");
+  let bridgedHeapLen = match bridgedHeap {
+    Ok(xs) => xs.len(),
+    Err(_) => -1,
+  };
+  fails = check(bridgedHeapLen == 4, "optionOkOr bridges a heap payload into Ok", fails);
+
+  // ------------------------------------------------------------------
   // The verdict
   // ------------------------------------------------------------------
   if fails > 0 {
