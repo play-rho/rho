@@ -32,6 +32,15 @@ import {
  * relayed through i64: equal printed digits are equal float bit patterns,
  * so the pins carry exact float behavior across the levels the way the
  * corpus's differential matrix carries printed float bytes.
+ *
+ * The SIMD build axis rides here at the unit level too, for the shapes
+ * the corpus matrix does not carry: the vectorizer reaches the tax
+ * shapes' loops (the read-only field-path walk's reduction window among
+ * them), so each reference shape compiles with the default build and with
+ * the SIMD feature surface off and the two builds must print identical
+ * checksum bytes and run leak-free. The corpus-wide six-configuration
+ * sweep stays the gate lane's (tools/diffmatrix.mjs); these pins hold
+ * only the shapes' own rows.
  */
 
 /** Every opt level the unit-level differential law names. `speed` is the
@@ -226,6 +235,86 @@ fn main() -> i32 {
   0
 }
 `;
+
+// ---------------------------------------------------------------------------
+// The SIMD build axis: the vectorizer reaches the tax shapes' loops, so the
+// feature surface on and off must answer the same bytes. The read-only
+// field-path walk is the shape the reduction window vectorizes; the trait
+// axpy and the parameter-bound walker ride beside it.
+// ---------------------------------------------------------------------------
+
+const FIELD_RO_SIMD = `
+struct Buf {
+  data: Array[f32],
+}
+
+fn filled(n: i32, v: f32) -> Buf {
+  Buf { data: Array.new(n, v) }
+}
+
+fn main() -> i32 {
+  let n = 4096;
+  let y = filled(n, 1.25);
+  let mut s: f32 = 0.0;
+  let mut r = 0;
+  while r < 4 {
+    s = 0.0;
+    let mut i = 0;
+    while i < n {
+      s = s + y.data[i];
+      i += 1;
+    }
+    r += 1;
+  }
+  let ck: i64 = s.toBits() as i64;
+  println("ck=\${ck}");
+  0
+}
+`;
+
+const PARAM_SIMD = `
+fn axpyParam(mut y: Array[f32], x: Array[f32], alpha: f32, n: i32) {
+  let mut i = 0;
+  while i < n {
+    y[i] = y[i] + alpha * x[i];
+    i += 1;
+  }
+}
+fn main() -> i32 {
+  let n = 4096;
+  let x: Array[f32] = Array.new(n, 0.5);
+  let mut y: Array[f32] = Array.new(n, 1.25);
+  let alpha: f32 = 1.25;
+  let mut r = 0;
+  while r < 4 {
+    axpyParam(y, x, alpha, n);
+    r += 1;
+  }
+  let mut ck: i64 = 0;
+  let mut k = 0;
+  while k < n {
+    ck = ck + (y[k].toBits() as i64);
+    k += 1;
+  }
+  println("ck=\${ck}");
+  0
+}
+`;
+
+describe("taxes-differential: the shapes answer identically with the SIMD surface on and off", () => {
+  it("the vectorizable shapes print identical checksum bytes with the SIMD feature on and off", async () => {
+    for (const [name, source] of [
+      ["the read-only field-path walk", FIELD_RO_SIMD],
+      ["the trait axpy", TRAIT_RUN],
+      ["the parameter-bound walker", PARAM_SIMD],
+    ] as const) {
+      const on = await runAtLevel(source, {}, `${name}, simd on`);
+      const off = await runAtLevel(source, { build: { features: [] } }, `${name}, simd off`);
+      assert.equal(on.length > 0, true, `${name}: the run must print its checksum`);
+      assert.equal(on, off, `${name}: the simd-on and simd-off builds must print identical bytes`);
+    }
+  });
+});
 
 // ---------------------------------------------------------------------------
 // The pins.
