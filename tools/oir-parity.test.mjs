@@ -2,14 +2,16 @@
  * The fast leg of the differential gate: a representative subset of the
  * corpus compiled by the one pipeline and held to the RECORDED
  * oracle face — the baseline rows of
- * lab/results/oir-baseline-2027-01-01.json (recorded off the green
- * sweep of 2027-01-01, taken after the guarded-inline-enum wave's
- * byte-moving commits re-spelled every compilable module's bytes and
- * the construction walk learned the wave's guarded release shapes (the
- * loop-fresh rows' maybe-unwritten release drops and the tag-guarded
- * bump kinds); the predecessor files carry
- * the supersededBy headers; the file's `what` block names the
- * recording run), judged on stdout bytes,
+ * lab/results/oir-baseline-2027-01-01-guardedface.json (recorded off
+ * the green sweep of 2027-01-01, taken after the lowering-level cures
+ * that landed since the predecessor face — the f32 guarded-slot width
+ * cure's i64-class word, the rc/lower epilogue drop spell, the ndarray
+ * pin waves' suite re-spells — moved the none-level module hash on the
+ * guarded f32 rows while every behavioral row held green, the stale-face
+ * record lab/results/oir-parity-2027-01-01-staleface.json naming the
+ * staleness the gate's own law re-records beside the change; the
+ * predecessor files carry the supersededBy headers; the file's `what`
+ * block names the recording run), judged on stdout bytes,
  * stderr bytes, exit status, trap behavior and the exit leak count —
  * never on wall-clock. The full sweep over every corpus program (the
  * byte-identity fixture's enumeration, every `examples/*.rho`, every
@@ -18,7 +20,7 @@
  * dedicated parity pins — each at every opt level) over both SIMD
  * axes, with the wasmtime leg and
  * the compile-time margin, is the explicit script:
- * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01.json`
+ * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01-guardedface.json`
  * (see that file's header for the oracle, the axes and the corpus
  * definition).
  *
@@ -43,6 +45,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadGateSkip } from "./load-gate.mjs";
 import { compileProject } from "../packages/compiler/dist/src/index.js";
+import { PIPELINE_PASSES } from "../packages/compiler/dist/src/pipeline.js";
+import { walkInstrs } from "../packages/compiler/dist/src/irwalk.js";
 import { diskResolver } from "./import-resolver.mjs";
 import { repoDependencyTable } from "./package-catalog.mjs";
 import { differentialCorpus, baselineEntry, normalizedModuleHash, parityPins } from "./oir-parity.mjs";
@@ -53,7 +57,7 @@ import { differentialCorpus, baselineEntry, normalizedModuleHash, parityPins } f
 // bytes, never time, but a dead runner is a dead run).
 const loadSkip = loadGateSkip();
 
-const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2027-01-01.json", import.meta.url));
+const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2027-01-01-guardedface.json", import.meta.url));
 const baseline = (() => {
   try {
     return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
@@ -63,7 +67,7 @@ const baseline = (() => {
 })();
 const baselineSkip =
   baseline === undefined
-    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2027-01-01.json) — land the differential gate's baseline record"
+    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2027-01-01-guardedface.json) — land the differential gate's baseline record"
     : false;
 
 const corpus = loadSkip === false && baselineSkip === false ? differentialCorpus() : [];
@@ -369,6 +373,47 @@ describe("the differential gate's self-test (a planted regression reds)", () => 
     const verdict = await baselineEntry(entryOf(label), "on", undefined, planted);
     assert.equal(verdict.class, "divergence", `moved none-level bytes must red the gate: ${verdict.class}`);
     assert.equal(verdict.kind, "none-level-bytes");
+  });
+});
+
+describe("the differential gate's planted-pass regression (a real bug in a moved pass reds)", () => {
+  // The self-test above corrupts the RECORDED face to prove the
+  // comparison path reds on each observable kind. This one plants a real
+  // bug into a moved pass's registry entry — the constprop/GVN driver —
+  // and compiles a corpus slice through the sabotaged pipeline: the
+  // pass's window mis-folds every integer addition into a subtraction
+  // (same type, same operands, same RC class — purely a wrong answer,
+  // exactly the shape a fold regression carries). The recorded oracle
+  // face is untouched, so the moved observable must answer `divergence`
+  // — a regression inside a substrate pass cannot ride through the
+  // differential as ok. The registry entry is restored in `finally`, and
+  // the same label rides the gate green again on the restored pass.
+  it("a planted mis-fold in oir-constprop reds the gate", { skip: baselineSkip || loadSkip }, async () => {
+    const descriptor = PIPELINE_PASSES.find((p) => p.name === "oir-constprop");
+    assert.ok(descriptor !== undefined, "the oir-constprop descriptor must be in the pass registry");
+    const original = descriptor.run;
+    descriptor.run = (ctx) => {
+      original(ctx);
+      for (const fn of ctx.module.funcs) {
+        walkInstrs(fn.body, (instr) => {
+          if (instr.k === "binop" && instr.op === "add" && instr.wasm === "i32") {
+            instr.op = "sub";
+          }
+        });
+      }
+    };
+    try {
+      const verdict = await baselineEntry(entryOf("examples/loops.rho@speed"), "on", undefined, baseline);
+      assert.equal(
+        verdict.class,
+        "divergence",
+        `a planted pass bug must red the gate: ${verdict.class}${verdict.kind ? ` (${verdict.kind})` : ""} — ${verdict.detail}`,
+      );
+    } finally {
+      descriptor.run = original;
+    }
+    const restored = await baselineEntry(entryOf("examples/loops.rho@speed"), "on", undefined, baseline);
+    assert.equal(restored.class, "ok", `the restored pass must ride the gate green again: ${restored.class}`);
   });
 });
 

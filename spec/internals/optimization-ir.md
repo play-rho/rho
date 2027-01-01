@@ -858,12 +858,21 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
-  `lab/results/oir-baseline-2027-01-01.json`, re-taken after the
+  `lab/results/oir-baseline-2027-01-01-guardedface.json`, re-taken
+  after the lowering-level cures that landed since the predecessor
+  re-record — the f32 guarded-slot width cure's i64-class word, the
+  rc/lower epilogue drop spell, the ndarray pin waves' suite
+  re-spells — moved the none-level module hash on the guarded f32
+  rows while every behavioral row held green on the stale face
+  (`lab/results/oir-parity-2027-01-01-staleface.json`: 2262
+  comparisons, 0 behavioral divergences, 45 none-level hash moves x
+  both SIMD axes); the predecessor record
+  `lab/results/oir-baseline-2027-01-01.json` — itself taken after the
   guarded-inline-enum wave's byte-moving commits re-spelled every
   compilable module's bytes and the construction walk learned the
   wave's guarded release shapes (the loop-fresh rows' maybe-unwritten
-  releases and the tag-guarded bump kinds); the predecessor files
-  carry the supersededBy headers, and a face whose hash column
+  releases and the tag-guarded bump kinds) — carries the supersededBy
+  header, and a face whose hash column
   predates the normalized law migrates once through
   `tools/oir-parity-hashmigrate.mjs`). The census
   is a gate of its own: the sweep's `census-red`
@@ -873,32 +882,46 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   conversion census (`packages/compiler/test/bail-census.test.ts`)
   holds the zero-decline law over the previously-bailing shapes — a
   new decline cannot hide inside an already-pinned reason. The gate tests
-  itself: `tools/oir-parity.test.mjs`'s planted-regression describe
-  corrupts each recorded observable in turn — the stdout digest, the
-  exit status, the exit leak count, the none-level module hash — and
-  holds the same comparison path the gate runs to answer `divergence`
-  with that kind.
+  itself two ways: `tools/oir-parity.test.mjs`'s planted-regression
+  describe corrupts each recorded observable in turn — the stdout
+  digest, the exit status, the exit leak count, the none-level module
+  hash — and holds the same comparison path the gate runs to answer
+  `divergence` with that kind; and its planted-pass describe plants a
+  real mis-fold into a moved pass's registry entry (the constprop/GVN
+  driver's `run`: every i32 `add` in the pass's window re-spells to
+  `sub` after the pass's own work) and compiles a corpus slice through
+  the sabotaged pipeline against the untouched recorded face — the
+  verdict answers `divergence`, and the restored pass rides green
+  again. A regression inside a substrate pass cannot ride through the
+  differential as ok.
 - **The recorded face is current, and a face gap reads at the face
   seam, not the compiler seam.** The re-record law keeps the face at
-  the tree: the standing record is
-  `lab/results/oir-baseline-2027-01-01.json` (2262 rows — every corpus
-  program at every opt level on both SIMD axes), re-taken on the cured
-  tree, and the full-matrix sweep against it reads green
+  the tree: the whole-matrix sweep reds when the tree moves past the
+  recorded face with zero behavior drift — the 137-row fullmatrix gap
+  (`lab/results/oir-parity-2026-12-31-fullmatrix.json`: 1092
+  comparisons = 546 program-level corpus entries x both SIMD axes)
+  and the guarded f32 wave after it
+  (`lab/results/oir-parity-2027-01-01-staleface.json`, the lowering
+  cures moving the none-level hash while every behavioral row held
+  green) are the law's own catches. The two-compiler attribution
+  answers for every red row
+  (`lab/results/oir-nonebytes-sourcedelta-2026-12-31.json`:
+  source-moved 137, compiler-moved 0 — the reverse matrix reproducing
+  the recorded hashes digit for digit is the method's proof), and the
+  cure is always the re-record law's own: one `--baseline-out`
+  re-record on the current tree, refusing a red run. The corpuswiden
+  wave's re-record stands green
   (`lab/results/oir-parity-2027-01-01-rerecord.json`: 2262
   comparisons, 0 divergences, 0 census reds, 0 compile errors, 0
-  baseline misses — every stdout/stderr digest, exit status, trap
-  shape, `__rho_live_objects` count and wasmtime face equal to the
-  recorded row's). When a sweep and the face disagree, the
-  two-compiler attribution names the side before anything else moves
-  (`lab/results/oir-nonebytes-sourcedelta-2026-12-31.json`, whose
-  137-row reading — source-moved 137, compiler-moved 0, the reverse
-  matrix reproducing the recorded hashes digit for digit — is the
-  method's proof), and the cure is always the re-record law's own: one
-  `--baseline-out` re-record on the current tree, refusing a red run.
-  The hash-column migration alone cannot serve a corpus that grew — it
-  patches only the rows the face already carries, and a corpus that
-  grew needs its missing rows recorded beside the change (the
-  baseline-miss verdict's own law).
+  baseline misses — every opt level, both SIMD axes, both engines),
+  and the guarded f32 wave's re-record beside it
+  (`lab/results/oir-baseline-2027-01-01-guardedface.json`, 2262 rows,
+  0 failures) is the standing face. A gate red reads the face seam
+  first, and a face re-record beside a green behavioral sweep is the
+  standing cure. The hash-column migration alone cannot serve a
+  corpus that grew — it patches only the rows the face already
+  carries, and a corpus that grew needs its missing rows recorded
+  beside the change (the baseline-miss verdict's own law).
 - **The compile-time margin is stated off the recorded retakes, by the
   records' own fields.** The standing margin — within **1.61x**
   whole-corpus and **2.67x** on the per-program worst of the recorded
@@ -1017,13 +1040,17 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   under the 8192 MiB V8 heap name it has always named.
 - **The acceptance lines.** The census line, the surface pins and the
   per-pass table hold — Decision 6 is their citation; the differential
-  gate holds over the whole corpus at every opt level on both SIMD
-  axes against the current recorded face — the behavior legs, the
-  none-level byte law and the coverage pin reading green on the
-  re-record sweep the bullet above names; the full-suite line holds on
-  the re-pointed fingerprint pins and the cured soak leg (the two
-  bullets above are their record); the compile-margin line is stated
-  under a named load. The re-pointing landed — the pins hold the
+  gate holds over the whole corpus against the current recorded face —
+  the rerecord's green sweep closed the coverage and none-level gap the
+  bullet above carried (`lab/results/oir-parity-2027-01-01-rerecord.json`)
+  and the guardedface re-record answered the next staleness wave the
+  same law names (`lab/results/oir-parity-2027-01-01-staleface.json`
+  is the finding, `lab/results/oir-baseline-2027-01-01-guardedface.json`
+  the face, `lab/results/oir-parity-2027-01-01-guardedface.json` the
+  green sweep against it); the
+  full-suite line holds on the re-pointed fingerprint pins
+  and the cured soak leg (the two bullets above are their record); the
+  compile-margin line is stated under a named load. The re-pointing landed — the pins hold the
   substrate's lawful refusals, the size deltas named in the residue
   bullet — and lifting the remaining classes stays the facts layer's
   own substrate work; the deep-match soak wall is cured with its

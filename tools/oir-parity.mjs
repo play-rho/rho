@@ -5,12 +5,16 @@
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
- * (lab/results/oir-baseline-2027-01-01.json — the 2027-01-01 re-record
- * taken after the guarded-inline-enum wave's byte-moving commits
- * re-spelled every compilable module's bytes and the construction walk
- * learned the wave's guarded release shapes (the loop-fresh rows'
- * maybe-unwritten release drops and the tag-guarded bump kinds); the
- * predecessor faces carry the supersededBy headers): the observable outputs
+ * (lab/results/oir-baseline-2027-01-01-guardedface.json — the
+ * 2027-01-01 re-record taken after the lowering-level cures that landed
+ * since the predecessor face — the f32 guarded-slot width cure's
+ * i64-class word, the rc/lower epilogue drop spell, the ndarray pin
+ * waves' suite re-spells — moved the none-level module hash on the
+ * guarded f32 rows while every behavioral row held green on the stale
+ * face (lab/results/oir-parity-2027-01-01-staleface.json names the
+ * staleness: 2262 comparisons, 0 behavioral divergences, 45 none-level
+ * hash moves x 2 SIMD axes); the predecessor
+ * faces carry the supersededBy headers): the observable outputs
  * the flip-era green sweep recorded, re-taken as the tree moved — after
  * the counting cures legitimately moved the none-level RC spelling,
  * after the day's backend cures and the facts-precision change

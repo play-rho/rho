@@ -2,6 +2,7 @@
  "date": "2026-12-31",
  "what": "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
  "adr": "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",
+ "supersededBy": "lab/results/oir-baseline-2027-01-01-guardedface.json (the face re-recorded off the green sweep after the lowering-level cures since this recording — the f32 guarded-slot width cure's i64-class word, the rc/lower epilogue drop spell, the ndarray pin waves' suite re-spells — moved the none-level module hash on the guarded f32 rows; every behavioral row held green on the stale face (lab/results/oir-parity-2027-01-01-staleface.json: 2262 comparisons, 0 behavioral divergences, 45 none-level hash moves x 2 SIMD axes), and this file's rows are the pre-move face the staleface record judges)",
  "runner": "node tools/oir-parity.mjs --baseline-out lab/results/oir-baseline-2027-01-01.json",
  "engines_note": "recorded on the one pipeline (the flip left no second engine): the row is the face the gate's successors compare against; __abRecord carries the pre-flip sweep's legacy compile walls forward for the compile-time margin's join",
  "wasmtime": "wasmtime",
