@@ -50,15 +50,29 @@ export interface CommandManual {
   exit: string;
 }
 
-/** The [build] override flags rho build, rho run, rho test and rho package share. */
+/**
+ * The [build] override flags rho build, rho run, rho test, rho bench and
+ * rho package share. `--opt` is the one override two of them refuse — test
+ * and bench compile at the selected profile's level alone — so its row
+ * rides BUILD_OVERRIDES_WITH_OPT on the three pages whose parsers accept
+ * it, and these pages carry the rows above it alone.
+ */
 const BUILD_OVERRIDES: HelpOption[] = [
   { flag: "--profile <name>", text: "layer a [profiles.<name>] table over [build]; flags win last" },
-  { flag: "--opt <level>", text: "the optimization level: speed (default), size (growth passes down), none (for debugging the compiler); results are identical at every level" },
   { flag: "--features <a,b>", text: "add project features to this build (a [features] name; additive over the table's defaults — the names #[cfg(...)] selects beside the wasm tiers)" },
   { flag: "--initial-pages <N>, --max-pages <N>", text: "override [build] initial-pages (wasm pages) / max-pages" },
   { flag: "--stack-budget <N>", text: "override [build] stack-budget (bytes; 0 disables)" },
   { flag: "--fixed-memory, --oom-hook", text: "override [build] fixed-memory (memory never grows) / oom hook (in-process engines only)" },
 ];
+
+/** The optimization level's row, where the command's parser accepts the flag. */
+const OPT_OVERRIDE: HelpOption = {
+  flag: "--opt <level>",
+  text: "the optimization level: speed (default), size (growth passes down), none (for debugging the compiler); results are identical at every level",
+};
+
+/** BUILD_OVERRIDES with the --opt row at its page position — build, run and package. */
+const BUILD_OVERRIDES_WITH_OPT: HelpOption[] = [BUILD_OVERRIDES[0]!, OPT_OVERRIDE, ...BUILD_OVERRIDES.slice(1)];
 
 /**
  * The reserved feature tiers, read from the compiler's table at run time —
@@ -70,7 +84,7 @@ const COMMAND_MANUALS: CommandManual[] = [
   {
     name: "build",
     usage:
-      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--shared|--both] [--out dist/]",
+      "build [<file.rho>|<dir>] [-o out.wasm] [--dts] [--web] [--report[=file]] [--compare <prev>] [--diagnostics json] | build --lib [--shared|--both] [--names] [--out dist/]",
     summary: "Compile to a WebAssembly binary — a file, a project, or the --lib library set",
     options: [
       {
@@ -80,7 +94,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       { flag: "-o <out.wasm>", text: "where the module lands (in a project: target/<name>/<name>.wasm)" },
       {
         flag: "--lib",
-        text: "build the publishable library set into --out <dir> (default dist/): a standalone, self-contained npm package — the static <name>.wasm, <name>.js (the glue initializing it once at import, one direct named export per exported function/member, the module object as the default export), <name>.d.ts, abi.json, a complete package.json from the [package] table; --shared builds the dynamic-core shape instead (see below); refuses -o, --web, --dts, --report, --compare",
+        text: "build the publishable library set into --out <dir> (default dist/): a standalone, self-contained npm package — the static <name>.wasm, <name>.js (the glue initializing it once at import, one direct named export per exported function/member, the module object as the default export), <name>.d.ts, abi.json, a complete package.json from the [package] table; --shared builds the dynamic-core shape instead (see below); --names keeps the module's name section the release artifact strips (the profilers' escape hatch); refuses -o, --web, --dts, --report, --compare",
       },
       {
         flag: "--shared, --both",
@@ -121,7 +135,7 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--build-id <mode>",
         text: "record the build identity in rho_abi: none (default), content (digest of source + defines), hash (digest of the module's bytes), or a literal string",
       },
-      ...BUILD_OVERRIDES,
+      ...BUILD_OVERRIDES_WITH_OPT,
     ],
     notes: [
       "build defaults to the release profile when the manifest defines [profiles.release]; the command's mode and the selection log one INFO line, and a release build with debug (or alloc-log, or coverage) on warns — RHO_STRICT=1 fails it instead.",
@@ -232,7 +246,7 @@ const COMMAND_MANUALS: CommandManual[] = [
       },
       {
         flag: "--wasmtime",
-        text: "run under the external wasmtime instead of the in-process engine; no --extern, --report or --leak-report",
+        text: "run under the external wasmtime instead of the in-process engine; no --extern, --report, --leak-report, --mem-report, --workers, --serial-transcripts, --webcodecs-transcripts, --webgl-transcripts, --webgpu-transcripts or --midi-transcripts",
       },
       { flag: "--report", text: "per-function alloc/dup/drop counters on stderr after the run" },
       { flag: "--debug", text: "the debug build for this one run (the overflow traps and the shadow call stack), over the manifest and every profile; a prebuilt module refuses it" },
@@ -268,7 +282,7 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "--no-cache",
         text: "compile fresh and touch no cache entry — the debugging escape hatch past the shared .rho-cache/ a plain run rides (a prebuilt module refuses the flag)",
       },
-      ...BUILD_OVERRIDES,
+      ...BUILD_OVERRIDES_WITH_OPT,
     ],
     notes: [
       "Leaks fail the run by default: a main that returns but leaves heap objects alive exits 1, with the leak report — the type and the allocation site per object — printed under the failing line, and the fix note names the weak reference ('Weak.new' / '.upgrade()') that breaks a cycle. '[build] allow-leaks = true' turns the check off (the setting rides the module's rho_abi record, so a prebuilt module keeps its opt-out); a .wasm build without the log reports the bare count.",
@@ -667,7 +681,7 @@ const COMMAND_MANUALS: CommandManual[] = [
         flag: "[<dir>]",
         text: "the enclosing project, or the one a directory (or rho.toml) names; there is no single-file shape",
       },
-      ...BUILD_OVERRIDES,
+      ...BUILD_OVERRIDES_WITH_OPT,
     ],
     notes: [
       "Writes target/package/<name>-<version>.zip: the module, the sources, the manifest, and the used [dependencies] sources at their project-relative paths — unused dependency files stay out.",

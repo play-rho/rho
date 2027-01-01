@@ -42,9 +42,9 @@ export function renderBinHelp(face: BinFace): string {
   for (const line of face.summary) lines.push(`  ${line}`);
   lines.push("");
   lines.push("Options:");
-  lines.push("  --stdio        serve over stdio (the default and only transport; accepted so a generic editor launch line works verbatim)");
-  lines.push("  -h, --help     print this manual and exit 0");
-  lines.push("  -v, --version  print the version line and exit 0");
+  lines.push("  --stdio            serve over stdio (the default and only transport; accepted so a generic editor launch line works verbatim)");
+  lines.push("  -h, --help         print this manual and exit 0");
+  lines.push("  -v, -V, --version  print the version line and exit 0");
   lines.push("");
   lines.push("Any other argument prints one warning on stderr (the log channel, never");
   lines.push("the protocol) and the server still starts — an unknown editor flag must");

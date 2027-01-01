@@ -46,7 +46,7 @@ describe("the rho-lsp bin's faces", () => {
       assert.match(run.stdout, /^Usage: rho-lsp \[<flags>\]$/m);
       assert.match(run.stdout, /--stdio +serve over stdio/m);
       assert.match(run.stdout, /-h, --help +print this manual and exit 0/m);
-      assert.match(run.stdout, /-v, --version +print the version line and exit 0/m);
+      assert.match(run.stdout, /-v, -V, --version +print the version line and exit 0/m);
       assert.match(run.stdout, /Any other argument prints one warning on stderr/m);
     }
   });
