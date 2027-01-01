@@ -860,15 +860,15 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
-  `lab/results/oir-baseline-2027-01-01-floatsigned.json`, re-taken
-  after two corpus additions moved the recorded face since the
-  guardedface re-record —
-  `tests/language/float-signed-zero.test.rho` (1873e4eb1) grew the
-  corpus by one program at three levels (the rows the guardedface face
-  cannot carry) and c065d3fda's appended int-widths shift pins moved
-  that suite's module bytes at every level while every behavioral row
-  held green (the re-record's delta: 6 rows added, 6 moving their
-  wasmSha alone, zero removed); the predecessor record
+  `lab/results/oir-baseline-2027-01-01-final.json`, re-taken on the
+  settled tree after the pre-take landing wave moved the recorded
+  face since the floatsigned re-record — the kernels convert/mixed/
+  matmul cures and the ndarray strided-iter cure moved the library
+  programs' bytes, the dogfood modernizations moved std's, the
+  checker's const-recovery cure touched the generic faces, and five
+  coverage lanes grew the corpus to 1167 programs — while every
+  behavioral row held green (the sweep read 2334 rows, zero
+  failures); the predecessor record
   `lab/results/oir-baseline-2027-01-01-guardedface.json` — itself taken
   after the lowering-level cures that landed since the earlier
   re-record — the f32 guarded-slot width cure's i64-class word, the

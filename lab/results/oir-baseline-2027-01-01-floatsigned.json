@@ -1,4 +1,5 @@
 {
+ "supersededBy": "lab/results/oir-baseline-2027-01-01-final.json (the settled tree's face, re-recorded off the green sweep after the pre-take landing wave moved the recorded face since this recording — the kernels convert/mixed/matmul cures and the ndarray strided-iter cure moved the library programs' bytes, the dogfood modernizations moved std's, the checker's const-recovery cure touched the generic faces, and five coverage lanes grew the corpus to 1167 programs; this face's 1140-program corpus predates those landings)",
  "date": "2027-01-01",
  "what": "the differential gate's baseline: the one pipeline's observable face (stdout/stderr digests, exit status, trap shape, __rho_live_objects, module hashes, the wasmtime leg where it ran) for every corpus program at every opt level on both SIMD axes, recorded off a green sweep (a red run refuses to write)",
  "adr": "spec/internals/optimization-ir.md (the flip decision; the recorded-face gate)",
