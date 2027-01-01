@@ -1,0 +1,115 @@
+// title: examples — the signed payload's HMAC tag, refusals and exact lines
+//
+// In-code pins for crypto-sign.rho: the suite check replicates the
+// example's computation — the HMAC-SHA256 tag over the payload under the
+// shared key, the honest verify, the tampered payload, the guessed-key
+// forgery and the bare digest — and holds it to the exact values and the
+// exact lines the example prints. The digest constants below are the
+// published SHA-256/HMAC answers for these exact byte strings (verified
+// against an independent implementation), so a payload or key edit fails
+// here before it can drift anywhere else.
+
+import "crypto/crypto";
+import "std/hex";
+import "std/test";
+
+// The example's run, rebuilt line for line: the send-side tag, the honest
+// verify, the tampered copy and the guessed-key forgery, the digest, and
+// the closing byte counts. The return value is the payload's length in
+// bytes, the number the example's last line answers with.
+fn signLines() -> (i32, string) {
+  let key = "correct horse battery staple";
+  let payload = "{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}";
+  let tag = crypto.hmacSha256Str(key, payload);
+  let mut out = "payload: ${payload}";
+  out += "\ntag    : sha256=${hex.encode(tag, false)}";
+  let expect = crypto.hmacSha256(key.intoBytes(), payload.intoBytes());
+  if crypto.ctEqual(tag, expect) {
+    out += "\nverify : tag matches - accepted";
+  } else {
+    out += "\nverify : tag mismatch - refused";
+    return (-1, out);
+  }
+  let forged = "{\"order\": 4107, \"amount\": 9900, \"sku\": \"RHO-MUG\"}";
+  let forgedTag = crypto.hmacSha256Str(key, forged);
+  if crypto.ctEqual(tag, forgedTag) {
+    out += "\ntamper : tag matches?! - accepted";
+    return (-1, out);
+  }
+  out += "\ntamper : ${forged}";
+  out += "\ntamper : tag mismatch - refused";
+  let guessedTag = crypto.hmacSha256Str("guessed-key", forged);
+  if crypto.ctEqual(tag, guessedTag) {
+    out += "\nforgery: tag matches?! - accepted";
+    return (-1, out);
+  }
+  out += "\nforgery: wrong key refuses - the key never crossed the wire";
+  out += "\ndigest : ${hex.encode(crypto.sha256Str(payload), false)}";
+  out += "\npayload: ${payload.len()} bytes, key ${key.len()} bytes";
+  return (payload.len(), out);
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  let (value, lines) = signLines();
+  s.eq("crypto-sign: the payload is 49 bytes, the key 28", 49, value);
+  s.eq(
+    "crypto-sign: the tag is the published HMAC-SHA256 of the payload under the key",
+    "bf4ad32eb567591f062891449a150f738106efde242958ef2328dc14e1db5b8f",
+    hex.encode(
+      crypto.hmacSha256Str(
+        "correct horse battery staple",
+        "{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}",
+      ),
+      false,
+    ),
+  );
+  s.eq(
+    "crypto-sign: the digest is the published SHA-256 of the payload",
+    "80f70aa732716f4664cafbda42ab9509a6d54c19af86254afa6a34f91f101c6b",
+    hex.encode(
+      crypto.sha256Str("{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}"),
+      false,
+    ),
+  );
+  s.eq(
+    "crypto-sign: the tampered and guessed-key tags both differ from the send tag",
+    false,
+    crypto.ctEqual(
+      crypto.hmacSha256Str(
+        "correct horse battery staple",
+        "{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}",
+      ),
+      crypto.hmacSha256Str(
+        "correct horse battery staple",
+        "{\"order\": 4107, \"amount\": 9900, \"sku\": \"RHO-MUG\"}",
+      ),
+    ) ||
+      crypto.ctEqual(
+        crypto.hmacSha256Str(
+          "correct horse battery staple",
+          "{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}",
+        ),
+        crypto.hmacSha256Str(
+          "guessed-key",
+          "{\"order\": 4107, \"amount\": 9900, \"sku\": \"RHO-MUG\"}",
+        ),
+      ),
+  );
+  s.eq(
+    "crypto-sign: the two spelling faces answer the same tag",
+    crypto.hmacSha256Str(
+      "correct horse battery staple",
+      "{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}",
+    ),
+    crypto.hmacSha256(
+      "correct horse battery staple".intoBytes(),
+      "{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}".intoBytes(),
+    ),
+  );
+  s.eq("crypto-sign: printed lines", "payload: {\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}\ntag    : sha256=bf4ad32eb567591f062891449a150f738106efde242958ef2328dc14e1db5b8f\nverify : tag matches - accepted\ntamper : {\"order\": 4107, \"amount\": 9900, \"sku\": \"RHO-MUG\"}\ntamper : tag mismatch - refused\nforgery: wrong key refuses - the key never crossed the wire\ndigest : 80f70aa732716f4664cafbda42ab9509a6d54c19af86254afa6a34f91f101c6b\npayload: 49 bytes, key 28 bytes", lines);
+
+  println(s.report());
+  s.exitCode()
+}

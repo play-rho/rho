@@ -487,6 +487,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "crypto-sign.rho",
+    group: "data",
+    title: {
+      en: "The signed payload — HMAC-SHA256 and the constant-time compare",
+      zh: "签名载荷：HMAC-SHA256 与常数时间比较",
+    },
+  },
+  {
     file: "hex-codec.rho",
     group: "data",
     title: {

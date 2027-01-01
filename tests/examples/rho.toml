@@ -11,6 +11,7 @@ std = { package = "@play-rho/std", version = "^0.1.0" }
 audio = { package = "@rho-libs/audio", version = "^0.1.0" }
 binary = { package = "@rho-libs/binary", version = "^0.1.0" }
 collections = { package = "@rho-libs/collections", version = "^0.1.0" }
+crypto = { package = "@rho-libs/crypto", version = "^0.1.0" }
 csv = { package = "@rho-libs/csv", version = "^0.1.0" }
 decimal = { package = "@rho-libs/decimal", version = "^0.1.0" }
 graphics = { package = "@rho-libs/graphics", version = "^0.1.0" }
