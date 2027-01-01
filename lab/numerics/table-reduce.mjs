@@ -154,9 +154,6 @@ function reduceRow({ ty, op, withB, resultTy = "f", jsPass, plainPass, smalls, n
     class: "Scalar",
     bound: null,
     floors: ["parity"],
-    // pendingTake is retired surface kept only while the committed census predates the row — the final take lands it and the same commit removes the field (the guard pin names the cleanup).
-    pendingTake:
-      "the 2026-12-30 audit lane added the reduction family; the committed census record predates it — the final matrix take carries it",
     smalls: smalls ?? false,
     ...(reason !== undefined ? { reason } : {}),
     ...(note !== undefined ? { note } : {}),

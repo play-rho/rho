@@ -470,16 +470,13 @@ describe("numerics: the committed records are fresh and coherent", () => {
     const censusIds = new Set(Object.keys(record.rows));
     for (const id of tableIds) {
       if (censusIds.has(id)) continue;
-      // Two named allowances keep the guard honest between takes: a
-      // pendingArms row (the arms have not landed) and a pendingTake
-      // row — the disjunct's only remaining lawful meaning is a row the
-      // committed census predates; the final take removes both the
-      // row's gap and this clause (the retired-surface pin below names
-      // the cleanup). Every other row's absence is the staleness the
-      // guard exists to red.
+      // The one named allowance keeps the guard honest between takes: a
+      // pendingArms row (the arms have not landed). Every other row's
+      // absence is the staleness the guard exists to red — the
+      // retired-surface pin below names the reintroduction cleanup.
       const tableRow = ROWS.find((r) => `${r.module}.${r.op}-${r.dtype}` === id);
       assert.ok(
-        tableRow?.pendingArms || tableRow?.pendingTake,
+        tableRow?.pendingArms,
         `the table declares ${id} but the census record carries no row for it — the record is stale against the surface`,
       );
     }
@@ -492,11 +489,10 @@ describe("numerics: the committed records are fresh and coherent", () => {
     const record = JSON.parse(readFileSync(censusPath, "utf8"));
     const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
     // The pendingTake machinery is retired: the threads rows' spelling,
-    // the harness copy-through and the renderer's read are gone, and
-    // the field survives only on a row the committed record predates
-    // (the drift guard's disjunct names that gap). A marker on a row
-    // the census carries is the forced follow-up, stated in the
-    // failure itself.
+    // the harness copy-through and the renderer's read are gone, and no
+    // row declares the field — this pin is the reintroduction guard, a
+    // marker on a row the census carries being the forced follow-up,
+    // stated in the failure itself.
     for (const row of ROWS) {
       if (!row.pendingTake) continue;
       assert.ok(
