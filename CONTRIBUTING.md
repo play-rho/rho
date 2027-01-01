@@ -103,12 +103,12 @@ cd packages/cli && npm link && cd ../..
 ```
 
 For a packaged toolchain, `pnpm pack` rewrites the inter-package
-`workspace:^` ranges to plain `^0.1.0`, where `npm pack` leaves the protocol
-in place and a consumer's npm refuses the tarball with
-`EUNSUPPORTEDPROTOCOL` — then install **all the tarballs in one npm
-command**: npm resolves the inter-package `^0.1.0` ranges against the sibling
-tarballs named together in that command, while a lone tarball install sends
-npm to the registry for its `@play-rho/*` dependencies. Every workspace
+`workspace:^` ranges to plain `^0.1.0`; `npm pack` leaves the protocol in
+place and a consumer's npm refuses the tarball with `EUNSUPPORTEDPROTOCOL`.
+Install **all the tarballs in one npm command**: npm resolves the
+inter-package `^0.1.0` ranges against the sibling tarballs named together in
+that command, while a lone tarball install sends npm to the registry for its
+`@play-rho/*` dependencies. Every workspace
 package declares the compiler's version, so the ten tarballs share one
 `<version>` (`node packages/cli/dist/cli.js version` prints it from a built
 checkout); the third-party dependencies — vite and esbuild for the bundler
