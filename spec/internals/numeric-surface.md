@@ -4,54 +4,47 @@
 not a survey: every name, law, number and refusal class the numeric group
 publishes is decided here, once, before any dependent item is implemented.
 Each dependent work item names the section of this record that holds the law
-it implements and agrees with it; the record is not accepted while one of the
-owner's four decisions below is missing. The chapters the decisions will
+it implements and agrees with it. The chapters the decisions
 land in are `spec/reference/` (the language surface: index lists, ranges,
 operators, iteration) and the owning packages' references; nothing in this
 record marks a planned surface as existing — every claim here becomes a
 specification only through the tests that compile and run it.*
-
-*Accepted for 0.1.0 on 2026-12-28; the shared-memory section validated
-before acceptance by the committed probe (`lab/sharedbuf-probe/`,
-`lab/results/sharedbuf-probe.json`).*
 
 ## The decision table
 
 One row per decision and its law. The section column anchors the law's full
 statement.
 
-| Decision | The law, in one sentence | Decided | Section |
-| --- | --- | --- | --- |
-| Index form traps out of range | A bracket index form that reads out of range traps with a record naming the rank, the axis and the offending index; the typed path is a function | owner, 2026-12-28 | [1](#1-the-index-law) |
-| Range law | One range spelling `..` (and `..=` inclusive) names one inline value `Range`; every edge behavior (unset endpoints, step zero, negative step, endpoint overflow, inclusive-with-step, `len()`, precedence) is stated as a testable rule | — | [2](#2-the-range-law) |
-| Operator law | Operators answer `Self`, are infallible after validation, and trap on a shape mismatch broadcasting cannot resolve; `Rhs` serves the scalar operand; a comparison answers a mask only through the functions `eq`/`lt`/`le`/`gt`/`ge` | owner, 2026-12-28 (traps and masks) | [3](#3-the-operator-law) |
-| Alias, overlap, callback, zero-stride laws | Writes through any handle over a buffer are visible through every handle over it; same-buffer operands are legal only in the same-index elementwise form; a callback cannot invalidate a validated window; a bulk write through a zero stride is refused | — | [4](#4-aliasing-overlap-callbacks-and-zero-strides) |
-| Buffer law and its two copies | A handle's buffer is owned by its handles and by nothing else; it is never resized, moved or freed; `from`/`fromBytes` copy once in and `toBytes` copies once out | — | [5](#5-the-buffer-law-and-its-two-copies) |
-| Equality law | `==` on handles compares rank, shape and every cell by the element's own `==`; offsets, strides and pins take no part; `<` is refused; `sameBuffer` and `allClose` are named functions | — | [6](#6-equality-and-the-named-predicates) |
-| View and copy names | A view name returns a view and a copy name copies; nothing copies behind a view name; every published name is assigned in section 7 | — | [7](#7-views-and-copies-by-name) |
-| Borrowing accessors | `asSlice()`, `rowSlice(i)` and `windowSlice(start, len)` answer a `Slice[T]`, allocate nothing, and are offered over a heap buffer only | — | [8](#8-the-borrowing-accessors-and-the-pin-door) |
-| Storage type and handle fields | The storage type `NdStorage[T]` has exactly two cases — an owning heap buffer `NdBuffer[T]` and a non-owning shared span `NdSpan`; the handle's fields are fixed and no field is documented surface | — | [9](#9-the-storage-type-and-the-handle) |
-| Dtype table | Every row's storage, compute type, lane family, accumulator width and wrap/saturate law is fixed, with the tags, the unsigned rows' `Scalar` entries and the mask row's byte cells | — | [10](#10-the-dtype-table) |
-| Protocol traits | `Cell`, `Numeric`, `Integer`, `Real` and `Dtype` carry the member sets fixed in section 11; the names are disjoint among the traits and beside every operator trait's and builtin's method name; the tag dispatch folds to one arm per instantiation | — | [11](#11-the-protocol-traits-and-their-names) |
-| Iterator trait | The trait is `Iterator` in `std/iter` with `type Item` and `fn next(mut self) -> Option[Self.Item]`; `for` accepts any value whose type implements it | — | [12](#12-the-iterator-trait) |
-| Erased handle | `AnyArray` is one buffer with a shape and a dtype tag; the tag encoding and each tag's byte width are the table in section 10; `as[T]()` converts by a checked tag and copies nothing on a match | — | [13](#13-the-erased-handle) |
-| Error matrix | One row per failure class and one column per layer — the operator or index form, the kernel's checked form, the dense array's function — every cell names its answer | — | [14](#14-the-error-matrix) |
-| Error enums | `NdError`, `KerErr`, `LinErr` and `TensorErr` carry every failure class the surface can raise at publication; adding a variant later breaks an exhaustive match, so the list is complete now | — | [15](#15-the-error-enums) |
-| Rounding and accumulation | The 16-bit floats keep their standing law; the 8-bit floats follow the OCP FP8 specification per format; the 4-bit blocks carry their scale and rounding law; every mixed-precision kernel accumulates and then stores once | — | [16](#16-rounding-and-accumulation) |
-| View life, the pin door, `Weak` | A zero-copy view is valid until the next call into the module; `pin` answers the long-lived host view over a heap buffer in a build that cannot detach it; `Weak` is never part of the storage model | — | [17](#17-the-host-boundary-view-life-and-the-pin-door) |
-| Performance classes and floors | The classes are `Accelerated` and `Scalar` with a stated reason; the floors are the numbers of section 18; the two promise floors are marked and hold the cut | — | [18](#18-performance-classes-and-floors) |
-| Reduction order | Every float reduction runs one blocked fixed-order algorithm — block 8192, the lane schedule of section 19 — so the answer depends on the length and the values alone | — | [19](#19-the-reduction-order) |
-| Threads thresholds | A range-parallel arm engages above the cell counts of section 20 and runs serial below; the thresholds are re-measured per engine and a change lands as a record amendment | — | [20](#20-the-threads-arms-thresholds) |
-| Linear algebra contracts | The Hermitian law for the complex rows; the rank and singularity tolerance with its default; the percentile interpolation law and its named alternatives; the random constructors' distributions | — | [21](#21-the-linear-algebra-contracts) |
-| Tensor container format | The unit `@rho-libs/tensors`, the magic, the version policy, the CRC-32 and its coverage, the shared tag encoding, the low-nibble-first order, the quantization record's fields, the outside cross-check, and no compressed payload in 0.1.0 | — | [22](#22-the-tensor-container-format) |
-| Not promised | The refusal-by-absence lists of the dense array, the linear algebra unit and the tensor container | — | [23](#23-what-is-not-promised) |
-| Shared memory | The arena, its lifetime and reuse law, the operations over shared addresses, the overlap law over intersecting spans, and the host's access rules — validated by the committed probe (`lab/sharedbuf-probe/`) | — | [24](#24-shared-memory) |
+| Decision | The law, in one sentence | Section |
+| --- | --- | --- |
+| Index form traps out of range | A bracket index form that reads out of range traps with a record naming the rank, the axis and the offending index; the typed path is a function | [1](#1-the-index-law) |
+| Range law | One range spelling `..` (and `..=` inclusive) names one inline value `Range`; every edge behavior (unset endpoints, step zero, negative step, endpoint overflow, inclusive-with-step, `len()`, precedence) is stated as a testable rule | [2](#2-the-range-law) |
+| Operator law | Operators answer `Self`, are infallible after validation, and trap on a shape mismatch broadcasting cannot resolve; `Rhs` serves the scalar operand; a comparison answers a mask only through the functions `eq`/`lt`/`le`/`gt`/`ge` | [3](#3-the-operator-law) |
+| Alias, overlap, callback, zero-stride laws | Writes through any handle over a buffer are visible through every handle over it; same-buffer operands are legal only in the same-index elementwise form; a callback cannot invalidate a validated window; a bulk write through a zero stride is refused | [4](#4-aliasing-overlap-callbacks-and-zero-strides) |
+| Buffer law and its two copies | A handle's buffer is owned by its handles and by nothing else; it is never resized, moved or freed; `from`/`fromBytes` copy once in and `toBytes` copies once out | [5](#5-the-buffer-law-and-its-two-copies) |
+| Equality law | `==` on handles compares rank, shape and every cell by the element's own `==`; offsets, strides and pins take no part; `<` is refused; `sameBuffer` and `allClose` are named functions | [6](#6-equality-and-the-named-predicates) |
+| View and copy names | A view name returns a view and a copy name copies; nothing copies behind a view name; every published name is assigned in section 7 | [7](#7-views-and-copies-by-name) |
+| Borrowing accessors | `asSlice()`, `rowSlice(i)` and `windowSlice(start, len)` answer a `Slice[T]`, allocate nothing, and are offered over a heap buffer only | [8](#8-the-borrowing-accessors-and-the-pin-door) |
+| Storage type and handle fields | The storage type `NdStorage[T]` has exactly two cases — an owning heap buffer `NdBuffer[T]` and a non-owning shared span `NdSpan`; the handle's fields are fixed and no field is documented surface | [9](#9-the-storage-type-and-the-handle) |
+| Dtype table | Every row's storage, compute type, lane family, accumulator width and wrap/saturate law is fixed, with the tags, the unsigned rows' `Scalar` entries and the mask row's byte cells | [10](#10-the-dtype-table) |
+| Protocol traits | `Cell`, `Numeric`, `Integer`, `Real` and `Dtype` carry the member sets fixed in section 11; the names are disjoint among the traits and beside every operator trait's and builtin's method name; the tag dispatch folds to one arm per instantiation | [11](#11-the-protocol-traits-and-their-names) |
+| Iterator trait | The trait is `Iterator` in `std/iter` with `type Item` and `fn next(mut self) -> Option[Self.Item]`; `for` accepts any value whose type implements it | [12](#12-the-iterator-trait) |
+| Erased handle | `AnyArray` is one buffer with a shape and a dtype tag; the tag encoding and each tag's byte width are the table in section 10; `as[T]()` converts by a checked tag and copies nothing on a match | [13](#13-the-erased-handle) |
+| Error matrix | One row per failure class and one column per layer — the operator or index form, the kernel's checked form, the dense array's function — every cell names its answer | [14](#14-the-error-matrix) |
+| Error enums | `NdError`, `KerErr`, `LinErr` and `TensorErr` carry every failure class the surface can raise at publication; adding a variant later breaks an exhaustive match, so the list is complete now | [15](#15-the-error-enums) |
+| Rounding and accumulation | The 16-bit floats keep their standing law; the 8-bit floats follow the OCP FP8 specification per format; the 4-bit blocks carry their scale and rounding law; every mixed-precision kernel accumulates and then stores once | [16](#16-rounding-and-accumulation) |
+| View life, the pin door, `Weak` | A zero-copy view is valid until the next call into the module; `pin` answers the long-lived host view over a heap buffer in a build that cannot detach it; `Weak` is never part of the storage model | [17](#17-the-host-boundary-view-life-and-the-pin-door) |
+| Performance classes and floors | The classes are `Accelerated` and `Scalar` with a stated reason; the floors are the numbers of section 18; the two promise floors are marked and hold the cut | [18](#18-performance-classes-and-floors) |
+| Reduction order | Every float reduction runs one blocked fixed-order algorithm — block 8192, the lane schedule of section 19 — so the answer depends on the length and the values alone | [19](#19-the-reduction-order) |
+| Threads thresholds | A range-parallel arm engages above the cell counts of section 20 and runs serial below; the thresholds are re-measured per engine and a change lands as a record amendment | [20](#20-the-threads-arms-thresholds) |
+| Linear algebra contracts | The Hermitian law for the complex rows; the rank and singularity tolerance with its default; the percentile interpolation law and its named alternatives; the random constructors' distributions | [21](#21-the-linear-algebra-contracts) |
+| Tensor container format | The unit `@rho-libs/tensors`, the magic, the version policy, the CRC-32 and its coverage, the shared tag encoding, the low-nibble-first order, the quantization record's fields, the outside cross-check, and no compressed payload in 0.1.0 | [22](#22-the-tensor-container-format) |
+| Not promised | The refusal-by-absence lists of the dense array, the linear algebra unit and the tensor container | [23](#23-what-is-not-promised) |
+| Shared memory | The arena, its lifetime and reuse law, the operations over shared addresses, the overlap law over intersecting spans, and the host's access rules — validated by the committed probe (`lab/sharedbuf-probe/`) | [24](#24-shared-memory) |
 
-## Decisions (2026-12-28)
+## The decisions
 
-The owner approved the three surface laws as written (decisions 1-3), and
-on the same day decided the structured-SSA migration's class. The four
-laws stand as written here, and no dependent item re-opens them:
+The four laws stand as written here, and no dependent item re-opens them:
 
 1. **An index form traps out of range.** The typed path is a function.
 2. **An operator traps on a shape mismatch broadcasting cannot resolve.**

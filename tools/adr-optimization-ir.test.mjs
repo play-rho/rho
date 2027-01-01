@@ -4,7 +4,7 @@
  * states the optimizer's architecture decisions — the structured-SSA
  * substrate that is the optimizer's one pipeline, the MIR/OIR boundary
  * (MIR the lowering's own IR, OIR the optimizer's structured-SSA
- * view), the declared dialect laws, the migration order the record
+ * substrate), the declared dialect laws, the migration order the record
  * executed — and every load-bearing name it uses must be
  * the tree's: every compiler module the record cites must exist, the
  * spike it cites as step 1's evidence of shape must exist with the
@@ -34,7 +34,7 @@ describe("the optimizer ADR's discovery and structure", () => {
     assert.ok(existsSync(`${ROOT}/${ADR_PATH}`), `${ADR_PATH} must exist`);
     for (const section of [
       "## Decision 1 — structured SSA with block arguments, region at a time",
-      "## Decision 2 — one pipeline: MIR stays the lowering's own IR; OIR the optimizer's structured-SSA view",
+      "## Decision 2 — the structured-SSA substrate is the one optimization pipeline; MIR stays the lowering's own IR",
       "## Decision 3 — declared laws, not lowerer spelling",
       "## Decision 4 — the migration order, gated",
       "## Decision 5 — ownership, surface, and what this record forbids",

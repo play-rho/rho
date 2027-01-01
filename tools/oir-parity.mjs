@@ -986,9 +986,10 @@ function shaOf(buf) {
  * carry the path verbatim; a module compiled at a different checkout (the
  * pins compile without a `modulePath`, so their display path is the
  * ROOT-derived absolute path) hashes differently before any compiler or
- * program change — the 2026-12-30 diagnosis
- * (lab/results/oir-nonebytes-checkout-path-2026-12-30.json) proved the
- * artifact byte-exactly on pin/trap-div-zero@none.
+ * program change — the 2026-12-30 diagnosis proved the
+ * artifact byte-exactly on pin/trap-div-zero@none; the correction and
+ * the corpus-scale proof ride the preserved record
+ * (lab/results/oir-nonebytes-pathnorm-2026-12-31.json).
  *
  * The law here: ONE canonical transformation, applied identically to the
  * recorded face and the live compile — find every occurrence of the
