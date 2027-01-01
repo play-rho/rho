@@ -572,8 +572,11 @@ describe("built website", () => {
       // showcase (undo-journal.rho, the collections group's rev() carrier)
       // joined beside it, so the gallery went 105 → 106; the fft-spectrum
       // showcase (fft-spectrum.rho, the science group's real-FFT tone
-      // frame) joined beside it, so the gallery went 106 → 107.
-      "docs/examples/index.html": 107,
+      // frame) joined beside it, so the gallery went 106 → 107; the
+      // crypto-sign showcase (crypto-sign.rho, the crypto group's
+      // HMAC-SHA-256 tag verification) joined beside it, so the gallery
+      // went 107 → 108.
+      "docs/examples/index.html": 108,
       "docs/interop/index.html": 3,
     };
 
@@ -1056,9 +1059,10 @@ describe("built website", () => {
     // joined the libs: its page's one door (a file module's own ?std=
     // arrival) moves the ?std= doors 108 → 109 (44 std units + 65
     // importable library modules), the unique sweep 677 → 678 and the
-    // multi-file arrivals 111 → 112.
+    // multi-file arrivals 111 → 112. The crypto-sign showcase joined the
+    // gallery as one more single-file ?code= arrival: unique 678 → 679.
     assert.equal(stdPayloads, 109, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 678, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 679, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 112, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
