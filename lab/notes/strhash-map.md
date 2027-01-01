@@ -77,7 +77,7 @@ remove/reinsert scenarios):
 ## The record
 
 `results/strhash.json` holds the A/B (base compiler = master f27ab864,
-built outside the repo). The session's machine carried parallel lanes
+built outside the repo). The session's machine carried parallel builds
 (load_1m 22-30; the quiet bar is 1.5), so walls inflate and the ratio is
 the verdict: 0.73-0.97 across four recorded windows, 0.97 committed (the
 window whose base side sat at its stable floor). Fill phases ran 0.96,

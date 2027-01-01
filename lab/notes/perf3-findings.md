@@ -1,6 +1,6 @@
-# perf3 round findings — the hotspots this lane could not cure
+# perf3 round findings — the hotspots this round could not cure
 
-> Re-validated 2026-12-30 (perf-survey lane): the profile rows still hold on
+> Re-validated 2026-12-30: the profile rows still hold on
 > the current tree — a fresh single-program profile through the real pipeline
 > (the `std/tests/unicode.rho` driver) reads `src/oir/form.js` as the top
 > compiler file ahead of `rc.js` and `oir/legalize.js`, with every named
@@ -8,10 +8,10 @@
 > numbers live in `perf-survey-2026-12-30.md`.
 
 The perf3 round (compile-time and runtime profile sweep on
-1f663e198, the lane's base) ranked the whole-corpus compile profile
+1f663e198, the round's base) ranked the whole-corpus compile profile
 (lab/results/perf3-profiles.json) and cured three targets OUTSIDE the
-lane's file-exclusion set (oir/form.ts, oir/legalize.ts, oir/vec.ts,
-pipeline.ts, rc.ts, index.ts — a sibling lane's WIP). This note records
+round's file-exclusion set (oir/form.ts, oir/legalize.ts, oir/vec.ts,
+pipeline.ts, rc.ts, index.ts — work already in flight). This note records
 what the profile named inside the exclusion set — the next round's
 owners — and the two pre-existing reds the round's gates met.
 
@@ -39,9 +39,9 @@ By file: `src/oir/form.js` 29.75%, `(vm)` 16.66% (GC + module compile),
 `src/rc.js` 4.66%, `src/oir/legalize.js` 2.03%. The GC share is the
 single biggest bucket and form.js is its likeliest owner (the trie/env
 machinery allocates per value); a form.js allocation round is the next
-tier after the three cures this lane landed.
+tier after the three cures this round landed.
 
-Specific observations worth a future lane's attention (all inside the
+Specific observations worth a future round's attention (all inside the
 exclusion set, profiled through, not edited):
 
 - `trieSet`/`trieSplit`/`flattenTrieOf` (form.js): the trie machinery's
@@ -54,15 +54,15 @@ exclusion set, profiled through, not edited):
 - `resumeChild` @ src/rc.js:2658, `walk` @ rc.js:1297 and rc.js:2179:
   the RC walks' inner loops allocate closure state per block.
 
-## Pre-existing reds the gates met (not this lane's)
+## Pre-existing reds the gates met (not this round's)
 
-1. **The compiler fast suite carries 10 reds at the lane's base
+1. **The compiler fast suite carries 10 reds at the round's base
    commit.** The failing set (identical on the pristine 1f663e198 tree
    and on the cure tree, verified twice):
    bulkcopy-edges.test.js:663, elision-edges.test.js:76,
    slice-bounds.test.js:119/142/158/217/245/286/482,
    vec-guard.test.js:163. Every one pins the slice-window residue law —
-   the boundary the sibling lanes' form/legalize/vec/rc WIP is
+   the boundary the in-flight form/legalize/vec/rc WIP is
    reworking. The perf3 cures change the failure set by zero.
 
 2. **The committed oir-parity oracle face is stale for its own

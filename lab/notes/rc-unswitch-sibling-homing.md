@@ -94,7 +94,7 @@ The exactness line on the cured shape is unchanged
 (`packages/compiler/test/unswitch-heap-rows.test.ts`) reds 5/9 without the
 cure and greens 9/9 with it.
 
-## The deep fix for rc.ts (the lane that owns the file)
+## The deep fix for rc.ts (the file's owners)
 
 The global `homed` set is wrong for any producer of sibling-scope shapes,
 current or future. Homing should be a property of the LIVE frame stack: a

@@ -95,7 +95,7 @@ audit's lane does not own, plus the small polish row.
    compiles… : broken.rho"). Blocked by an exact-equality pin on the
    command's whole stdout at `packages/cli/test/abi-dts-edges.test.mjs`
    (the skipped-file law's leg) — the wording and that pin move
-   together, and the test tree was another lane's while this audit ran.
+   together, and the test tree was mid-rework while this audit ran.
 2. **The parser's statement-position `fn` refusal does not name the
    law.** A nested `fn` inside a body (`fn main() { fn inner() … }`)
    ends the body with `expected '}', found 'fn'` and cascades a second
@@ -103,7 +103,7 @@ audit's lane does not own, plus the small polish row.
    closure binding (`let inner = fn() -> i32 { 1 };`, light form
    `fn() => 1`), and the E0100 text could spell it the way the
    manifest refusals spell theirs. `packages/compiler/src/parser.ts`
-   was another lane's while this audit ran (read-only for it); the
+   was mid-rework while this audit ran (read-only for the audit); the
    proposal belongs with the parser voice's next owner. Reproducer:
    `fn main() -> i32 { fn inner() -> i32 { 1 } inner() }`.
 

@@ -9,7 +9,7 @@
  * elision pass renamed it), with the loop depth it sits at.
  *
  * Measurement only. The output names the functions whose loops still carry
- * checked accesses — the boundswalk lane's cure candidates — ranked beside
+ * checked accesses — the bounds-walk cure's candidates — ranked beside
  * the census heat the numerics operation table recorded.
  *
  *   python3 tools/memwatch.py run --process-mib 4096 --tree-mib 8192 --timeout 600 -- node lab/boundswalk-scan.mjs

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Splice this lane's filtered take into the committed census record —
+ * Splice this take's filtered rows into the committed census record —
  * surgically: one row's sizes block, its contract entry, and the ONE
  * widened copy reference that row's memoryBound floor joins.
  *
  *   node lab/deinterleave-merge-census.mjs
  *
- * The lane closes the bytes family's remaining below-bar row — the
+ * The take closes the bytes family's remaining below-bar row — the
  * deinterleave3Into twin of the resid3into closure. The kernresid filing
  * named the row's V8 memoryBound reading a razor miss (1.5569,
  * vectorizer-refusal) while the resid3into landing corrected the pair's
@@ -16,7 +16,7 @@
  * copy the same-size key joined. The twin kept its old same-size join
  * until its own re-take (the resid3into record's note) — the stored row
  * carried no `copyAt`, so the gate kept joining the same-size key; this
- * lane IS that re-take. The row declares `copyAt: 3`
+ * merge IS that re-take. The row declares `copyAt: 3`
  * (lab/numerics/table-media.mjs, landed with the resid3into correction),
  * the take measures the family copy op at 3n bytes under the census's own
  * protocols at the row's own rep counts, the floor's join reads the
@@ -29,14 +29,14 @@
  * rows keep their take's readings joined to the references their take
  * measured — splicing the fresh n=12288 key from this window would break
  * sibling rows' stored pairings, and a wholesale re-derivation under a
- * new generator would flip verdicts outside this lane's scope. So the
+ * new generator would flip verdicts outside the splice's scope. So the
  * splice moves: the taken row's sizes block, the widened
  * `kernels/bytes@byte@n=12288` reference (this take's own measurement,
  * the same key the resid3into take widened — each take measures its own
  * baseline in its own window), the taken row's contract entry (re-judged
  * through the same helpers the take used — `copyRefKeyFor` and the one
  * classifier), the mappings those entries generate (`gapToRows`,
- * `unfiledMisses`, `brokenReadings`), and the lane's `laneTakes` note.
+ * `unfiledMisses`, `brokenReadings`), and the `laneTakes` note.
  * Every other row stays byte for byte the committed take's own. The
  * gate's drift laws judge the result the same way they judge any stored
  * record.
@@ -153,7 +153,7 @@ record.contract.gapToRows = gapToRows;
 record.contract.unfiledMisses = unfiledMisses;
 record.contract.brokenReadings = brokenReadings(record);
 
-// The lane's entry beside the resid3into precedent: which row rides the
+// The entry beside the resid3into precedent: which row rides the
 // filtered take, what was corrected (the reference join, not the
 // kernel), and the numbers both engines read in the take's own window.
 record.laneTakes ??= {};

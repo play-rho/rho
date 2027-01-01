@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Splice this lane's filtered take into the committed census record —
+ * Splice this take's filtered rows into the committed census record —
  * surgically: one row's sizes block, its contract entry, and the ONE
  * widened copy reference that row's memoryBound floor joins.
  *
  *   node lab/resid3into-merge-census.mjs
  *
- * The lane closes the bytes family's filed residual — the interleave3Into
- * reference join's n->3n correction (the kernresid lane's filing: a
+ * The take closes the bytes family's filed residual — the interleave3Into
+ * reference join's n->3n correction (the kernels-residual filing: a
  * reference-join reviewed correction, not kernel debt). The row is judged
  * by the memoryBound copy floor (the committed contract's own floors:
  * parity + memoryBound, never the acceleration bar), and its same-bytes
@@ -24,12 +24,12 @@
  * rows keep their take's readings joined to the references their take
  * measured — splicing the fresh n=4096 key from this window would break
  * seven sibling rows' stored pairings, and a wholesale re-derivation
- * under a new generator would flip verdicts outside this lane's scope.
+ * under a new generator would flip verdicts outside the splice's scope.
  * So the splice moves: the taken row's sizes block, the widened
  * `kernels/bytes@byte@n=12288` reference, the taken row's contract entry
  * (re-judged through the same helpers the take used — `copyRefKeyFor`
  * and the one classifier), the mappings those entries generate
- * (`gapToRows`, `unfiledMisses`, `brokenReadings`), and the lane's
+ * (`gapToRows`, `unfiledMisses`, `brokenReadings`), and the
  * `laneTakes` note. Every other row stays byte for byte the committed
  * take's own. The gate's drift laws judge the result the same way they
  * judge any stored record.
@@ -146,7 +146,7 @@ record.contract.gapToRows = gapToRows;
 record.contract.unfiledMisses = unfiledMisses;
 record.contract.brokenReadings = brokenReadings(record);
 
-// The lane's entry beside the kernresid precedent: which row rides the
+// The entry beside the kernresid precedent: which row rides the
 // filtered take, what was corrected (the reference join, not the
 // kernel), and the numbers both engines read in the take's own window.
 record.laneTakes ??= {};

@@ -7,7 +7,7 @@
  * The two legs are two CHECKOUTS measured by one and the same CLI: the
  * base side is a detached worktree at the base commit with the
  * bench fixture copied in and its own minimal node_modules links, so the
- * package routes resolve that tree's library sources; the lane side is
+ * package routes resolve that tree's library sources; the lever side is
  * this tree. One fixture text (lab/perfstd-bench), one compiler binary
  * (this tree's packages/cli/dist), one std/bench protocol: `rho bench`
  * holds each kernel to its warm-up + 5 timed rounds and its quiet gate,

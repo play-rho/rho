@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Splice this lane's filtered takes into the committed census record —
+ * Splice these filtered takes into the committed census record —
  * surgically: only the taken rows' sizes blocks, their contract entries,
  * the bytes copy reference, and the mappings those entries generate.
  *
@@ -9,7 +9,7 @@
  * Why surgical: the committed record is rho-numerics/1 — its threads
  * rows read "unmeasured" under the /1 verdict rule, and a wholesale
  * re-derivation under the /2 generator would flip them to "no-promise",
- * a schema semantics change outside this lane's scope. So the splice
+ * a schema semantics change outside the splice's scope. So the splice
  * rebuilds only the taken rows' contract entries (through the one
  * classifier, `classifyGaps`, and the catalog's own bar resolution —
  * never hand-filed), regenerates `gapToRows` from the merged table's
@@ -22,7 +22,7 @@
  * walk, the magnitude seam) and the harness's masked clock seam — so the
  * spliced families' stale negative wasmtime walls read positive here,
  * and the committed record's brokenReadings shrink to the rows this
- * lane did not touch.
+ * splice did not touch.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";

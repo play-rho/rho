@@ -1,5 +1,5 @@
 /**
- * The numerical cures' A/B runner — the lane's own interleaved judgment of
+ * The numerical cures' A/B runner — the interleaved judgment of
  * a library cure against the tree it lands on.
  *
  *   node lab/numcure-ab.mjs --rows "cmath.neg" --old /tmp/numcure-old \

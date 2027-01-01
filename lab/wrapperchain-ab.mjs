@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The wrapper-chain cures' A/B runner — the inline lane's interleaved
+ * The wrapper-chain cures' A/B runner — the interleaved
  * judgment of the borrowed region binding and the re-measured body budget
  * against the tree they land on.
  *
@@ -11,7 +11,7 @@
  * One invocation = one load window. For every census row the --rows
  * substrings name, the SAME harness drivers, arms and rep counts (read
  * from the committed census record) compile under TWO compilers in one
- * process — the --old-compiler tree's dist (the pre-lane pipeline: the
+ * process — the --old-compiler tree's dist (the pre-cure pipeline: the
  * moved-argument dup/release chain intact, the 30-instruction gate
  * re-measuring eligibility per fixpoint iteration) and this tree's dist
  * (the cures) — the same interleaved rotated rounds and the min
@@ -263,7 +263,7 @@ async function takeRow(row, shape) {
   // The ratios, per state per engine: wrapper = lib/plain per tree — the
   // row's library arm (the census's Scalar face) against its in-driver
   // plain twin, the wrapper-chain law's own number; kernelsSpeedup = the
-  // pre-lane tree's kernels wall over this tree's (the cure's own
+  // pre-cure tree's kernels wall over this tree's (the cure's own
   // speedup). The acceleration floor needs the default-build kernels arm
   // the census rows time it on; this A/B races the Scalar face only, so
   // no acceleration ratio rides the record.

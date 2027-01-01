@@ -1,5 +1,5 @@
 /**
- * The perffollow lane's bounds-tax A/B — the census's top non-promise
+ * The census follow-up's bounds-tax A/B — the census's top non-promise
  * rows (lab/results/numerics-census.json's gap catalog, the rows the
  * mixedFraction and storageConversion floors file under wrapper-chain):
  * the mixed i8/i16 GEMM's inner walk, spelled twice in ONE driver pair —

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The compile-time phase profile: where a compile's wall goes, per phase,
- * over a representative corpus — the measurement the compile-time lane's
+ * over a representative corpus — the measurement the compile-time
  * ranking reads (lab/notes/wall-measurement-recipe.md's measurement class;
  * the compiletime-ab.mjs gate pattern carried forward).
  *

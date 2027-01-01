@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The compiler-side cures' A/B runner — the numcure lane's interleaved
+ * The compiler-side cures' A/B runner — the interleaved
  * judgment of a bounds/RC pass lever against the tree it lands on.
  *
  *   node lab/numcure2-ab.mjs --rows "gemm.matmul" \

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * boundswalk A/B: the boundswalk lane's per-family wall take. The BEFORE
+ * boundswalk A/B: the bounds-walk cure's per-family wall take. The BEFORE
  * arm compiles the touched units' MASTER spellings out of a shadow tree
  * (`git show master:<path>` extracted per run), the AFTER arm compiles the
  * worktree's spellings; both arms ride one compiler, the same driver, and

@@ -7,9 +7,9 @@
 //   node lab/memdiet-pool-ab.mjs --out lab/results/memdiet-pool-ab.json
 //
 // The pre-pool dist rebuild recipe (the old side never rides the working
-// tree's dist): from the pool's base commit the driver's header names (the
-// merge of origin/master INTO the lane — master's widelit literal cure is
-// IN, the pool is not), build the compiler and copy its dist here:
+// tree's dist): from the pool's base commit the driver's header names
+// (master's widelit literal cure is IN, the pool is not), build the
+// compiler and copy its dist here:
 //
 //   git worktree add ../poolbase <base-commit-this-header-names>
 //   cd ../poolbase && pnpm install --frozen-lockfile --prefer-offline \

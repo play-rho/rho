@@ -1,16 +1,16 @@
-# The numerical floors' cure-prep lane: the 52 misses classified, and the cures
+# The numerical floors' cure prep: the 52 misses classified, and the cures
 
-At this lane's take the release gate's numerical verdict read RED by
+At this note's take the release gate's numerical verdict read RED by
 design: 170 promise rows, 118 pass, 52 miss, every miss gap-filed,
 findings=0 (`lab/results/numerics-census.json` as taken 2026-12-29, before
 the taxes' cures landed on master). The record has since moved under the
 landed cures and the reference-join corrections (175 rows; the
 interleave/deinterleave twin rows now read promise-holds at their declared
 copy baselines), and the matrix re-take replaces it whole on the settled
-tree — the release's own numerical gate row. This note carries the lane's
-own classification of those 52 rows —
+tree — the release's own numerical gate row. This note carries the
+classification of those 52 rows —
 which the landed cures already answer, which the libraries can honestly cure,
-and which are compiler-side findings the lane does not own — plus the cure
+and which are compiler-side findings the library cures do not own — plus the cure
 records (`lab/results/numcure-*.json`) as they land.
 
 Method for every claim below: the unified harness's own single-row pilots
@@ -65,7 +65,7 @@ verdict 1.0351x and 1.4288x against the 1.5x bar, no cure needed.
 The census's remaining param-bound-checks-only rows (ndarray/numeric.min-f32,
 ndarray/numeric.sort-f64) do NOT flip — see 1.3.
 
-### 1.2 Owed — the libraries cure (the lane's work)
+### 1.2 Owed — the libraries cure (this prep's own work)
 
 **The cmath elementwise family (24 acceleration rows: neg/conjugate/realScale/
 mul/mac, C128 and C64, Into and allocating).** Every miss reads 0.39-0.97x
@@ -118,7 +118,7 @@ kernels: a correct 3-plane walk moves 3x the copy row's bytes (12288 read +
 bandwidth the honest floor IS ~3x copy time — the walk already runs there
 (3.6-4.0x with call overhead), and the 1.5x bar would demand 47 bytes/cycle
 (2 loads + 1 store of 16 bytes per cycle with zero shuffle work; the walk
-needs 9 shuffles per 16 pixels). The lane measured the one candidate cure —
+needs 9 shuffles per 16 pixels). The prep measured the one candidate cure —
 splitting the runtime-channel splice into three constant-spelled planes so
 Liftoff folds the index tables — and it measured V8-neutral (the optimizing
 tier already folds the parameterized splice) and within wasmtime's round
@@ -146,7 +146,7 @@ a tight walk — its remaining delta is the wrapper and the plan, same fold.
 cure exists and CANNOT land while the acceleration floor reads the same
 arms.** The features=[] arm's compound-index walk (a[i * k + p]) keeps
 per-element bounds checks the plain twin (literal bounds) does not pay:
-scalar 2.17ms against the plain twin's 0.73ms. The lane measured the honest
+scalar 2.17ms against the plain twin's 0.73ms. The prep measured the honest
 re-spell — the rows ride slice windows (one bounds check per row, the
 slice's own length the bound the elision law reads; bit-identical chains,
 pins green) — and the parity face flips (1.45 -> 0.68, 1.28 -> 0.64,
@@ -180,7 +180,7 @@ tree keeps the scalar spelling.** The row's program has no lane arm at all —
 the census drives `lab/kernels/fft.rho`'s own functions, and the
 acceleration floor compares the default build against the features=[] build
 of the same scalar spelling, so 1.0x is the honest reading of "no
-accelerated arm". The lane built and measured the honest arm: the
+accelerated arm". The prep built and measured the honest arm: the
 butterfly's j2 walk two elements per step through whole `F64x2` windows
 (the arrays are plain `Array[f64]`), the twiddle pair riding a per-stage
 contiguous scratch (consecutive butterflies read the table at STRIDE
@@ -202,7 +202,7 @@ harder), so the tree keeps the scalar spelling until the bar or the row's
 class moves. The lane arm's spelling rides this note; the record's honest
 numbers are the pilot's (1.87x / 2.05x).
 
-### 1.3 Compiler-side findings the lane records, does not cure
+### 1.3 Compiler-side findings recorded here, not cured here
 
 **The struct-element reassignment leak (blocks the census take's cmath rows on
 the current tree).** The harness's plain twin for the cmath rows declares a
@@ -217,9 +217,9 @@ STRUCT elements the same shape leaks one object at every rep count:
 - struct elements, read inside the loop, no reassignment: live=401.
 
 The lib arms of the same rows are clean (the matched-call reassignment
-control holds), so the lane's A/B legs ride clean builds; the census take
+control holds), so the A/B legs ride clean builds; the census take
 itself reds at `kernels/cmath.negC128-f64/plain: 1 live objects` on this
-tree. Minimal repros ride the lane's report. The compiler lane owns the cure;
+tree. Minimal repros ride this note. The compiler's owners own the cure;
 the numerics harness's cmath rows cannot re-take until it lands.
 
 **packInto's parity face regressed past the bar on the current tree**
@@ -236,7 +236,7 @@ so the re-take's miss carries the context.
 second; scalar arm 11.17 -> 30.66ms; plain and js stable). The parity miss
 deepened 1.875x -> 5.744x. Whatever moved the sort's codegen (the counting
 unroll's widened admission is the suspect riding the changelog), it is
-compiler-side; the sort is `std/sort`'s, outside this lane's file scope.
+compiler-side; the sort is `std/sort`'s, outside this prep's file scope.
 Recorded for the re-take's verdict.
 
 RESOLVED (ndfin, 2026-12-30, `lab/results/ndfin-sort-crosscheck.json`): no
@@ -280,7 +280,7 @@ row's arms leak-free:
 The bytes family carries no cure record: the pack passes on the current
 tree, the plane pair's 1.5x bar is unreachable by traffic arithmetic
 (section 1.2), and the one candidate spelling measured neutral — the A/B
-windows live in the lane's scratch (`/tmp`), the verdict recorded here.
+windows were scratch work (`/tmp`), the verdict recorded here.
 That honesty is the record.
 
 The near-miss verdicts (vector.sub-f64 1.035x, intvector.mul-i32 1.429x) ride
