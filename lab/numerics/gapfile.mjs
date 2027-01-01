@@ -284,6 +284,40 @@ export function gapToRowsDrift(record) {
 }
 
 /**
+ * The cut read off the contract table: the gaps that hold the cut. The
+ * gap rule (the design record's, `spec/internals/numeric-surface.md`
+ * section 18): a gap holds the cut exactly when one of its rows is a
+ * promise row that misses its floor because of the gap — mechanically,
+ * the table files the gap against a floor entry whose floor is a promise
+ * floor and whose verdict misses. A gap filed only under other rows (the
+ * Rust-wasm band, the small-array ratio, the mixed-precision and
+ * storage-conversion fractions) does not hold the cut, whatever its
+ * other filings read. The derivation reads the table's OWN filings — one
+ * named entry per cut-holding gap, carrying the `id:floor:engine:size`
+ * promise-miss filings that hold it, in the table's order: the cut is
+ * this function's answer read off the stored table, never an argument.
+ * The verdicts it reads are the gate's drift-checked ones — the judge
+ * recomputes every stored verdict and filing from the readings before
+ * any cut question is asked.
+ */
+export function cutGaps(record) {
+  const table = record.contract?.table;
+  if (!table) return [];
+  const cut = [];
+  for (const [id, row] of Object.entries(table)) {
+    for (const [key, f] of Object.entries(row.floors ?? {})) {
+      if (f.promise !== true || f.verdict !== "miss") continue;
+      for (const g of f.gaps ?? []) {
+        let entry = cut.find((c) => c.gap === g);
+        if (entry === undefined) cut.push((entry = { gap: g, filings: [] }));
+        entry.filings.push(`${id}:${key}`);
+      }
+    }
+  }
+  return cut;
+}
+
+/**
  * The exit law over a stored record: every promise floor whose verdict
  * misses (recomputed from the stored ratio against the catalog's bar —
  * never the stored verdict alone) and whose stored filing is empty. A

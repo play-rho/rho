@@ -64,7 +64,7 @@ import { execFileSync } from "node:child_process";
 
 import { ROWS } from "./table.mjs";
 import { contractVerdict, copyRefKeyFor, FLOORS, floorBarFor, SCHEMAS } from "./schema.mjs";
-import { gapDrift, gapToRowsDrift, brokenReadings } from "./gapfile.mjs";
+import { gapDrift, gapToRowsDrift, brokenReadings, cutGaps } from "./gapfile.mjs";
 import { armSources, takeV8 } from "./harness.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -456,6 +456,15 @@ async function judge() {
       coverageCheck(record, w);
       const misses = Object.entries(record.contract?.table ?? {}).filter(([, r]) => r.verdict === "promise-miss");
       notes.push(`census: ${Object.keys(record.contract?.table ?? {}).length} rows, ${misses.length} promise misses (each filed, or the gate fails)`);
+      // The cut read off the table (the gap rule's mechanical form): the
+      // gaps filed against a promise miss — the cut's answer is this
+      // derivation's output, never an argument beside the record.
+      const cut = cutGaps(record);
+      notes.push(
+        cut.length > 0
+          ? `census: the cut holds on ${cut.map((c) => `${c.gap} (${c.filings.length} promise-miss filings)`).join(", ")}`
+          : "census: no gap holds the cut (no gap is filed against a promise miss)",
+      );
     }
     if (w === "reference") {
       const taxes = record.taxes ?? {};

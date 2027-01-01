@@ -125,12 +125,14 @@ export const FLOORS = {
 
 /**
  * The small-array time multiples, per family, at the smallest harness
- * size — the design record's numbers (elementwise 3.0x, reduction 3.0x,
- * matmul 2.0x, convolution 2.0x, sort 3.0x, storage conversion 3.0x, FFT
- * 2.0x), extended to the census's other families by their nearest
- * design-record class (the elementwise-class families take 3.0x, the
- * matmul-class families 2.0x). A family this map does not name takes the
- * elementwise multiple.
+ * size — the design record's declared numbers
+ * (`spec/internals/numeric-surface.md`, section 18: the elementwise-class
+ * families 3.0x, the matmul-class families 2.0x, every census family
+ * named). The drift pin (`tools/numerics.test.mjs`) holds this map to the
+ * design record's declared list in both directions, so a census family
+ * without its declared number reds there and a declared name or number
+ * the map does not resolve reds too. A family this map does not name
+ * takes the elementwise multiple.
  */
 export const SMALL_ARRAY_MULTIPLES = {
   elementwise: 3.0,
