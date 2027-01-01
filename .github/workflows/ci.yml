@@ -1,7 +1,7 @@
 # Build, type-check and test every package on every push and pull request.
 # `pnpm test` is the fast suite (no browser legs, no soak pins); the slow legs
-# ride `pnpm test:browser` / `pnpm test:soak`, and the release gate's `suite`
-# gate composes all three (docs/release-gates.md).
+# ride `pnpm test:browser` / `pnpm test:electron` / `pnpm test:soak`, and the
+# release gate's `suite` gate composes all four (docs/release-gates.md).
 #
 # Publishing is release.yml's job, on tag pushes; the website deploy is
 # pages.yml's job, on master pushes.
