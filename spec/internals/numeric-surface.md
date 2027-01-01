@@ -1251,13 +1251,35 @@ and hold the cut:
 | 5 | Mixed-precision fraction | int8 **<= 0.50x**, int16 **<= 0.60x**, f16/bf16 **<= 0.75x**, f8 **<= 0.60x** of the same-shape `f32` kernel's time | the same-shape `f32` kernel | no |
 | 6 | Storage-conversion fraction | within **2.0x** of the memory copy of the larger byte side; the lane arms within **1.5x** | the memory copy of the same bytes | no |
 
-The small-array time multiples, per family, at the smallest harness size:
-elementwise **3.0x**, reduction **3.0x**, matmul **2.0x**, convolution
-**2.0x**, sort **3.0x**, storage conversion **3.0x**, FFT **2.0x**. The
-small-array allocation law is exact and holds the surface: a result
-allocates its cells and its handle, and no metadata object up to rank 8.
-An operation that meets neither half of floor 2 is not advertised as
-accelerated. A kernel without its number does not ship.
+The small-array time multiples, per family, at the smallest harness
+size. The elementwise-class families at **3.0x**: `elementwise`
+**3.0x**, `elementwise-allocating` **3.0x**, `reduction` **3.0x**,
+`closure-map` **3.0x**, `bytes` **3.0x**, `complex` **3.0x**,
+`mask` **3.0x**, `broadcast` **3.0x**, `quant` **3.0x**, `sort`
+**3.0x**, `conversion` **3.0x**, `dense` **3.0x**. The matmul-class
+families at **2.0x**: `matmul` **2.0x**, `gemm` **2.0x**,
+`convolution` **2.0x**, `fft` **2.0x**, `linalg` **2.0x**,
+`mixed` **2.0x**, `dense-matmul` **2.0x**. The keys are the census
+rows' own `family` values (`conversion` is the storage-conversion
+family, `fft` the FFT family); a family the list does not name takes
+the elementwise multiple. The harness resolves a row's bar from this
+declared list and the contract stores the resolved bar beside every
+reading; the drift pin holds the harness's map to this list in both
+directions — a census family with no declared number here is a red
+pin, and so is a declared name or number the harness does not resolve.
+
+The memory-bound baseline is the memory copy of the same bytes, and
+the row declares what its same bytes are: a row whose one pass moves a
+declared multiple of the size's bytes each way (the RGB plane pair's
+`copyAt: 3` — n pixels read, 3n bytes written) joins the copy measured
+at that width, in the same take under the same protocols; a row
+recorded before such a declaration keeps the same-size join its take
+rode.
+
+The small-array allocation law is exact and holds the surface: a
+result allocates its cells and its handle, and no metadata object up
+to rank 8. An operation that meets neither half of floor 2 is not
+advertised as accelerated. A kernel without its number does not ship.
 
 **The gap rule.** Every compiler gap the census files lands under the
 operations and the contract rows it affects, and a gap holds the cut
