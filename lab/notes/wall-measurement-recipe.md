@@ -46,3 +46,11 @@ The memory-bounded runner's named ceilings and the measurements that moved them.
   `NdArray[T]` handle and its views) pushed the leg's peak to 2150.5 MiB process / 2166.1 MiB tree (measured on an M4 Pro, one warm run, exit 0
   under 4096/8192) — the leg now names 4096 MiB per process and 8192 MiB per tree in the root `test` script. Its prior peaks are in
   `lab/results/memdiet-pool-ab.json`.
+- `pnpm test:soak` (the compiler's `stack-safety.test.ts` pins): defaults 2048/4096 MiB until 2027-01-01. History: the file peaked 1398 MiB under
+  the defaults when the seal-marker cure landed (2026-12-29), then 1324 MiB quiet / 1555.0 loaded at the 2026-12-31 re-measure (the move-repair
+  walk's size gate plus the rename pins' decline face; "no bump" recorded then). The straddle moved the name: at master 2d1afed12 (12-core
+  M-series, 24 GiB) a take riding sibling lanes at 1-minute load 3.2–6.9 was killed exit 137 at 2091.2 MiB process peak (tree 2182.0 MiB, 8.1 s
+  in) — the nine-pins-one-process accumulation plus GC timing, not any one pin: every per-pin face stayed flat at its 2026-12-29 reading
+  (counting-loop 20000-arm 1462.2 MiB, build-law 1397.7, dead-code 726.3, 7000-arm 765.6); solo re-runs read 1750.8 and 1631.9 MiB, and a
+  heavier-name take (8192/12288) completed at 1503.8 MiB. The root `test:soak` script now names 4096 MiB per process and 8192 MiB per tree —
+  one step up, 2x the recorded quiet class, the same response the ndarray leg's re-names followed.
