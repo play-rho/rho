@@ -1,0 +1,71 @@
+// title: The signed payload — HMAC-SHA256 and the constant-time compare
+
+// A payload crossing a boundary carries an authentication tag: the sender
+// hashes the bytes together with a secret key (RFC 2104's HMAC over
+// SHA-256), the receiver hashes the bytes it got under the same key, and
+// the compare runs through crypto's constant-time equality. The step past
+// transport-checksum's CRC-32 lesson is who can produce the tag: anyone
+// can recompute a checksum over tampered bytes, but without the key the
+// tag cannot be forged — a flipped amount refuses, and so does a tag made
+// under a guessed key. One honest wall, straight from the unit's header:
+// the hashes are pure rho (their memory tracks the input) and `ctEqual`
+// is the one constant-time compare; key material rides ordinary memory
+// and is never scrubbed.
+import "crypto/crypto";
+import "std/hex";
+
+// The tag travels the way a webhook header spells it: the scheme name and
+// the 64 lowercase hex digits.
+fn wireTag(tag: Bytes) -> string {
+  return "sha256=${hex.encode(tag, false)}";
+}
+
+fn main() {
+  // The shared secret and the payload. Both sides of the boundary know
+  // the key; nothing on the wire does.
+  let key = "correct horse battery staple";
+  let payload = "{\"order\": 4107, \"amount\": 2500, \"sku\": \"RHO-MUG\"}";
+
+  // The send side: sign the bytes and ship the tag beside them.
+  let tag = crypto.hmacSha256Str(key, payload);
+  println("payload: ${payload}");
+  println("tag    : ${wireTag(tag)}");
+
+  // The receive side: hash the bytes that arrived under the same key —
+  // the Bytes spelling here, the Str twin at the send site; both faces
+  // answer the same tag — and compare without short-circuiting.
+  let expect = crypto.hmacSha256(key.intoBytes(), payload.intoBytes());
+  if crypto.ctEqual(tag, expect) {
+    println("verify : tag matches - accepted");
+  } else {
+    println("verify : tag mismatch - refused");
+    return;
+  }
+
+  // A tampered payload: the amount changed on the wire. The recomputed
+  // tag no longer matches, and the attacker cannot repair it — the key
+  // never crossed the wire.
+  let forged = "{\"order\": 4107, \"amount\": 9900, \"sku\": \"RHO-MUG\"}";
+  let forgedTag = crypto.hmacSha256Str(key, forged);
+  if crypto.ctEqual(tag, forgedTag) {
+    println("tamper : tag matches?! - accepted");
+    return;
+  }
+  println("tamper : ${forged}");
+  println("tamper : tag mismatch - refused");
+
+  // The forger's own try: the tampered payload signed under a guessed
+  // key. Still refused — the tag binds the bytes to THIS key, not just
+  // to the bytes.
+  let guessedTag = crypto.hmacSha256Str("guessed-key", forged);
+  if crypto.ctEqual(tag, guessedTag) {
+    println("forgery: tag matches?! - accepted");
+    return;
+  }
+  println("forgery: wrong key refuses - the key never crossed the wire");
+
+  // The bare digest, the same engine the tag rides: SHA-256 over the
+  // payload alone, the content's own address.
+  println("digest : ${hex.encode(crypto.sha256Str(payload), false)}");
+  println("payload: ${payload.len()} bytes, key ${key.len()} bytes");
+}

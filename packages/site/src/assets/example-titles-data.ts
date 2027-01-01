@@ -80,6 +80,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "bytesio-format.rho": { en: "A tiny binary format — bytesio's append-only writer, checked cursor", zh: "一个微型二进制格式：bytesio 的只增写入器与受检游标" },
   "bit-writers.rho": { en: "Bit-level writers — fields narrower than a byte", zh: "位级写入：装下比一个字节更窄的字段" },
   "transport-checksum.rho": { en: "Transport checksum — base64 and CRC-32 together", zh: "传输校验和：base64 与 CRC-32" },
+  "crypto-sign.rho": { en: "The signed payload — HMAC-SHA256 and the constant-time compare", zh: "签名载荷：HMAC-SHA256 与常数时间比较" },
   "hex-codec.rho": { en: "Hex — encode bytes, decode strictly", zh: "十六进制：编码字节，严格解码" },
   "compress.rho": { en: "Compression — one corpus through binary/inflate's DEFLATE, both ways", zh: "压缩：一段语料经 binary/inflate 的 DEFLATE 双向检验" },
   "device-session.rho": { en: "A device session — replies matched, timeouts named, streams mended", zh: "设备会话 —— 按序号匹配应答、点名超时、修复字节流" },
