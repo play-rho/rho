@@ -1,0 +1,488 @@
+// title: ndarray — the numeric surface's unnamed corners: ones, identity,
+//        outer, pow, maximum, cumsum, and the clip boundaries
+//
+// The numeric names the operator-led suites walk past, held to their own
+// laws by real checks: the value constructors `ones` and `identity` (the
+// rank cap and the negative dimension refused by payload, the zero-size
+// identity building the empty square), `outer` (the rank-1 product, the
+// empty vectors, the wide i64 exact product, the rank refusal naming the
+// first operand's rank, a row view serving as the operand), `pow` (the
+// integer-exponent exactness of the binary-exponentiation walk, the
+// broadcast join, the zero-base and zero-exponent IEEE specials, the
+// negative-base fractional exponent's NaN, the incompatible shapes
+// refused by the join gate's payload), `maximum` (minimum's twin: the
+// values, the NaN propagate-on-either-side rule, the broadcast, the
+// empty operand), `clip` (the exact boundary cells kept, the NaN cell
+// passing through unclamped, the empty face), and `cumsum` (the flat
+// row-major prefix walk, the strided view's copy arm, the i64 exact
+// wide sums, the empty and rank-0 faces). The float answers pin exact
+// values where the routine's own contract makes them exact (integer
+// products of small integers, prefix sums of the cells); a NaN answer
+// holds NaN-ness only — the payload and sign are the engine's choice.
+
+import "kernels/protocol";
+import "kernels/shared";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/atomic";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn cellsMatch[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  want: Array[T],
+) {
+  let xs = match array.toArray(a) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if !(xs[i] == want[i]) {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  if got.len() != want.len() {
+    s.eq("${label}: rank", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..got.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ---------------------------------------------------------------- ones --
+
+  match numeric.ones[f64]([2, 3]) {
+    Ok(v) => {
+      shapeIs(s, "ones f64 shape", array.shape(v), [2, 3]);
+      cellsMatch[f64](s, "ones f64 cells", v, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+    },
+    Err(e) => s.isTrue("ones f64 answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.ones[i32]([3]) {
+    Ok(v) => cellsMatch[i32](s, "ones i32 cells", v, [1, 1, 1]),
+    Err(_) => s.isTrue("ones i32 answered Ok", false),
+  }
+  match numeric.ones[f64]([-1]) {
+    Ok(_) => s.isTrue("ones negative dim answered Err", false),
+    Err(storage.NdError.BadShape(position, value)) => {
+      s.eq("ones negative dim position", 0, position);
+      s.eq("ones negative dim value", -1, value);
+    },
+    Err(_) => s.isTrue("ones negative dim: wrong variant", false),
+  }
+  let mut nine: Array[i32] = Array.new();
+  for k in 0..9 {
+    nine.push(1);
+  }
+  match numeric.ones[f64](nine) {
+    Ok(_) => s.isTrue("ones past the rank cap answered Err", false),
+    Err(storage.NdError.BadShape(position, cap)) => {
+      s.eq("ones rank cap position", 9, position);
+      s.eq("ones rank cap value", 8, cap);
+    },
+    Err(_) => s.isTrue("ones past the rank cap: wrong variant", false),
+  }
+
+  // ------------------------------------------------------------ identity --
+
+  match numeric.identity[f64](3) {
+    Ok(v) => {
+      shapeIs(s, "identity shape", array.shape(v), [3, 3]);
+      cellsMatch[f64](s, "identity cells", v, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    },
+    Err(e) => s.isTrue("identity answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.identity[f32](1) {
+    Ok(v) => cellsMatch[f32](s, "identity f32 cell", v, [1.0]),
+    Err(_) => s.isTrue("identity f32 answered Ok", false),
+  }
+  // The zero-size identity: the empty square the shape law admits.
+  match numeric.identity[f64](0) {
+    Ok(v) => {
+      shapeIs(s, "identity zero shape", array.shape(v), [0, 0]);
+      s.eq("identity zero len", 0, array.len(v));
+    },
+    Err(_) => s.isTrue("identity zero answered Ok", false),
+  }
+  match numeric.identity[f64](-2) {
+    Ok(_) => s.isTrue("identity negative answered Err", false),
+    Err(storage.NdError.BadShape(position, value)) => {
+      s.eq("identity negative position", 0, position);
+      s.eq("identity negative value", -2, value);
+    },
+    Err(_) => s.isTrue("identity negative: wrong variant", false),
+  }
+
+  // --------------------------------------------------------------- outer --
+
+  match numeric.outer(build[f64]([1.0, 2.0, 3.0], [3]), build[f64]([10.0, 20.0], [2])) {
+    Ok(v) => {
+      shapeIs(s, "outer shape", array.shape(v), [3, 2]);
+      cellsMatch[f64](s, "outer cells", v, [10.0, 20.0, 20.0, 40.0, 30.0, 60.0]);
+    },
+    Err(e) => s.isTrue("outer answered Ok (${storage.errText(e)})", false),
+  }
+  // The empty vectors: the 0x0 product, rank kept.
+  match numeric.outer[f64](build[f64]([], [0]), build[f64]([], [0])) {
+    Ok(v) => {
+      shapeIs(s, "outer empty shape", array.shape(v), [0, 0]);
+      s.eq("outer empty len", 0, array.len(v));
+    },
+    Err(_) => s.isTrue("outer empty answered Ok", false),
+  }
+  // The wide i64 row: the exact products past f64's integer range.
+  match numeric.outer(build[i64]([2, -3], [2]), build[i64]([4294967296], [1])) {
+    Ok(v) => cellsMatch[i64](s, "outer i64 wide cells", v, [8589934592, 0 - 12884901888]),
+    Err(_) => s.isTrue("outer i64 answered Ok", false),
+  }
+  // A strided operand: a matrix's row view serves as a rank-1 input.
+  let m32 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match array.row(m32, 1) {
+    Ok(rv) => {
+      match numeric.outer(rv, build[f64]([1.0, 0.5], [2])) {
+        Ok(v) => cellsMatch[f64](s, "outer over a row view", v, [4.0, 2.0, 5.0, 2.5, 6.0, 3.0]),
+        Err(e) => s.isTrue("outer row view answered Ok (${storage.errText(e)})", false),
+      }
+    },
+    Err(_) => s.isTrue("the outer row view answered Ok", false),
+  }
+  // The rank refusal names the first operand's rank.
+  match numeric.outer(m32, build[f64]([1.0, 2.0], [2])) {
+    Ok(_) => s.isTrue("outer rank refusal answered Err", false),
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("outer rank refusal want", 1, want);
+      s.eq("outer rank refusal got", 2, got);
+    },
+    Err(_) => s.isTrue("outer rank refusal: wrong variant", false),
+  }
+
+  // ----------------------------------------------------------------- pow --
+
+  // The integer-exponent walk: the exact products of small integers, the
+  // IEEE specials (x^0 = 1, 0^0 = 1, 0^y = +0), the negative exponent's
+  // reciprocal, the negative base's fractional exponent answering NaN.
+  let powBases = build[f64]([2.0, 3.0, -2.0, 5.0, 0.0, 2.0, 0.0, -2.0], [8]);
+  let powExps = build[f64]([10.0, 3.0, 3.0, 0.0, 0.0, -1.0, 3.0, 0.5], [8]);
+  match numeric.pow(powBases, powExps) {
+    Ok(v) => {
+      let xs = match array.toArray(v) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      s.eq("pow 2^10", 1024.0, xs[0]);
+      s.eq("pow 3^3", 27.0, xs[1]);
+      s.eq("pow (-2)^3", -8.0, xs[2]);
+      s.eq("pow 5^0", 1.0, xs[3]);
+      s.eq("pow 0^0", 1.0, xs[4]);
+      s.eq("pow 2^-1", 0.5, xs[5]);
+      s.eq("pow 0^3", 0.0, xs[6]);
+      s.isTrue("pow (-2)^0.5 answers a NaN", xs[7] != xs[7]);
+    },
+    Err(e) => s.isTrue("pow f64 answered Ok (${storage.errText(e)})", false),
+  }
+  // The broadcast join: a (2, 1) base meeting a (1, 2) exponent.
+  match numeric.pow(build[f64]([2.0, 3.0], [2, 1]), build[f64]([1.0, 10.0], [1, 2])) {
+    Ok(v) => {
+      shapeIs(s, "pow broadcast shape", array.shape(v), [2, 2]);
+      cellsMatch[f64](s, "pow broadcast cells", v, [2.0, 1024.0, 3.0, 59049.0]);
+    },
+    Err(e) => s.isTrue("pow broadcast answered Ok (${storage.errText(e)})", false),
+  }
+  // The integer row computes in its own width.
+  match numeric.pow(build[i32]([2, 3], [2]), build[i32]([3, 3], [2])) {
+    Ok(v) => cellsMatch[i32](s, "pow i32 cells", v, [8, 27]),
+    Err(_) => s.isTrue("pow i32 answered Ok", false),
+  }
+  // The incompatible shapes refuse at the join gate, first axis named.
+  match numeric.pow(
+    build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]),
+    build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]),
+  ) {
+    Ok(_) => s.isTrue("pow incompatible answered Err", false),
+    Err(storage.NdError.ShapeMismatch(axis, mine, yours)) => {
+      s.eq("pow incompatible axis", 0, axis);
+      s.eq("pow incompatible mine", 2, mine);
+      s.eq("pow incompatible yours", 3, yours);
+    },
+    Err(_) => s.isTrue("pow incompatible: wrong variant", false),
+  }
+
+  // ------------------------------------------------------------- maximum --
+
+  match numeric.maximum(build[f64]([1.0, 5.0, 2.0], [3]), build[f64]([4.0, 2.0, 9.0], [3])) {
+    Ok(v) => cellsMatch[f64](s, "maximum cells", v, [4.0, 5.0, 9.0]),
+    Err(e) => s.isTrue("maximum answered Ok (${storage.errText(e)})", false),
+  }
+  // The propagate-on-either-side NaN rule, both sides.
+  match numeric.maximum(build[f64]([0.0 / 0.0, 1.0], [2]), build[f64]([1.0, 0.0 / 0.0], [2])) {
+    Ok(v) => {
+      let xs = match array.toArray(v) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      s.isTrue("maximum NaN left propagates", xs[0] != xs[0]);
+      s.isTrue("maximum NaN right propagates", xs[1] != xs[1]);
+    },
+    Err(e) => s.isTrue("maximum NaN answered Ok (${storage.errText(e)})", false),
+  }
+  // The broadcast: a (2, 1) meeting a (1, 2).
+  match numeric.maximum(build[f64]([3.0, 5.0], [2, 1]), build[f64]([4.0, 1.0], [1, 2])) {
+    Ok(v) => cellsMatch[f64](s, "maximum broadcast cells", v, [4.0, 3.0, 5.0, 5.0]),
+    Err(_) => s.isTrue("maximum broadcast answered Ok", false),
+  }
+  // The integer row and the empty operands.
+  match numeric.maximum(build[i32]([0 - 5, 7], [2]), build[i32]([-2, 3], [2])) {
+    Ok(v) => cellsMatch[i32](s, "maximum i32 cells", v, [-2, 7]),
+    Err(_) => s.isTrue("maximum i32 answered Ok", false),
+  }
+  match numeric.maximum[f64](build[f64]([], [0]), build[f64]([], [0])) {
+    Ok(v) => s.eq("maximum empty len", 0, array.len(v)),
+    Err(_) => s.isTrue("maximum empty answered Ok", false),
+  }
+  // The twin consistency: the same cells' minimum is the mirror.
+  match numeric.minimum(build[f64]([1.0, 5.0, 2.0], [3]), build[f64]([4.0, 2.0, 9.0], [3])) {
+    Ok(v) => cellsMatch[f64](s, "minimum mirror cells", v, [1.0, 2.0, 2.0]),
+    Err(_) => s.isTrue("minimum mirror answered Ok", false),
+  }
+
+  // ---------------------------------------------------------------- clip --
+
+  // The exact boundary cells stay: the lo cell and the hi cell answer
+  // themselves, the outside cells clamp.
+  match numeric.clip(build[f64]([1.0, 2.0, 3.0, 4.0], [4]), 2.0, 3.0) {
+    Ok(v) => cellsMatch[f64](s, "clip boundary cells", v, [2.0, 2.0, 3.0, 3.0]),
+    Err(e) => s.isTrue("clip answered Ok (${storage.errText(e)})", false),
+  }
+  // A NaN cell is neither below lo nor above hi — it answers itself.
+  match numeric.clip(build[f64]([0.0 / 0.0, 5.0], [2]), 0.0, 1.0) {
+    Ok(v) => {
+      let xs = match array.toArray(v) {
+        Ok(t) => t,
+        Err(_) => return 1,
+      };
+      s.isTrue("clip keeps the NaN cell", xs[0] != xs[0]);
+      s.eq("clip clamps above hi", 1.0, xs[1]);
+    },
+    Err(e) => s.isTrue("clip NaN answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.clip(build[i32]([0 - 9, 5], [2]), -1, 1) {
+    Ok(v) => cellsMatch[i32](s, "clip i32 cells", v, [-1, 1]),
+    Err(_) => s.isTrue("clip i32 answered Ok", false),
+  }
+  match numeric.clip(build[f64]([], [2, 0]), 0.0, 1.0) {
+    Ok(v) => s.eq("clip empty len", 0, array.len(v)),
+    Err(_) => s.isTrue("clip empty answered Ok", false),
+  }
+
+  // --------------------------------------------------------------- cumsum --
+
+  // The flat row-major prefix walk.
+  match numeric.cumsum(build[f64]([1.0, 2.0, 3.0, 4.0], [4])) {
+    Ok(v) => cellsMatch[f64](s, "cumsum cells", v, [1.0, 3.0, 6.0, 10.0]),
+    Err(e) => s.isTrue("cumsum answered Ok (${storage.errText(e)})", false),
+  }
+  // The rank-2 answer keeps the shape, the walk crossing the rows.
+  match numeric.cumsum(build[f64]([1.0, 2.0, 3.0, 4.0], [2, 2])) {
+    Ok(v) => {
+      shapeIs(s, "cumsum rank-2 shape", array.shape(v), [2, 2]);
+      cellsMatch[f64](s, "cumsum rank-2 cells", v, [1.0, 3.0, 6.0, 10.0]);
+    },
+    Err(_) => s.isTrue("cumsum rank-2 answered Ok", false),
+  }
+  // The strided view rides the copy arm: the transpose's cells in the
+  // view's own row-major order.
+  let a23 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match numeric.cumsum(array.transpose(a23)) {
+    Ok(v) => {
+      shapeIs(s, "cumsum over the transpose shape", array.shape(v), [3, 2]);
+      cellsMatch[f64](s, "cumsum over the transpose cells", v, [1.0, 5.0, 7.0, 12.0, 15.0, 21.0]);
+    },
+    Err(e) => s.isTrue("cumsum transpose answered Ok (${storage.errText(e)})", false),
+  }
+  // The wide i64 row: the exact sums past f64's integer range.
+  match numeric.cumsum(build[i64]([4294967296, 1000000000000], [2])) {
+    Ok(v) => cellsMatch[i64](s, "cumsum i64 wide cells", v, [4294967296, 1004294967296]),
+    Err(_) => s.isTrue("cumsum i64 answered Ok", false),
+  }
+  // The empty face: the same-shaped empty answer.
+  match numeric.cumsum(build[f64]([], [2, 0])) {
+    Ok(v) => {
+      shapeIs(s, "cumsum empty shape", array.shape(v), [2, 0]);
+      s.eq("cumsum empty len", 0, array.len(v));
+    },
+    Err(e) => s.isTrue("cumsum empty answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------- the rank-0 corners --
+
+  let sc = array.scalar[f64](7.5);
+  match numeric.sum(sc) {
+    Ok(v) => s.eq("sum over the rank-0 scalar", 7.5, v),
+    Err(e) => s.isTrue("sum scalar answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.cumsum(sc) {
+    Ok(v) => {
+      s.eq("cumsum keeps rank 0", 0, array.rank(v));
+      s.eq("cumsum rank-0 cell", 7.5, v[0]);
+    },
+    Err(e) => s.isTrue("cumsum scalar answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.maximum(sc, array.scalar[f64](2.0)) {
+    Ok(v) => s.eq("maximum over the rank-0 pair", 7.5, v[0]),
+    Err(e) => s.isTrue("maximum scalar answered Ok (${storage.errText(e)})", false),
+  }
+  match numeric.clip(sc, 0.0, 1.0) {
+    Ok(v) => {
+      s.eq("clip keeps rank 0", 0, array.rank(v));
+      s.eq("clip rank-0 clamps", 1.0, v[0]);
+    },
+    Err(e) => s.isTrue("clip scalar answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------- the threads kernel --
+
+  axpyChecks(s);
+
+  println(s.report());
+  s.exitCode()
+}
+
+// The shared-span axpy kernel: the serial walk's answer, the fit and
+// staleness refusals, the worker split's disjoint slices, and the pooled
+// driver's below-threshold serial face. The threads build's own face —
+// a plain build has no arena to hand the spans out.
+#[cfg(threads)]
+fn axpyChecks(mut s: test.Suite) {
+  let region = atomic.regionBase();
+  let arena = shared.arenaInit(region + 64, 16384 - 64);
+  let xSpan = match arena.alloc(64) {
+    Ok(v) => storage.makeShared(v.base, v.byteLen, v.generation, v.arena),
+    Err(_) => {
+      s.isTrue("the axpy arena handed out x", false);
+      return;
+    },
+  };
+  let ySpan = match arena.alloc(64) {
+    Ok(v) => storage.makeShared(v.base, v.byteLen, v.generation, v.arena),
+    Err(_) => {
+      s.isTrue("the axpy arena handed out y", false);
+      return;
+    },
+  };
+  // x = [1, 2, 3, 4], y = zeros; the kernel lands y + 2x.
+  array.spanCellStore[f64](xSpan, 0, 1.0);
+  array.spanCellStore[f64](xSpan, 1, 2.0);
+  array.spanCellStore[f64](xSpan, 2, 3.0);
+  array.spanCellStore[f64](xSpan, 3, 4.0);
+  array.spanCellStore[f64](ySpan, 0, 0.0);
+  array.spanCellStore[f64](ySpan, 1, 0.0);
+  array.spanCellStore[f64](ySpan, 2, 0.0);
+  array.spanCellStore[f64](ySpan, 3, 0.0);
+  match numeric.axpyShared(2.0, 4, xSpan, ySpan) {
+    Ok(_) => {},
+    Err(e) => s.isTrue("axpyShared answered Ok (${storage.errText(e)})", false),
+  }
+  s.eq("axpyShared y[0]", 2.0, array.spanCellLoad[f64](ySpan, 0));
+  s.eq("axpyShared y[1]", 4.0, array.spanCellLoad[f64](ySpan, 1));
+  s.eq("axpyShared y[2]", 6.0, array.spanCellLoad[f64](ySpan, 2));
+  s.eq("axpyShared y[3]", 8.0, array.spanCellLoad[f64](ySpan, 3));
+  // A negative n is the empty walk: Ok, nothing written.
+  match numeric.axpyShared(2.0, -1, xSpan, ySpan) {
+    Ok(_) => s.eq("axpyShared negative n is the empty walk", 8.0, array.spanCellLoad[f64](ySpan, 3)),
+    Err(_) => s.isTrue("axpyShared negative n answered Ok", false),
+  }
+  // The fit refusal: nine f64 cells cannot sit in a 64-byte span.
+  match numeric.axpyShared(1.0, 9, xSpan, ySpan) {
+    Ok(_) => s.isTrue("axpyShared over-wide n answered Err", false),
+    Err(e) => s.eq("axpyShared over-wide n refuses SizeMismatch", 5, storage.errCode(e)),
+  }
+  // The pooled driver below the threshold: the serial walk answers -1
+  // and the cells land the same.
+  match numeric.axpySharedPooled(2.0, 4, xSpan, ySpan, 2, 0) {
+    Ok(seq) => s.eq("axpySharedPooled below the threshold publishes nothing", -1, seq),
+    Err(e) => s.isTrue("axpySharedPooled answered Ok (${storage.errText(e)})", false),
+  }
+  s.eq("the pooled serial face wrote y[3]", 16.0, array.spanCellLoad[f64](ySpan, 3));
+  // The worker split over the same spans: two workers, disjoint slices,
+  // the same answer the serial walk spelled.
+  array.spanCellStore[f64](ySpan, 0, 0.0);
+  array.spanCellStore[f64](ySpan, 1, 0.0);
+  array.spanCellStore[f64](ySpan, 2, 0.0);
+  array.spanCellStore[f64](ySpan, 3, 0.0);
+  s.eq(
+    "axpySharedWorker 0 runs its slice",
+    0,
+    numeric.axpySharedWorker(2.0, 4, xSpan, ySpan, 2, 0),
+  );
+  s.eq(
+    "axpySharedWorker 1 runs its slice",
+    0,
+    numeric.axpySharedWorker(2.0, 4, xSpan, ySpan, 2, 1),
+  );
+  s.eq("the worker split lands y[0]", 2.0, array.spanCellLoad[f64](ySpan, 0));
+  s.eq("the worker split lands y[1]", 4.0, array.spanCellLoad[f64](ySpan, 1));
+  s.eq("the worker split lands y[2]", 6.0, array.spanCellLoad[f64](ySpan, 2));
+  s.eq("the worker split lands y[3]", 8.0, array.spanCellLoad[f64](ySpan, 3));
+  // The threshold is a positive number of cells (the record's own
+  // tuning; the recorded value moves with the record's amendment).
+  s.isTrue("axpySharedThreshold is positive", numeric.axpySharedThreshold() > 0);
+  // The staleness law: the arena reclaims the frame, every span of it
+  // reads stale — the kernel refuses before any cell moves, and the
+  // worker face answers its stale verdict.
+  arena.reset();
+  match numeric.axpyShared(1.0, 4, xSpan, ySpan) {
+    Ok(_) => s.isTrue("the stale kernel answered Err", false),
+    Err(e) => s.eq("the stale kernel refuses SpanStale", 15, storage.errCode(e)),
+  }
+  s.eq(
+    "the stale worker answers its verdict",
+    1,
+    numeric.axpySharedWorker(1.0, 4, xSpan, ySpan, 2, 0),
+  );
+}
+
+#[cfg(not(threads))]
+fn axpyChecks(mut s: test.Suite) {
+  // The shared-span kernel is the threads build's own face; nothing to
+  // pin in a build without the shared region.
+}

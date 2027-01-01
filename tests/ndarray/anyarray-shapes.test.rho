@@ -1,0 +1,202 @@
+// title: ndarray — the erased handle's shape names, the flatten law, the
+//        rank-0 and empty any faces, and the storage buffer doors
+//
+// The anyarray names the tag-led suite walks past, held to their laws by
+// real checks: the dtype-free `shape` and `strides` readbacks (the
+// row-major stride table, the transposed view's swapped table), `isContiguous`
+// (true on every constructed and re-strided window, false on the swapped
+// strides, true on the empty), `flatten` (the rank-1 spelling of reshape:
+// the contiguous window answers, the strided window refuses NotContiguous
+// with nothing moving), the rank-0 any (one cell, no axes, the empty
+// shape and stride tables, the flatten to one), the all-length-1 squeeze
+// to rank 0, the zero-cells any (the 0-byte construction, its contiguity,
+// its flatten), and beside them the storage slot's buffer doors —
+// `makeOwning` handing out the caller's cells and `bufferCells` reading
+// them back, the serial identity stable on one buffer and distinct
+// across two — and, under the threads build, `array.spanOf` carrying the
+// arena's shared span into the storage slot's own four words.
+
+import "kernels/shared";
+import "ndarray/anyarray";
+import "ndarray/array";
+import "ndarray/storage";
+import "std/atomic";
+import "std/test";
+
+// ------------------------------------------------------------------ main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // The erased handle from a typed [2, 3]: the dtype-free shape and
+  // stride tables read back row-major.
+  let a = match array.fromElements[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let ea = match anyarray.fromArray(a) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  shapeIs(s, "any shape", anyarray.shape(ea), [2, 3]);
+  shapeIs(s, "any strides", anyarray.strides(ea), [3, 1]);
+  s.eq("any is contiguous", true, anyarray.isContiguous(ea));
+
+  // The re-strided view keeps contiguity; the swapped-stride view loses
+  // it, and the swapped tables read back through the same names.
+  let rb = match anyarray.reshape(ea, [3, 2]) {
+    Ok(x) => x,
+    Err(e) => {
+      s.isTrue("any reshape answered Ok (${storage.errText(e)})", false);
+      return 1;
+    },
+  };
+  shapeIs(s, "any reshaped shape", anyarray.shape(rb), [3, 2]);
+  shapeIs(s, "any reshaped strides", anyarray.strides(rb), [2, 1]);
+  s.eq("any reshaped is contiguous", true, anyarray.isContiguous(rb));
+  let t = anyarray.transpose(ea);
+  shapeIs(s, "any transposed shape", anyarray.shape(t), [3, 2]);
+  // The strides name is the row-major strides over the handle's own
+  // shape (the record's stride law), not the window's stored table: the
+  // transposed view walks cells at strides 1, 3, and the name answers
+  // the shape's row-major 2, 1 — while isContiguous reads the window's
+  // stored table and refuses it.
+  shapeIs(s, "any transposed strides", anyarray.strides(t), [2, 1]);
+  s.eq("any transposed is not contiguous", false, anyarray.isContiguous(t));
+
+  // flatten: the rank-1 spelling of reshape. The contiguous window
+  // answers with the cells in its own row-major order; the strided
+  // window refuses NotContiguous and the original keeps its shape.
+  match anyarray.flatten(rb) {
+    Ok(fl) => {
+      s.eq("any flatten rank", 1, anyarray.rank(fl));
+      s.eq("any flatten cells", 6, anyarray.len(fl));
+      shapeIs(s, "any flatten strides", anyarray.strides(fl), [1]);
+    },
+    Err(e) => s.isTrue("any flatten answered Ok (${storage.errText(e)})", false),
+  }
+  match anyarray.flatten(t) {
+    Ok(_) => s.isTrue("any flatten over the strided view answered Err", false),
+    Err(e) => s.eq("any flatten over the strided view refuses NotContiguous", 7, storage.errCode(e)),
+  }
+  s.eq("the refused flatten leaves the view's rank", 2, anyarray.rank(t));
+  shapeIs(s, "the refused flatten leaves the view's shape", anyarray.shape(t), [3, 2]);
+
+  // The rank-0 any: one cell, no axes, the empty tables, the flatten to
+  // one.
+  let sc = array.scalar[f64](7.5);
+  let esc = match anyarray.fromArray(sc) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  s.eq("the rank-0 any's rank", 0, anyarray.rank(esc));
+  s.eq("the rank-0 any's len", 1, anyarray.len(esc));
+  s.eq("the rank-0 any's shape is empty", 0, anyarray.shape(esc).len());
+  s.eq("the rank-0 any's strides are empty", 0, anyarray.strides(esc).len());
+  s.eq("the rank-0 any is contiguous", true, anyarray.isContiguous(esc));
+  match anyarray.flatten(esc) {
+    Ok(fl) => {
+      s.eq("the rank-0 any flattens to rank 1", 1, anyarray.rank(fl));
+      s.eq("the rank-0 any flattens to one cell", 1, anyarray.len(fl));
+    },
+    Err(e) => s.isTrue("the rank-0 flatten answered Ok (${storage.errText(e)})", false),
+  }
+  // The all-length-1 squeeze answers rank 0, the cell kept.
+  let one = match anyarray.fromCellBytes(anyarray.toBytes(esc), [1, 1], anyarray.tagOf[f64]()) {
+    Ok(x) => x,
+    Err(_) => return 1,
+  };
+  let sq0 = anyarray.squeeze(one);
+  s.eq("the squeeze to rank 0", 0, anyarray.rank(sq0));
+  s.eq("the squeezed any keeps its cell", 1, anyarray.len(sq0));
+  s.eq("the squeezed any is contiguous", true, anyarray.isContiguous(sq0));
+
+  // The zero-cells any: the 0-byte construction, its contiguity, its
+  // flatten to the empty rank-1.
+  let none: Array[byte] = Array.new();
+  match anyarray.fromCellBytes(none, [0, 3], anyarray.tagOf[f64]()) {
+    Ok(e0) => {
+      s.eq("the empty any's rank", 2, anyarray.rank(e0));
+      s.eq("the empty any's len", 0, anyarray.len(e0));
+      s.eq("the empty any is contiguous", true, anyarray.isContiguous(e0));
+      shapeIs(s, "the empty any's shape", anyarray.shape(e0), [0, 3]);
+      match anyarray.flatten(e0) {
+        Ok(fl) => {
+          s.eq("the empty any flattens to rank 1", 1, anyarray.rank(fl));
+          s.eq("the empty any flattens to zero cells", 0, anyarray.len(fl));
+        },
+        Err(e) => s.isTrue("the empty flatten answered Ok (${storage.errText(e)})", false),
+      }
+    },
+    Err(e) => s.isTrue("the empty any builds (${storage.errText(e)})", false),
+  }
+
+  // --------------------------------------------- the storage buffer doors --
+
+  // makeOwning hands the caller's cells out as the owning buffer;
+  // bufferCells reads them back in order.
+  let b1 = storage.makeOwning[f64]([1.5, 2.5, 3.5]);
+  let got = storage.bufferCells(b1);
+  s.eq("bufferCells reads three cells", 3, got.len());
+  s.eq("bufferCells cell 0", 1.5, got[0]);
+  s.eq("bufferCells cell 1", 2.5, got[1]);
+  s.eq("bufferCells cell 2", 3.5, got[2]);
+  // The empty owning buffer: the doors answer the empty run.
+  let emptyCells: Array[f64] = Array.new();
+  let b0 = storage.makeOwning[f64](emptyCells);
+  s.eq("the empty buffer reads zero cells", 0, storage.bufferCells(b0).len());
+  // The serial identity: stable on one buffer, distinct across two.
+  let s1a = storage.bufferSerial(b1);
+  let s1b = storage.bufferSerial(b1);
+  s.eq("the buffer's serial is stable", s1a, s1b);
+  let b2 = storage.makeOwning[f64]([1.5, 2.5, 3.5]);
+  s.isTrue("two live buffers carry distinct serials", s1a != storage.bufferSerial(b2));
+
+  // --------------------------------------------------- the threads bridge --
+
+  spanChecks(s);
+
+  println(s.report());
+  s.exitCode()
+}
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  if got.len() != want.len() {
+    s.eq("${label}: rank", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..got.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// The arena's hand-out carried into the storage slot's own value: the
+// four words ride the bridge unchanged. The threads build's own face —
+// a plain build has no arena to hand a span out.
+#[cfg(threads)]
+fn spanChecks(mut s: test.Suite) {
+  let region = atomic.regionBase();
+  let arena = shared.arenaInit(region + 64, 16384 - 64);
+  let v = match arena.alloc(64) {
+    Ok(x) => x,
+    Err(_) => {
+      s.isTrue("the span arena handed out 64 bytes", false);
+      return;
+    },
+  };
+  let carried = array.spanOf(v);
+  s.eq("spanOf carries the base", v.base, storage.spanBase(carried));
+  s.eq("spanOf carries the byte length", v.byteLen, storage.spanLen(carried));
+  s.eq("spanOf carries the generation", v.generation, storage.spanGeneration(carried));
+  s.eq("spanOf carries the arena", v.arena, storage.spanArena(carried));
+}
+
+#[cfg(not(threads))]
+fn spanChecks(mut s: test.Suite) {
+  // The bridge is the threads build's own face; nothing to pin in a
+  // build without the shared region.
+}

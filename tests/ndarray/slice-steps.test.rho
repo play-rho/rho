@@ -1,0 +1,549 @@
+// title: ndarray — the step slice: the start/size/step law, the strided
+//        alias, and the iterators riding a live buffer
+//
+// The `array.slice` spelling (start, size, step lists — the named
+// function beside the bracket's range-list door) held to its own law by
+// real checks: the positive and negative steps multiplying the base
+// strides (the stride tables read back), the negative starts normalizing
+// from the far end before the bounds checks, the descending walk whose
+// first cell is the start cell, the zero-size slice answering the empty
+// view, the rank-0 slice with its empty lists, the rank-1 minimum, the
+// alias law through a stepped view in both directions, the flat bracket
+// reading the view's own positions, the copy twins (reshapeCopy, flatten)
+// answering where reshape refuses NotContiguous, numeric reads over the
+// view's cells, take/put gathering and scattering through the view, every
+// refusal matched by variant and payload (each short list named its own
+// length, the zero step's axis, the start overshoot naming the start as
+// written, the size overshoot naming the size, the negative step's reach
+// past the head, the negative size), and the iterators' faces: a write
+// through the source between `next` calls shows in the later windows and
+// cells, and the strided views' flat walks answer only the view's own
+// cells at the view's positions — the transpose's swapped order, the
+// column's stride walk, the tail stepped slice walked strictly inside
+// the buffer.
+
+import "kernels/protocol";
+import "ndarray/array";
+import "ndarray/numeric";
+import "ndarray/storage";
+import "std/test";
+
+// ---------------------------------------------------------------- helpers --
+
+fn failCell[T: protocol.Cell]() -> array.NdArray[T] {
+  match array.zeros[T]([1]) {
+    Ok(z) => z,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn build[T: protocol.Cell](cells: Array[T], shape: Array[i32]) -> array.NdArray[T] {
+  match array.fromElements[T](cells, shape) {
+    Ok(v) => v,
+    Err(_) => failCell[T](),
+  }
+}
+
+fn cellsMatch[T: protocol.Cell](
+  mut s: test.Suite,
+  label: string,
+  a: array.NdArray[T],
+  want: Array[T],
+) {
+  let xs = match array.toArray(a) {
+    Ok(v) => v,
+    Err(e) => {
+      s.isTrue("${label}: toArray answered Ok (${storage.errText(e)})", false);
+      return;
+    },
+  };
+  if xs.len() != want.len() {
+    s.eq("${label}: len", want.len(), xs.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..xs.len() {
+    if !(xs[i] == want[i]) {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+fn shapeIs(mut s: test.Suite, label: string, got: Array[i32], want: Array[i32]) {
+  if got.len() != want.len() {
+    s.eq("${label}: rank", want.len(), got.len());
+    return;
+  }
+  let mut ok = true;
+  for i in 0..got.len() {
+    if got[i] != want[i] {
+      ok = false;
+    }
+  }
+  s.isTrue(label, ok);
+}
+
+// ----------------------------------------------------------------- main --
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------------- the step law at f64 --
+
+  // The base the walks read: cells 0..11 at [4, 3].
+  let a43 = build[f64]([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0], [4, 3]);
+
+  // A row step of 2 reads rows 0 and 2 whole — the stride table carries
+  // the step (axis 0's stride 3 doubled to 6, axis 1's kept).
+  match array.slice(a43, [0, 0], [2, 3], [2, 1]) {
+    Ok(v) => {
+      shapeIs(s, "slice step-2 rows shape", array.shape(v), [2, 3]);
+      cellsMatch[f64](s, "slice step-2 rows cells", v, [0.0, 1.0, 2.0, 6.0, 7.0, 8.0]);
+      shapeIs(s, "slice step-2 strides", array.strides(v), [6, 1]);
+      s.eq("slice step-2 is not contiguous", false, array.isContiguous(v));
+    },
+    Err(e) => s.isTrue("slice step-2 rows answered Ok (${storage.errText(e)})", false),
+  }
+  // A column slice: start at axis 1's cell 1, one cell wide.
+  match array.slice(a43, [0, 1], [4, 1], [1, 1]) {
+    Ok(v) => {
+      shapeIs(s, "slice column shape", array.shape(v), [4, 1]);
+      cellsMatch[f64](s, "slice column cells", v, [1.0, 4.0, 7.0, 10.0]);
+      shapeIs(s, "slice column strides", array.strides(v), [3, 1]);
+    },
+    Err(e) => s.isTrue("slice column answered Ok (${storage.errText(e)})", false),
+  }
+  // The full extent at step 1 reads back as the source.
+  match array.slice(a43, [0, 0], [4, 3], [1, 1]) {
+    Ok(v) => s.isTrue("slice full extent is the source", v == a43),
+    Err(_) => s.isTrue("slice full extent answered Ok", false),
+  }
+
+  // The descending walk: start at the last row, step -1 — the first cell
+  // of the view is the start cell, the base strides go negative.
+  match array.slice(a43, [3, 0], [4, 1], [-1, 1]) {
+    Ok(v) => {
+      shapeIs(s, "slice descending shape", array.shape(v), [4, 1]);
+      cellsMatch[f64](s, "slice descending cells", v, [9.0, 6.0, 3.0, 0.0]);
+      shapeIs(s, "slice descending strides", array.strides(v), [-3, 1]);
+    },
+    Err(e) => s.isTrue("slice descending answered Ok (${storage.errText(e)})", false),
+  }
+  // A step of 3 over four rows visits rows 0 and 3 — the visit count is
+  // the stride law's own, not the size's parroting.
+  match array.slice(a43, [0, 0], [2, 3], [3, 1]) {
+    Ok(v) => {
+      shapeIs(s, "slice step-3 shape", array.shape(v), [2, 3]);
+      cellsMatch[f64](s, "slice step-3 cells", v, [0.0, 1.0, 2.0, 9.0, 10.0, 11.0]);
+    },
+    Err(e) => s.isTrue("slice step-3 answered Ok (${storage.errText(e)})", false),
+  }
+
+  // The negative starts normalize from the far end before the checks.
+  match array.slice(a43, [-1, -2], [1, 2], [1, 1]) {
+    Ok(v) => {
+      shapeIs(s, "slice negative starts shape", array.shape(v), [1, 2]);
+      cellsMatch[f64](s, "slice negative starts cells", v, [10.0, 11.0]);
+    },
+    Err(e) => s.isTrue("slice negative starts answered Ok (${storage.errText(e)})", false),
+  }
+
+  // The zero-size slice: the empty view the shape law admits.
+  match array.slice(a43, [1, 1], [0, 2], [1, 1]) {
+    Ok(v) => {
+      shapeIs(s, "slice zero-size shape", array.shape(v), [0, 2]);
+      s.eq("slice zero-size len", 0, array.len(v));
+    },
+    Err(_) => s.isTrue("slice zero-size answered Ok", false),
+  }
+
+  // ------------------------------------------------- the minimum shapes --
+
+  // Rank 1: every second cell of a four-cell row.
+  let x4 = build[f64]([0.0, 1.0, 2.0, 3.0], [4]);
+  match array.slice(x4, [1], [2], [2]) {
+    Ok(v) => {
+      shapeIs(s, "slice rank-1 shape", array.shape(v), [2]);
+      cellsMatch[f64](s, "slice rank-1 cells", v, [1.0, 3.0]);
+      shapeIs(s, "slice rank-1 strides", array.strides(v), [2]);
+    },
+    Err(e) => s.isTrue("slice rank-1 answered Ok (${storage.errText(e)})", false),
+  }
+  // Rank 0: the empty lists are the law's own spelling — the same
+  // one-cell view comes back, nothing to step.
+  let sc = array.scalar[f64](7.5);
+  match array.slice(sc, [], [], []) {
+    Ok(v) => {
+      s.eq("slice rank-0 rank", 0, array.rank(v));
+      s.eq("slice rank-0 reads its cell", 7.5, v[0]);
+    },
+    Err(e) => s.isTrue("slice rank-0 answered Ok (${storage.errText(e)})", false),
+  }
+
+  // ------------------------------------------------------------ the alias --
+
+  // A stepped view over [2, 3]: cells 1, 3, 4, 6. A write through the
+  // view lands in the source's cell; a write to the source shows in the
+  // view — zero cells copied, either direction.
+  let mut a23 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match array.slice(a23, [0, 0], [2, 2], [1, 2]) {
+    Ok(v0) => {
+      let mut v = v0;
+      shapeIs(s, "slice stepped block shape", array.shape(v), [2, 2]);
+      cellsMatch[f64](s, "slice stepped block cells", v, [1.0, 3.0, 4.0, 6.0]);
+      v[1, 1] = 99.0;
+      cellsMatch[f64](
+        s,
+        "slice stepped set lands in the source",
+        a23,
+        [1.0, 2.0, 3.0, 4.0, 5.0, 99.0],
+      );
+      a23[0, 2] = 42.0;
+      cellsMatch[f64](s, "slice stepped reads the source's move", v, [1.0, 42.0, 4.0, 99.0]);
+      a23[0, 2] = 3.0;
+      // The flat bracket walks the view's own row-major order: the view
+      // positions answer the view's cells.
+      s.eq("slice stepped flat read 0", 1.0, v[0]);
+      s.eq("slice stepped flat read 1", 3.0, v[1]);
+      s.eq("slice stepped flat read 2", 4.0, v[2]);
+      s.eq("slice stepped flat read 3", 99.0, v[3]);
+    },
+    Err(_) => s.isTrue("slice stepped block answered Ok", false),
+  }
+
+  // The copy twins answer where the O(1) reshape refuses: the stepped
+  // window does not walk contiguous cells.
+  match array.slice(a23, [0, 0], [2, 2], [1, 2]) {
+    Ok(v) => {
+      match array.reshape(v, [4]) {
+        Ok(_) => s.isTrue("reshape of a stepped view answered Ok", false),
+        Err(e) => s.eq("reshape of a stepped view refuses NotContiguous", 7, storage.errCode(e)),
+      }
+      match array.reshapeCopy(v, [4]) {
+        Ok(cp) => cellsMatch[f64](s, "reshapeCopy of a stepped view", cp, [1.0, 3.0, 4.0, 99.0]),
+        Err(e) => s.isTrue("reshapeCopy answered Ok (${storage.errText(e)})", false),
+      }
+      match array.flatten(v) {
+        Ok(fl) => cellsMatch[f64](s, "flatten of a stepped view", fl, [1.0, 3.0, 4.0, 99.0]),
+        Err(e) => s.isTrue("flatten answered Ok (${storage.errText(e)})", false),
+      }
+      match numeric.sum(v) {
+        Ok(t) => s.eq("sum over a stepped view", 107.0, t),
+        Err(e) => s.isTrue("sum answered Ok (${storage.errText(e)})", false),
+      }
+    },
+    Err(_) => s.isTrue("the copy twins' source answered Ok", false),
+  }
+
+  // take and put walk the view's positions: the gather reads the view's
+  // cells at the picked order, the scatter writes them into the source.
+  let mut takeSrc = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  match array.slice(takeSrc, [0, 0], [2, 2], [1, 2]) {
+    Ok(v) => {
+      match array.take(v, [3, 0]) {
+        Ok(t) => cellsMatch[f64](s, "take through a stepped view", t, [6.0, 1.0]),
+        Err(e) => s.isTrue("take answered Ok (${storage.errText(e)})", false),
+      }
+      match array.put(v, [1], build[f64]([42.0], [1])) {
+        Ok(_) => cellsMatch[f64](s, "put through a stepped view lands in the source", takeSrc, [1.0, 2.0, 42.0, 4.0, 5.0, 6.0]),
+        Err(e) => s.isTrue("put answered Ok (${storage.errText(e)})", false),
+      }
+    },
+    Err(_) => s.isTrue("the gather source answered Ok", false),
+  }
+
+  // ----------------------------------------------------------- the refusals --
+
+  // A list of the wrong length: the rank and the list's length named.
+  match array.slice(a23, [0], [2, 3], [1, 1]) {
+    Ok(_) => s.isTrue("slice start rank answered Err", false),
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("slice start rank want", 2, want);
+      s.eq("slice start rank got", 1, got);
+    },
+    Err(_) => s.isTrue("slice start rank: wrong variant", false),
+  }
+  match array.slice(a23, [0, 0], [2, 3], [1]) {
+    Ok(_) => s.isTrue("slice step rank answered Err", false),
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("slice step rank want", 2, want);
+      s.eq("slice step rank names the short step list", 1, got);
+    },
+    Err(_) => s.isTrue("slice step rank: wrong variant", false),
+  }
+  // The zero step: the zero-stride law names its axis.
+  match array.slice(a23, [0, 0], [2, 3], [1, 0]) {
+    Ok(_) => s.isTrue("slice zero step answered Err", false),
+    Err(storage.NdError.ZeroStrideWrite(axis)) => s.eq("slice zero step axis", 1, axis),
+    Err(_) => s.isTrue("slice zero step: wrong variant", false),
+  }
+  // The start overshoot names the start as written (the negative
+  // spelling never masks the payload).
+  match array.slice(a23, [2, 0], [1, 3], [1, 1]) {
+    Ok(_) => s.isTrue("slice start overshoot answered Err", false),
+    Err(storage.NdError.OutOfBounds(axis, index, size)) => {
+      s.eq("slice start overshoot axis", 0, axis);
+      s.eq("slice start overshoot index", 2, index);
+      s.eq("slice start overshoot size", 2, size);
+    },
+    Err(_) => s.isTrue("slice start overshoot: wrong variant", false),
+  }
+  match array.slice(a23, [-3, 0], [1, 3], [1, 1]) {
+    Ok(_) => s.isTrue("slice negative start past head answered Err", false),
+    Err(storage.NdError.OutOfBounds(axis, index, size)) => {
+      s.eq("slice negative start past head axis", 0, axis);
+      s.eq("slice negative start past head index", -3, index);
+      s.eq("slice negative start past head size", 2, size);
+    },
+    Err(_) => s.isTrue("slice negative start past head: wrong variant", false),
+  }
+  // The size overshoot names the size, not the start — the two
+  // out-of-bounds spellings stay distinguishable in the payloads.
+  match array.slice(a23, [1, 0], [2, 3], [1, 1]) {
+    Ok(_) => s.isTrue("slice size overshoot answered Err", false),
+    Err(storage.NdError.OutOfBounds(axis, index, size)) => {
+      s.eq("slice size overshoot axis", 0, axis);
+      s.eq("slice size overshoot index", 2, index);
+      s.eq("slice size overshoot size", 2, size);
+    },
+    Err(_) => s.isTrue("slice size overshoot: wrong variant", false),
+  }
+  // The negative size refuses.
+  match array.slice(a23, [0, 0], [1, -2], [1, 1]) {
+    Ok(_) => s.isTrue("slice negative size answered Err", false),
+    Err(storage.NdError.OutOfBounds(axis, index, size)) => {
+      s.eq("slice negative size axis", 1, axis);
+      s.eq("slice negative size index", -2, index);
+      s.eq("slice negative size size", 3, size);
+    },
+    Err(_) => s.isTrue("slice negative size: wrong variant", false),
+  }
+  // The descending walk's reach past the head names the size as written.
+  match array.slice(a23, [1, 0], [3, 3], [-1, 1]) {
+    Ok(_) => s.isTrue("slice descending overshoot answered Err", false),
+    Err(storage.NdError.OutOfBounds(axis, index, size)) => {
+      s.eq("slice descending overshoot axis", 0, axis);
+      s.eq("slice descending overshoot index", 3, index);
+      s.eq("slice descending overshoot size", 2, size);
+    },
+    Err(_) => s.isTrue("slice descending overshoot: wrong variant", false),
+  }
+  cellsMatch[f64](s, "the refusals left the source", a23, [1.0, 2.0, 3.0, 4.0, 5.0, 99.0]);
+
+  // --------------------------------------------- the iterators' alias law --
+
+  // A write through the source between `next` calls shows in the later
+  // windows: the iterator rides the handle, the handle shares the buffer.
+  let mut iterSrc = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [3, 2]);
+  let mut it = match array.axisIter(iterSrc, 0) {
+    Ok(x) => x,
+    Err(e) => {
+      s.isTrue("the axis iterator answered Ok (${storage.errText(e)})", false);
+      return s.exitCode();
+    },
+  };
+  match it.next() {
+    Some(r) => cellsMatch[f64](s, "the first window before the write", r, [1.0, 2.0]),
+    None => s.isTrue("the first window answered Some", false),
+  }
+  iterSrc[1, 0] = 42.0;
+  iterSrc[2, 1] = 43.0;
+  match it.next() {
+    Some(r) => cellsMatch[f64](s, "the second window reads the write", r, [42.0, 4.0]),
+    None => s.isTrue("the second window answered Some", false),
+  }
+  match it.next() {
+    Some(r) => cellsMatch[f64](s, "the third window reads the write", r, [5.0, 43.0]),
+    None => s.isTrue("the third window answered Some", false),
+  }
+  match it.next() {
+    Some(_) => s.isTrue("the walk ended answered None", false),
+    None => s.isTrue("the walk ended in None", true),
+  }
+
+  // The flat iterator rides the same law: cells visited after the write
+  // answer the new values.
+  let mut flatSrc = build[f64]([1.0, 2.0, 3.0, 4.0], [2, 2]);
+  let mut fit = array.iter(flatSrc);
+  match fit.next() {
+    Some(v) => s.eq("the flat walk's first cell", 1.0, v),
+    None => s.isTrue("the flat walk answered Some", false),
+  }
+  flatSrc[1, 0] = 30.0;
+  match fit.next() {
+    Some(v) => s.eq("the flat walk's second cell", 2.0, v),
+    None => s.isTrue("the flat walk's second cell answered Some", false),
+  }
+  match fit.next() {
+    Some(v) => s.eq("the flat walk sees the write", 30.0, v),
+    None => s.isTrue("the flat walk's third cell answered Some", false),
+  }
+
+  // The stepped view's flat walk answers the view's own cells at the
+  // view's positions: the picks, in the view's order, the last one read
+  // live after a write to the source.
+  let mut step5 = build[f64]([0.0, 1.0, 2.0, 3.0, 4.0], [5]);
+  match array.slice(step5, [0], [3], [2]) {
+    Ok(v) => {
+      step5[4] = 44.0;
+      let mut count = 0;
+      let mut first = 0.0;
+      let mut second = 0.0;
+      let mut third = 0.0;
+      for cell in array.iter(v) {
+        if count == 0 {
+          first = cell;
+        }
+        if count == 1 {
+          second = cell;
+        }
+        if count == 2 {
+          third = cell;
+        }
+        count += 1;
+      }
+      s.eq("the stepped view's iter visits three cells", 3, count);
+      s.eq("the stepped view's first cell", 0.0, first);
+      s.eq("the stepped view's second cell", 2.0, second);
+      s.eq("the stepped view's third cell reads the write", 44.0, third);
+    },
+    Err(e) => s.isTrue("the stepped view answered Ok (${storage.errText(e)})", false),
+  }
+
+  // The strided views' flat walk answers only the view's cells: the
+  // transpose's swapped order, the column's stride walk — never the
+  // buffer run the offset happens to spell.
+  let trans6 = build[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3]);
+  {
+    let mut count = 0;
+    let mut walked: Array[f64] = Array.new();
+    for cell in array.iter(array.transpose(trans6)) {
+      walked.push(cell);
+      count += 1;
+    }
+    s.eq("the transpose's iter visits six cells", 6, count);
+    cellsMatch[f64](
+      s,
+      "the transpose's iter walks the view's order",
+      build[f64](walked, [6]),
+      [1.0, 4.0, 2.0, 5.0, 3.0, 6.0],
+    );
+  }
+  match array.col(trans6, 1) {
+    Ok(cv) => {
+      let mut count = 0;
+      let mut first = 0.0;
+      let mut second = 0.0;
+      for cell in array.iter(cv) {
+        if count == 0 {
+          first = cell;
+        }
+        if count == 1 {
+          second = cell;
+        }
+        count += 1;
+      }
+      s.eq("the column's iter visits two cells", 2, count);
+      s.eq("the column's first cell", 2.0, first);
+      s.eq("the column's second cell", 5.0, second);
+    },
+    Err(_) => s.isTrue("the column view answered Ok", false),
+  }
+  // The tail stepped slice: the view's two cells at the buffer's far
+  // corner, walked strictly inside the six-cell buffer — the flat walk
+  // never reaches past the view's last cell.
+  let tail6 = build[f64]([0.0, 1.0, 2.0, 3.0, 4.0, 5.0], [2, 3]);
+  match array.slice(tail6, [1, 2], [1, 2], [1, -1]) {
+    Ok(v) => {
+      shapeIs(s, "the tail stepped slice shape", array.shape(v), [1, 2]);
+      let mut count = 0;
+      let mut first = 0.0;
+      let mut second = 0.0;
+      for cell in array.iter(v) {
+        if count == 0 {
+          first = cell;
+        }
+        if count == 1 {
+          second = cell;
+        }
+        count += 1;
+      }
+      s.eq("the tail slice's iter visits two cells", 2, count);
+      s.eq("the tail slice's first cell", 5.0, first);
+      s.eq("the tail slice's second cell", 4.0, second);
+    },
+    Err(e) => s.isTrue("the tail stepped slice answered Ok (${storage.errText(e)})", false),
+  }
+  // The contiguous slice's flat walk reads the view's cells in the view's
+  // row-major order, and the later cells answer a mid-walk write (the
+  // alias law over the live iterator).
+  match array.slice(step5, [1], [4], [1]) {
+    Ok(v) => {
+      let mut count = 0;
+      let mut second = 0.0;
+      let mut third = 0.0;
+      for cell in array.iter(v) {
+        if count == 1 {
+          second = cell;
+        }
+        if count == 2 {
+          third = cell;
+        }
+        count += 1;
+      }
+      s.eq("the contiguous slice's iter visits four cells", 4, count);
+      s.eq("the contiguous slice's second cell", 2.0, second);
+      s.eq("the contiguous slice's third cell", 3.0, third);
+      let mut fit = array.iter(v);
+      match fit.next() {
+        Some(x) => s.eq("the slice walk's first cell", 1.0, x),
+        None => s.isTrue("the slice walk answered Some", false),
+      }
+      step5[3] = 33.0;
+      match fit.next() {
+        Some(x) => s.eq("the slice walk's second cell", 2.0, x),
+        None => s.isTrue("the slice walk's second cell answered Some", false),
+      }
+      match fit.next() {
+        Some(x) => s.eq("the slice walk sees the write", 33.0, x),
+        None => s.isTrue("the slice walk's third cell answered Some", false),
+      }
+    },
+    Err(e) => s.isTrue("the contiguous slice answered Ok (${storage.errText(e)})", false),
+  }
+
+  // The widths: the stepped alias and one refusal at i32 and i64, the
+  // verbatim bit patterns riding the views unchanged.
+  let mut i23 = build[i32]([1, 2, 3, 4, 5, 6], [2, 3]);
+  match array.slice(i23, [0, 1], [2, 1], [1, 1]) {
+    Ok(v0) => {
+      let mut v = v0;
+      v[1, 0] = -7;
+      cellsMatch[i32](s, "i32 stepped set lands in the source", i23, [1, 2, 3, 4, -7, 6]);
+      shapeIs(s, "i32 stepped strides", array.strides(v), [3, 1]);
+    },
+    Err(_) => s.isTrue("i32 stepped answered Ok", false),
+  }
+  match array.slice(i23, [0, 0], [2], [1, 1]) {
+    Ok(_) => s.isTrue("i32 rank refusal answered Err", false),
+    Err(storage.NdError.RankMismatch(want, got)) => {
+      s.eq("i32 rank refusal want", 2, want);
+      s.eq("i32 rank refusal names the short size list", 1, got);
+    },
+    Err(_) => s.isTrue("i32 rank refusal: wrong variant", false),
+  }
+  let mut w23 = build[i64]([1, 2, 3, 4, 5, 6], [2, 3]);
+  match array.slice(w23, [1, 0], [1, 3], [1, 1]) {
+    Ok(v) => {
+      let mut vm = v;
+      vm[0, 2] = 4294967296;
+      cellsMatch[i64](s, "i64 stepped set lands in the source", w23, [1, 2, 3, 4, 5, 4294967296]);
+      cellsMatch[i64](s, "i64 stepped reads its own cells", vm, [4, 5, 4294967296]);
+    },
+    Err(_) => s.isTrue("i64 stepped answered Ok", false),
+  }
+
+  println(s.report());
+  s.exitCode()
+}

@@ -2916,8 +2916,16 @@ pub fn slice[T: protocol.Cell](
   size: Array[i32],
   step: Array[i32],
 ) -> Result[NdArray[T], storage.NdError] {
-  if start.len() != a.rank || size.len() != a.rank || step.len() != a.rank {
+  // The rank refusal names the offending list's length, the window
+  // family's own payload law: the short list is the `got`.
+  if start.len() != a.rank {
     return Err(storage.NdError.RankMismatch(a.rank, start.len()));
+  }
+  if size.len() != a.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, size.len()));
+  }
+  if step.len() != a.rank {
+    return Err(storage.NdError.RankMismatch(a.rank, step.len()));
   }
   let mut off = a.offset;
   let mut k = 0;
@@ -3497,7 +3505,9 @@ pub struct NdValues[T: protocol.Cell] {
 }
 
 /// The iterator law over the flat walk: `next` yields the next
-/// element in row-major order, `None` after the last.
+/// element in row-major order — the handle's own cells at the handle's
+/// own positions, the view's picks for a strided view, never the
+/// buffer run the offset happens to spell — and `None` after the last.
 impl[T: protocol.Cell] iterStd.Iterator for NdValues[T] {
   type Item = T;
 
@@ -3512,7 +3522,21 @@ impl[T: protocol.Cell] iterStd.Iterator for NdValues[T] {
         return None;
       },
     };
-    let v = T.load(cells, self.arr.offset + self.at);
+    // The row-major walk over the handle's own tables: decompose the
+    // flat position into the multi-index and step each axis's stride.
+    // A contiguous handle's strides spell the run; a strided view's
+    // spell its picks; a stretched axis's zero stride reads the one
+    // cell; the loop never sees a zero axis (the cell count is the
+    // shape's product, so `at < n` leaves every factor above zero).
+    let mut pos = self.arr.offset;
+    let mut rest = self.at;
+    let mut k = self.arr.rank - 1;
+    while k >= 0 {
+      pos += rest % self.arr.shapeInline[k] * self.arr.stridesInline[k];
+      rest = rest / self.arr.shapeInline[k];
+      k -= 1;
+    }
+    let v = T.load(cells, pos);
     self.at = self.at + 1;
     return Some(v);
   }
