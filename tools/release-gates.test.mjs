@@ -484,4 +484,32 @@ describe("release gate: the numerical gate's findings and freshness laws", () =>
       "a record taken on an ancestor of the judged tree is fresh — the landing shape",
     );
   });
+
+  it("the verdict path's spawn-level unrun red: a record that cannot be read, and a file that is not a census record, each exit 1 naming the refusal", () => {
+    // The verify layer's missing-tally red is pinned above; this pin holds
+    // the tool the release runner actually spawns. A verdict whose record
+    // cannot be read (or names no census record at all) must exit 1 with
+    // the refusal on stderr, so the runner's `status !== 0` FAIL fires
+    // before any verify runs — the acceptance's "an unrun release gate
+    // reads red" is the spawn's own exit law, never a pass over an absent
+    // record.
+    const GATE = join(ROOT, "lab", "numerics", "gate.mjs");
+    const missing = spawnSync(
+      process.execPath,
+      [GATE, "--verdict", join(ROOT, "lab", "results", "numerics-census-absent.json")],
+      { cwd: ROOT, encoding: "utf8", timeout: 30_000 },
+    );
+    assert.equal(missing.status, 1, "a record that cannot be read exits 1");
+    assert.match(missing.stderr, /VERDICT-UNREADABLE/, "the refusal names itself");
+    assert.match(missing.stderr, /cannot be read/, "the refusal names the reading failure");
+    assert.match(missing.stderr, /an unrun gate is red, never green/, "the refusal states the unrun law");
+    const notCensus = spawnSync(process.execPath, [GATE, "--verdict", join(ROOT, "package.json")], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(notCensus.status, 1, "a file that is not a census record exits 1");
+    assert.match(notCensus.stderr, /is not a rho-numerics census/, "the shape refusal names itself");
+    assert.match(notCensus.stderr, /an unrun gate is red, never green/, "the shape refusal states the unrun law");
+  });
 });
