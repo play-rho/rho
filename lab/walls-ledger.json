@@ -3676,6 +3676,36 @@
       "engines": "the full corpus leg, 1131 programs x SIMD on/off = 2262 comparisons, on V8 (the wasmtime mirror where the binary answers)",
       "reason": "the lane-parityface merge's recorded-face confirmation sweep — its verdict (2139 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 0 diverged, 0 bytes moved) is the record; the standing gate rides the sweep's own script, not this copy",
       "note": "GREEN: every comparison agrees with the recorded oracle's face or refuses identically under the named law — the sweep beside the 2027-01-01 oracle face the lane took; the batch gate's merged-tree re-record supersedes that face afterward"
+    },
+    {
+      "record": "oir-parity-2027-01-01-guardedface.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01-guardedface.json --record lab/results/oir-parity-2027-01-01-guardedface.json",
+      "engines": "the full corpus leg, 1131 programs x SIMD on/off = 2262 comparisons, on V8 (the wasmtime mirror where the binary answers)",
+      "reason": "the parityface merge's green confirmation sweep beside the guardedface re-record — the standing gate reads the guardedface baseline directly (tools/oir-parity.test.mjs's BASELINE_PATH) and rides the sweep's own script, not this copy; the copy stays as the clean-writer re-record's proof",
+      "note": "GREEN: 2139 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 0 diverged, 0 bytes moved — every comparison agrees with the recorded oracle's face or refuses identically under the named law"
+    },
+    {
+      "record": "oir-parity-2027-01-01-staleface.json",
+      "kind": "dated-copy",
+      "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01.json --record lab/results/oir-parity-2027-01-01-staleface.json",
+      "engines": "the full corpus leg, 1131 programs x SIMD on/off = 2262 comparisons, on V8 (the wasmtime mirror where the binary answers)",
+      "reason": "the re-record law's own catch, kept as the finding's evidence (spec/internals/optimization-ir.md's face-seam law names it) — the sweep rode a tree whose lowering-level cures landed after the recorded face's last re-record, and the cure was the guardedface re-record the same merge landed, so a re-take would measure the cured tree, not the staleness",
+      "note": "RED: 2049 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 90 diverged — 45 ndarray/f32-family rows moved their none-level module hash on both SIMD axes while every behavioral row held green (stdout bytes, exit status, trap shape, leak count, wasmtime leg), 180 bytes-moved marks; the face re-recorded off a clean writer run as the cure (lab/results/oir-baseline-2027-01-01-guardedface.json, the predecessor carrying its supersededBy header)"
+    },
+    {
+      "record": "guards-gemm-ab.json",
+      "kind": "absolute",
+      "harness": "lab/guards-gemm-ab.mjs",
+      "reason": "the composed-stride cure's one-off A/B at its recorded tree state — the before arm plants the facts layer's region-removed lever (__factsCorruption.paramValueRegion = () => undefined), so a fresh take would measure a different compiler, not this cure's face; the take is advisory (loadavg 19.6) and its walls are the cure's evidence, not a standing claim",
+      "note": "the composed regions close the tail walk's two load ladders (traps 12 -> 10 on both shapes, IR-verified) with the measured ratio essentially flat — the honest wall verdict on this spelling is nil-to-noise, the proof verdict real; the quiet re-take skips it deliberately"
+    },
+    {
+      "record": "guards-min-sort-ab.json",
+      "kind": "absolute",
+      "harness": "lab/numerics/numerics-run.mjs --records census --only min-f32,sort-f64 --skip-rust --skip-boundary --skip-consumers --sweep none",
+      "reason": "two census pilots one lever apart (the regions live vs the region-removed plant held through a --import preload) at their recorded tree state — a fresh take measures today's compiler, not the before/after face this pair pins; the pilots are the callee-guard family's re-check evidence, not a standing wall claim",
+      "note": "the exactness law held in both takes (ck=1067450368 on the min rows, ck=4611686018427387904 on the sort row), every round calibrated healthy (ratios 0.984-1.045); numeric.min-f32 holds its parity floor (0.86, the standing 0.84 class) and numeric.sort-f64 keeps its miss on the algorithm face (4.22x, the regions-removed arm proving the bounds checks are not the tax); the quiet re-take skips it deliberately"
     }
   ]
 }
