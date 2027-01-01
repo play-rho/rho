@@ -60,6 +60,7 @@
 /// }
 /// ```
 
+import "arrays";
 import "random";
 import "text";
 
@@ -230,11 +231,9 @@ pub fn genArray[T](elemDraw: (random.Xo, i32) -> (random.Xo, T)) -> Gen[Array[T]
     if v.len() > 0 {
       let e: Array[T] = Array.new();
       out.push(e);
-      let mut e2: Array[T] = Array.new();
-      for x in v[0..v.len() / 2] {
-        e2.push(x);
-      }
-      out.push(e2);
+      // The first-half candidate is arrays.slice's clamped window (the one
+      // substring law the tree carries) — the copy the walk spelled by hand.
+      out.push(arrays.slice(v, 0, v.len() / 2));
     }
     out
   } }
@@ -348,15 +347,15 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
   while moving && steps < 200 {
     moving = false;
     let cands = g.shrink(cur);
-    let mut i = 0;
-    while i < cands.len() && !moving {
-      let c = cands[i];
+    // The walk stops at the first failing candidate: prop is called on
+    // the candidates up to and including the miss, never past it.
+    for c in cands {
       if !prop(c) {
         cur = c;
         moving = true;
         steps += 1;
+        break;
       }
-      i += 1;
     }
   }
   cur

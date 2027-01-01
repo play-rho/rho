@@ -121,6 +121,7 @@
 /// }
 /// ```
 
+import "arrays";
 import "math";
 
 /// The generator state: four 64-bit words, the complete xoshiro256** state.
@@ -750,10 +751,10 @@ impl Xo {
   ///
   /// Prints `b c d a`, then `a b c d` — the input array is untouched.
   pub fn shuffle[T](self, items: Array[T]) -> Shuffled[T] {
-    let mut a: Array[T] = Array.new();
-    for x in items {
-      a.push(x);
-    }
+    // The Fisher-Yates walk mutates its copy, so the input arrives as
+    // arrays.copyOf's fresh array (the input is never touched — the law
+    // the doc example pins).
+    let mut a: Array[T] = arrays.copyOf(items);
     let mut cur = self;
     for j in (1..a.len()).rev() {
       let pick = cur.nextIntIn(0, j as i64);

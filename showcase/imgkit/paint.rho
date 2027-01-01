@@ -181,23 +181,16 @@ struct PixelBox {
 
 // The box of a device poly (a fill's flat outline or a stroke's outline
 // poly), clipped to the canvas: floor the mins, ceil the maxes, clamp.
+// The clip is one-sided by law — the mins lose only the negative side
+// and the maxes only the past-the-canvas side — so each edge spells
+// math.max/math.min, the generic trio's one-comparison walk; a box that
+// lands wholly outside stays inverted (or empty) and paints nothing,
+// exactly as the ladders answered.
 fn pixelBoxOf(b: geom.Bbox, w: i32, h: i32) -> PixelBox {
-  let mut x0 = b.minX.floor() as i32;
-  let mut y0 = b.minY.floor() as i32;
-  let mut x1 = b.maxX.ceil() as i32;
-  let mut y1 = b.maxY.ceil() as i32;
-  if x0 < 0 {
-    x0 = 0;
-  }
-  if y0 < 0 {
-    y0 = 0;
-  }
-  if x1 > w {
-    x1 = w;
-  }
-  if y1 > h {
-    y1 = h;
-  }
+  let x0 = math.max(b.minX.floor() as i32, 0);
+  let y0 = math.max(b.minY.floor() as i32, 0);
+  let x1 = math.min(b.maxX.ceil() as i32, w);
+  let y1 = math.min(b.maxY.ceil() as i32, h);
   PixelBox { x0: x0, y0: y0, x1: x1, y1: y1 }
 }
 
@@ -213,15 +206,12 @@ fn maskOf(box: PixelBox, poly: geom.Poly, rule: geom.FillRule) -> Result[image.I
   let dx = 0.0 - box.x0 as f64;
   let dy = 0.0 - box.y0 as f64;
   let mut moved: Array[f64] = Array.new(poly.xy.len());
-  let mut i = 0;
-  let n = poly.xy.len();
-  while i < n {
-    moved.push(poly.xy[i] + if i % 2 == 0 {
+  for i, xy in poly.xy {
+    moved.push(xy + if i % 2 == 0 {
       dx
     } else {
       dy
     });
-    i += 1;
   }
   let moved2 = geom.Poly { xy: moved, ringEnds: poly.ringEnds };
   match geom.fillRings(mask, moved2, rule, 255, 255, 255) {

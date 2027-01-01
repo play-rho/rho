@@ -321,12 +321,12 @@ fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
     let b = bytesio.peek(src, i);
     if b >= 0x20 && b <= 0x7E {
       let cb = b as byte;
-      out = out + "${cb as char}";
+      out += "${cb as char}";
     } else {
       if b < 0 {
-        out = out + "\\u{EOF}";
+        out += "\\u{EOF}";
       } else {
-        out = out + "\\u{${b:02x}}";
+        out += "\\u{${b:02x}}";
       }
     }
     i += 1;
@@ -1462,12 +1462,12 @@ pub fn lexemeStr(t: srcin.SrcText, tok: Tok) -> string {
     for c in chars {
       let w = text.utf8Width(c as i32);
       if off + w > a && off < b {
-        out = out + "${c}";
+        out += "${c}";
       }
       off += w;
     }
     if b < end {
-      out = out + "\n";
+      out += "\n";
       a = le + 1;
       line += 1;
     } else {
