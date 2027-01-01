@@ -1820,9 +1820,9 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "a store that ties a reference-counted object to itself — `a.next = Some(a)`, `a.kids.push(a)` — the one self-reference the write site can check",
     cause:
       "an assignment or push stores an object into a slot of itself; reference counting cannot free a cycle (no cycle collector), so the objects stay counted live forever — the leak the host's exit-time check reports, caught here at the write. Chains, field write-backs, weak spellings and self-referential type definitions stay quiet",
-    fix: "break the cycle with a weak reference — store `weak_new(a)` and read it back with `weak_upgrade` — or remove the self-reference",
+    fix: "break the cycle with a weak reference — store `Weak.new(a)` and read it back with `.upgrade()` — or remove the self-reference",
     example:
-      "this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'weak_new(a)' instead and read it back with 'weak_upgrade', or remove the self-reference)",
+      "this assignment stores 'a' inside itself — a reference cycle: reference counting cannot free it, so the objects stay live forever (break the cycle: store 'Weak.new(a)' instead and read it back with '.upgrade()', or remove the self-reference)",
   },
   {
     code: "W0018",
