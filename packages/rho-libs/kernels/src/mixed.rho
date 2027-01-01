@@ -22,11 +22,17 @@
 /// wrappers run this unit's own decode-once walk (the float rows'
 /// accessor trait beside the i8/i16 walk below): every stored cell
 /// decodes once into compact `f32` scratch — every conversion a
-/// `kernels/convert` call, the lane kernels at the contiguous quads and
+/// `kernels/convert` call, the contiguous runs through the row's own
+/// buffer widening kernel (the conversions unit's whole-walk shape) and
 /// the output store, the scalar codec at the strided and tail cells —
 /// and the multiply rides the f32 gemm core's own walk over the decoded
-/// copies; the convolution wrappers delegate to the row-generic kernels.
-/// Every answer is the same bits the generic kernel gives that row.
+/// copies. The signed integer rows' contiguous walk rides the
+/// `i32x4.dot_i16x8_s` dot product over a packed interleaved copy of B
+/// (the wrapping `i32` chain's own grouping: the dot lanes' pairs are
+/// exact `i16` products summed in `i32`, and wrapping addition commutes,
+/// so the integers are the scalar chain's own); the convolution wrappers
+/// delegate to the row-generic kernels. Every answer is the same bits
+/// the generic kernel gives that row.
 ///
 /// # Example
 ///
@@ -86,7 +92,9 @@ import "vector";
 // below.
 /// The float storage rows' accessor trait: one stored cell and one
 /// stored lane group read as `f32` values, one `f32` and one lane
-/// group narrowed back by the row's store law. The impls are thin
+/// group narrowed back by the row's store law, and one contiguous run
+/// decoded through the row's own buffer widening kernel (the
+/// conversions unit's `*ToF32Into` walk). The impls are thin
 /// callers of the conversions unit's codecs and lane kernels; the
 /// dense array's mixed-precision matmul bounds its row by this
 /// trait and rides the generic entry below.
@@ -106,6 +114,11 @@ pub trait MixedFloatRow {
   /// One `f32` value narrowed by the row's store law into the cell at
   /// `i` (the row's scalar store law).
   fn storeCell(mut w: Slice[Self.Store], i: i32, v: f32);
+  /// One contiguous run decoded into `dst` (at least `w.len()` f32
+  /// cells) through the row's buffer widening kernel — the conversions
+  /// unit's whole-walk shape (the lane chains at the wide steps, the
+  /// scalar codec at the tail).
+  fn decodeRun(w: Slice[Self.Store], dst: Slice[f32]) -> Result[unit, vector.KerErr];
 }
 
 /// `f16`'s accessor row: the compiler's widening at the scalar loads, the
@@ -158,6 +171,10 @@ impl MixedFloatRow for f16 {
 
   fn storeCell(mut w: Slice[f16], i: i32, v: f32) {
     w.setUnchecked(i, f16.fromF32(v));
+  }
+
+  fn decodeRun(w: Slice[f16], dst: Slice[f32]) -> Result[unit, vector.KerErr] {
+    return convert.f16ToF32Into(dst, w);
   }
 }
 
@@ -212,6 +229,10 @@ impl MixedFloatRow for bf16 {
   fn storeCell(mut w: Slice[bf16], i: i32, v: f32) {
     w.setUnchecked(i, bf16.fromF32(v));
   }
+
+  fn decodeRun(w: Slice[bf16], dst: Slice[f32]) -> Result[unit, vector.KerErr] {
+    return convert.bf16ToF32Into(dst, w);
+  }
 }
 
 /// `markers.F8e4m3`'s accessor row: the conversions unit's scalar codec at
@@ -265,6 +286,10 @@ impl MixedFloatRow for markers.F8e4m3 {
   fn storeCell(mut w: Slice[byte], i: i32, v: f32) {
     w.storeU8Unchecked(i, convert.encodeF8e4m3(v));
   }
+
+  fn decodeRun(w: Slice[byte], dst: Slice[f32]) -> Result[unit, vector.KerErr] {
+    return convert.f8e4m3ToF32Into(dst, w);
+  }
 }
 
 /// `markers.F8e5m2`'s accessor row: the conversions unit's scalar codec at
@@ -317,6 +342,10 @@ impl MixedFloatRow for markers.F8e5m2 {
 
   fn storeCell(mut w: Slice[byte], i: i32, v: f32) {
     w.storeU8Unchecked(i, convert.encodeF8e5m2(v));
+  }
+
+  fn decodeRun(w: Slice[byte], dst: Slice[f32]) -> Result[unit, vector.KerErr] {
+    return convert.f8e5m2ToF32Into(dst, w);
   }
 }
 
@@ -402,7 +431,7 @@ fn gemmMixedFloatInto[R: MixedFloatRow](
     return Err(vector.KerErr.ShapeMismatch(0, k, n));
   }
   if m > 0 && n > 0 {
-    mmMixedFloatTile[R](out, a, b, m, n, k, lda, ldb, ldc, transA, transB);
+    mmMixedFloatTile[R](out, a, b, m, n, k, lda, ldb, ldc, transA, transB)?;
   }
   return Ok(());
 }
@@ -465,7 +494,7 @@ fn mmMixedFloatTile[R: MixedFloatRow](
   ldc: i32,
   transA: i32,
   transB: i32,
-) -> unit {
+) -> Result[unit, vector.KerErr] {
   let aRowStride = if transA == 1 { 1 } else { lda };
   let aColStride = if transA == 1 { lda } else { 1 };
   let bRowStride = if transB == 1 { 1 } else { ldb };
@@ -475,21 +504,13 @@ fn mmMixedFloatTile[R: MixedFloatRow](
   let mut aw: Slice[f32] = w[0..m * k];
   let mut bw: Slice[f32] = w[m * k..m * k + k * n];
   // The decode pass: every stored cell exactly once, the contiguous rows
-  // riding the lane kernels four cells per call, the strided rows and the
-  // `k % 4` / `n % 4` tails the scalar codec per cell. A plain row-major
-  // window (no transpose, leading dimension = the row width) is ONE
-  // contiguous run and decodes in a single pass.
+  // riding the row's buffer widening kernel (the conversions unit's own
+  // whole-walk shape — the wide steps' lane chains and the scalar tail),
+  // the strided rows and the `k % 4` / `n % 4` tails the scalar codec per
+  // cell. A plain row-major window (no transpose, leading dimension = the
+  // row width) is ONE contiguous run and decodes in a single pass.
   if transA == 0 && lda == k {
-    let cells = m * k;
-    let mut p = 0;
-    while p + 4 <= cells {
-      aw.storeF32x4Unchecked(p, R.loadQuad(a, p, 1));
-      p += 4;
-    }
-    while p < cells {
-      aw[p] = R.loadCell(a, p);
-      p += 1;
-    }
+    R.decodeRun(a[0..m * k], aw)?;
   } else {
     let mut i = 0;
     while i < m {
@@ -516,16 +537,7 @@ fn mmMixedFloatTile[R: MixedFloatRow](
     }
   }
   if transB == 0 && ldb == n {
-    let cells = k * n;
-    let mut q = 0;
-    while q + 4 <= cells {
-      bw.storeF32x4Unchecked(q, R.loadQuad(b, q, 1));
-      q += 4;
-    }
-    while q < cells {
-      bw[q] = R.loadCell(b, q);
-      q += 1;
-    }
+    R.decodeRun(b[0..k * n], bw)?;
   } else {
     let mut p = 0;
     while p < k {
@@ -684,6 +696,7 @@ fn mmMixedFloatTile[R: MixedFloatRow](
     }
     i += 1;
   }
+  return Ok(());
 }
 
 // The scalar arm of the walk: the same decode-once shape — every stored
@@ -705,7 +718,7 @@ fn mmMixedFloatTile[R: MixedFloatRow](
   ldc: i32,
   transA: i32,
   transB: i32,
-) -> unit {
+) -> Result[unit, vector.KerErr] {
   let aRowStride = if transA == 1 { 1 } else { lda };
   let aColStride = if transA == 1 { lda } else { 1 };
   let bRowStride = if transB == 1 { 1 } else { ldb };
@@ -715,12 +728,7 @@ fn mmMixedFloatTile[R: MixedFloatRow](
   let mut aw: Slice[f32] = w[0..m * k];
   let mut bw: Slice[f32] = w[m * k..m * k + k * n];
   if transA == 0 && lda == k {
-    let cells = m * k;
-    let mut q = 0;
-    while q < cells {
-      aw[q] = R.loadCell(a, q);
-      q += 1;
-    }
+    R.decodeRun(a[0..m * k], aw)?;
   } else {
     let mut i = 0;
     while i < m {
@@ -735,12 +743,7 @@ fn mmMixedFloatTile[R: MixedFloatRow](
     }
   }
   if transB == 0 && ldb == n {
-    let cells = k * n;
-    let mut q = 0;
-    while q < cells {
-      bw[q] = R.loadCell(b, q);
-      q += 1;
-    }
+    R.decodeRun(b[0..k * n], bw)?;
   } else {
     let mut p = 0;
     while p < k {
@@ -795,6 +798,7 @@ fn mmMixedFloatTile[R: MixedFloatRow](
     }
     i += 1;
   }
+  return Ok(());
 }
 
 // The f32 column-block width of the mixed walk: the decoded B block (k *
@@ -1855,6 +1859,29 @@ fn gemmSmallInto[T: smallint.SmallInt](
   let aColStride = if transA == 1 { lda } else { 1 };
   let bRowStride = if transB == 1 { 1 } else { ldb };
   let bColStride = if transB == 1 { ldb } else { 1 };
+  // The signed rows' contiguous walk rides the dot-product kernel — the
+  // wrapping i32 chain's own grouping law puts the dot lanes' partial
+  // sums in the same integers the scalar chain spells (wrapping addition
+  // commutes, the products are exact in i32 either way). Every other
+  // row and every strided or transposed layout keeps the scalar tile
+  // below.
+  if gemmSmallDotDispatch[T](
+    out,
+    a,
+    b,
+    m,
+    n,
+    k,
+    lda,
+    ldb,
+    ldc,
+    transA,
+    transB,
+    aColStride,
+    bColStride,
+  ) {
+    return Ok(());
+  }
   let mut i = 0;
   while i < m {
     let aRow = i * aRowStride;
@@ -1900,6 +1927,207 @@ fn gemmSmallInto[T: smallint.SmallInt](
   return Ok(());
 }
 
+// The dot walk's dispatch: the signed rows' contiguous layout takes the
+// kernel below, everything else answers false and the scalar tile runs.
+// The gate folds per instantiation (`T.MIN != 0` names the signed rows —
+// the dot's products are the i16 lanes' signed products, so an unsigned
+// row's bits would not survive it).
+#[cfg(simd)]
+fn gemmSmallDotDispatch[T: smallint.SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+  aColStride: i32,
+  bColStride: i32,
+) -> bool {
+  if T.MIN != 0 && transA == 0 && aColStride == 1 && transB == 0 && bColStride == 1 {
+    gemmSmallDot[T](out, a, b, m, n, k, lda, ldb, ldc);
+    return true;
+  }
+  return false;
+}
+
+#[cfg(not(simd))]
+fn gemmSmallDotDispatch[T: smallint.SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+  transA: i32,
+  transB: i32,
+  aColStride: i32,
+  bColStride: i32,
+) -> bool {
+  let out = out;
+  let a = a;
+  let b = b;
+  let m = m;
+  let n = n;
+  let k = k;
+  let lda = lda;
+  let ldb = ldb;
+  let ldc = ldc;
+  let transA = transA;
+  let transB = transB;
+  let aColStride = aColStride;
+  let bColStride = bColStride;
+  return false;
+}
+
+// The contiguous dot-product walk of the signed small rows. B packs
+// column-major into the interleaved layout one dot product reads — per
+// column pair and k quad sixteen bytes holding [b[k0..3][j] widened,
+// b[k0..3][j+1] widened] as eight i16 lanes — and A reads eight bytes at
+// a time through the row's widening load, its four cells duplicated
+// across the eight lanes the dot's adjacent pairs consume. Every dot
+// lane sums four exact i16 products in i32 (the instruction's own
+// width), the accumulators ride the i32 lanes the scalar chain's
+// wrapping adds ride, and wrapping addition commutes — the answers are
+// the scalar tile's integers exactly, cell for cell.
+#[cfg(simd)]
+fn gemmSmallDot[T: smallint.SmallInt](
+  mut out: Slice[byte],
+  a: Slice[byte],
+  b: Slice[byte],
+  m: i32,
+  n: i32,
+  k: i32,
+  lda: i32,
+  ldb: i32,
+  ldc: i32,
+) -> unit {
+  let w = T.BYTES;
+  let kVec = k / 4 * 4;
+  let quadsAll = kVec / 4;
+  let nPairs = n / 2;
+  // The last quad stays in the scalar tail: the widening lane load reads
+  // eight bytes (two i8 quads' worth, one i16 quad plus its neighbor's
+  // half) whatever the row's own width, so a walk through the last quad
+  // could touch past `m * lda` cells on a buffer sized exactly to the
+  // matrix — the unchecked hatch's documented proof keeps every access
+  // in bounds instead.
+  let quads = if quadsAll > 0 { quadsAll - 1 } else { 0 };
+  let kDot = quads * 4;
+  // The pack: per column pair and k quad, the eight widened lanes
+  // [b[k0][j], b[k1][j], b[k2][j], b[k3][j], b[k0][j+1], ..., b[k3][j+1]]
+  // — the pair's two columns' four k cells interleaved by half. The
+  // stores ride the packed row's little-endian pair the SmallInt law
+  // spells; the pack covers every quad (the dot walks all but the last).
+  let mut pack: Array[byte] = Array.new(nPairs * quadsAll * 16, 0byte);
+  let mut pw: Slice[byte] = pack[0..nPairs * quadsAll * 16];
+  let mut p = 0;
+  while p < kVec {
+    let q = p >> 2;
+    let lane = (p & 3) << 1;
+    let rowBase = p * ldb;
+    let mut t = 0;
+    while t < nPairs {
+      let base = (t * quadsAll + q) * 16;
+      pw.storeI16(base + lane, T.loadSmall(b, rowBase + t * 2) as i16);
+      pw.storeI16(base + lane + 8, T.loadSmall(b, rowBase + t * 2 + 1) as i16);
+      t += 1;
+    }
+    p += 1;
+  }
+  // The multiply: per row and column pair, one accumulator vector — the
+  // dot pairs ADJACENT i16 lanes (lane r sums the products of lanes
+  // 2r and 2r + 1), so with the duplicated A lanes and the pair's
+  // interleaved B lanes lanes 0 and 1 carry j0's two k pairs and lanes
+  // 2 and 3 j1's — each column's sum closes lane pair plus lane pair.
+  // The `k % 4` cells and the held-back quad continue each column's
+  // chain through the scalar codec, the odd last column (n odd) the
+  // plain scalar chain.
+  let mut i = 0;
+  while i < m {
+    let aRow = i * lda;
+    let oRow = i * ldc;
+    // Two column pairs per step: one widening A load and one duplicated
+    // A vector serve both pairs' dots, and the two accumulator chains
+    // (per pair) are independent — the engine's scheduler overlaps the
+    // dot+add latencies the one-pair step serialized.
+    let mut t = 0;
+    let nPairs2 = nPairs / 2 * 2;
+    while t < nPairs2 {
+      let mut accA = I32x4.splat(0);
+      let mut accB = I32x4.splat(0);
+      let mut q = 0;
+      while q < quads {
+        let a8 = T.loadWide(a, (aRow + q * 4) * w);
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
+        );
+        accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t * quadsAll + q) * 16));
+        accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 1) * quadsAll + q) * 16));
+        q += 1;
+      }
+      let mut acc0 = accA.lane(0) + accA.lane(1);
+      let mut acc1 = accA.lane(2) + accA.lane(3);
+      let mut acc2 = accB.lane(0) + accB.lane(1);
+      let mut acc3 = accB.lane(2) + accB.lane(3);
+      let mut p = kDot;
+      while p < k {
+        let av = T.loadSmall(a, aRow + p);
+        acc0 = acc0 + av * T.loadSmall(b, p * ldb + t * 2);
+        acc1 = acc1 + av * T.loadSmall(b, p * ldb + t * 2 + 1);
+        acc2 = acc2 + av * T.loadSmall(b, p * ldb + t * 2 + 2);
+        acc3 = acc3 + av * T.loadSmall(b, p * ldb + t * 2 + 3);
+        p += 1;
+      }
+      T.storeSmall(out, oRow + t * 2, acc0);
+      T.storeSmall(out, oRow + t * 2 + 1, acc1);
+      T.storeSmall(out, oRow + t * 2 + 2, acc2);
+      T.storeSmall(out, oRow + t * 2 + 3, acc3);
+      t += 2;
+    }
+    // The odd last pair (nPairs odd): the one-pair step.
+    if nPairs2 < nPairs {
+      let t = nPairs2;
+      let mut accV = I32x4.splat(0);
+      let mut q = 0;
+      while q < quads {
+        let a8 = T.loadWide(a, (aRow + q * 4) * w);
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
+        );
+        accV = accV + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t * quadsAll + q) * 16));
+        q += 1;
+      }
+      let mut acc0 = accV.lane(0) + accV.lane(1);
+      let mut acc1 = accV.lane(2) + accV.lane(3);
+      let mut p = kDot;
+      while p < k {
+        let av = T.loadSmall(a, aRow + p);
+        acc0 = acc0 + av * T.loadSmall(b, p * ldb + t * 2);
+        acc1 = acc1 + av * T.loadSmall(b, p * ldb + t * 2 + 1);
+        p += 1;
+      }
+      T.storeSmall(out, oRow + t * 2, acc0);
+      T.storeSmall(out, oRow + t * 2 + 1, acc1);
+    }
+    if nPairs * 2 < n {
+      let mut acc = 0;
+      let mut p = 0;
+      while p < k {
+        acc = acc + T.loadSmall(a, aRow + p) * T.loadSmall(b, p * ldb + nPairs * 2);
+        p += 1;
+      }
+      T.storeSmall(out, oRow + nPairs * 2, acc);
+    }
+    i += 1;
+  }
+}
+
 fn gemmSmall[T: smallint.SmallInt](
   a: Slice[byte],
   b: Slice[byte],
@@ -1941,7 +2169,7 @@ fn gemmSmall[T: smallint.SmallInt](
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the small-integer row's four-column register block: the flags fold into per-operand strides, one `a` load serves four columns, and every cell keeps its own p-ascending `i32` chain with the format's widening loads and truncating stores.
+/// - **Accelerated** — the contiguous signed walk rides the `i32x4.dot_i16x8_s` dot product over a packed interleaved copy of B (per column pair and k quad, one widening lane load of A and one dot per two columns' four k cells), the `k % 4` cells and the held-back last quad the scalar chain, every answer the scalar tile's wrapping integers exactly; the strided and transposed layouts and the unsigned rows keep the scalar four-column register block (the flags fold into per-operand strides, one `a` load serves four columns, every cell its own p-ascending `i32` chain with the format's widening loads and truncating stores); a `features = []` build answers with that scalar walk alone.
 ///
 /// # Params
 ///
@@ -2159,7 +2387,7 @@ pub fn conv2dSameI8(
 ///
 /// # Performance
 ///
-/// - **Scalar** — the mixed-precision wrapper rides the small-integer row's four-column register block: the flags fold into per-operand strides, one `a` load serves four columns, and every cell keeps its own p-ascending `i32` chain with the format's widening loads and truncating stores.
+/// - **Accelerated** — the contiguous signed walk rides the `i32x4.dot_i16x8_s` dot product over a packed interleaved copy of B (per column pair and k quad, one widening lane load of A and one dot per two columns' four k cells), the `k % 4` cells and the held-back last quad the scalar chain, every answer the scalar tile's wrapping integers exactly; the strided and transposed layouts and the unsigned rows keep the scalar four-column register block (the flags fold into per-operand strides, one `a` load serves four columns, every cell its own p-ascending `i32` chain with the format's widening loads and truncating stores); a `features = []` build answers with that scalar walk alone.
 ///
 /// # Params
 ///

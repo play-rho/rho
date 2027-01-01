@@ -28,9 +28,14 @@
 /// the scalar spellings' own, and the pins hold every stored pattern of
 /// every format through both arms to the same bits. The buffer kernels'
 /// walks are declared twice on that law: the `#[cfg(simd)]` arm moves
-/// four cells per step through the `*Lanes` kernels, the
-/// `#[cfg(not(simd))]` arm is the scalar walk the `features = []` build
-/// answers with — the cells converted are identical under every build.
+/// eight cells per step through the `*Lanes` kernels on the half-float
+/// rows (two gathers and two lane chains per step — the `Slice[f16]`/
+/// `Slice[bf16]` carriers admit no window doors, so the narrow sides
+/// stay per cell) and sixteen bytes per step on the byte rows (the byte
+/// view's own window loads, the extends and saturating narrows, the
+/// order-restoring shuffles), while the `#[cfg(not(simd))]` arm is the
+/// scalar walk the `features = []` build answers with — the cells
+/// converted are identical under every build.
 ///
 /// THE BUFFER KERNELS. Every `*Into` form reads one slice and writes a
 /// caller slice of the same length (an output longer than the input keeps
@@ -351,11 +356,11 @@ pub fn encodeF8e5m2(x: f32) -> byte {
 #[cfg(simd)]
 pub fn decodeF16Lanes(h: I32x4) -> F32x4 {
   let sign32 = h.and(I32x4.splat(0x8000)).shl(16);
-  let exp = h.shrU(10).and(I32x4.splat(0x1F));
+  let abs = h.and(I32x4.splat(0x7FFF));
   let frac = h.and(I32x4.splat(0x3FF));
   let fracNz = frac.ne(I32x4.splat(0));
-  let isNan = exp.eq(I32x4.splat(31)).and(fracNz);
-  let is0 = exp.eq(I32x4.splat(0));
+  let isSpecial = abs.geU(I32x4.splat(0x7C00));
+  let is0 = abs.leU(I32x4.splat(0x3FF));
   let isSub = is0.and(fracNz);
   // the subnormal band: the exact f32 of frac * 2^-24 carries the
   // normalized bits the scalar's clz shift spells (the exponent field
@@ -363,12 +368,18 @@ pub fn decodeF16Lanes(h: I32x4) -> F32x4 {
   let subBits = (F32x4.convertI32x4U(frac) * F32x4.splat(0.000000059604644775390625)).bits().asI32x4(
   );
   let subAns = sign32.or(subBits);
-  let norm = sign32.or((exp - I32x4.splat(15) + I32x4.splat(127)).shl(23)).or(frac.shl(13));
+  // the normals in one add: the fields shifted into the f32 positions
+  // (frac lands at 13, the exponent at 23) and the exponent re-biased by
+  // 112 << 23 — the fields are disjoint, so the integer add carries
+  // nothing across and the bits are the shift-and-or's own; the exponent
+  // 31 lanes overflow into the infinity the scalar spells and the final
+  // selects overwrite the specials' fields anyway.
+  let norm = abs.shl(13).add(I32x4.splat(0x38000000)).or(sign32);
   let sp = sign32.or(I32x4.splat(0x7FC00000)).select(sign32.or(I32x4.splat(0x7F800000)), fracNz);
   let a1 = sign32.select(norm, is0);
   let a2 = subAns.select(a1, isSub);
-  let a3 = sign32.or(I32x4.splat(0x7F800000)).select(a2, exp.eq(I32x4.splat(31)));
-  return sp.select(a3, isNan).bits().asF32x4();
+  let a3 = sp.select(a2, isSpecial);
+  return a3.bits().asF32x4();
 }
 
 /// Round one `f32` lane group to its stored `f16` patterns: lane k of the
@@ -457,9 +468,11 @@ pub fn encodeF16Lanes(v: F32x4) -> I32x4 {
 #[cfg(simd)]
 pub fn decodeBf16Lanes(h: I32x4) -> F32x4 {
   let wide = h.shl(16);
-  let expField = h.and(I32x4.splat(0x7F80));
-  let fracField = h.and(I32x4.splat(0x7F));
-  let isNan = expField.eq(I32x4.splat(0x7F80)).and(fracField.ne(I32x4.splat(0)));
+  // NaN ⇔ the absolute pattern exceeds 0x7F80 — the infinity's own
+  // pattern is the compare's boundary, the NaN patterns (a non-zero
+  // mantissa field under a full exponent field) answer greater, and
+  // every narrower exponent stays below it.
+  let isNan = h.and(I32x4.splat(0x7FFF)).gtU(I32x4.splat(0x7F80));
   let nanPat = wide.and(I32x4.splat(0x80000000u32 as i32)).or(I32x4.splat(0x7FC00000));
   return nanPat.select(wide, isNan).bits().asF32x4();
 }
@@ -715,10 +728,11 @@ pub fn encodeF8e5m2Lanes(v: F32x4) -> I32x4 {
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks stored lane groups through
-///   `decodeF16Lanes` four cells at a step (the scalar loop for the last
-///   `n % 4`); a `features = []` build answers with the scalar loop
-///   alone. The cells converted are identical under every build — the
-///   all-pattern pins hold both arms to the scalar widening's bits.
+///   `decodeF16Lanes` eight cells a step (two gathers and two lane chains
+///   per step, the scalar loop for the last `n % 4`); a `features = []`
+///   build answers with the scalar loop alone. The cells converted are
+///   identical under every build — the all-pattern pins hold both arms to
+///   the scalar widening's bits.
 ///
 /// # Params
 ///
@@ -745,15 +759,26 @@ pub fn f16ToF32Into(mut out: Slice[f32], src: Slice[f16]) -> Result[unit, vector
 // The two arms behind `f16ToF32Into`: the stored lane group widened
 // through `decodeF16Lanes` under a simd build, the scalar widening loop
 // under `features = []`. Private; the cells converted are identical.
+//
+// The simd walk moves eight cells a step: two stored lane groups gather
+// per iteration and the two lane-kernel chains (one per quad) interleave
+// in the engine's scheduler — the dependent select chains of one quad
+// overlap the other's, which is where the walk's throughput lives. The
+// `n % 8` cells in 4..7 ride the one-quad gather, the last `n % 4` the
+// scalar widening.
 #[cfg(simd)]
 fn f16ToF32Core(mut out: Slice[f32], src: Slice[f16]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 8 <= n {
+    let h0 = decodeF16Lanes(gatherF16Quad(src, i));
+    let h1 = decodeF16Lanes(gatherF16Quad(src, i + 4));
+    out.storeF32x4Unchecked(i, h0);
+    out.storeF32x4Unchecked(i + 4, h1);
+    i += 8;
+  }
   while i + 4 <= n {
-    let h = I32x4.splat(src.getUnchecked(i).toBits());
-    let h1 = h.withLane(1, src.getUnchecked(i + 1).toBits());
-    let h2 = h1.withLane(2, src.getUnchecked(i + 2).toBits());
-    let v = decodeF16Lanes(h2.withLane(3, src.getUnchecked(i + 3).toBits()));
+    let v = decodeF16Lanes(gatherF16Quad(src, i));
     out.storeF32x4Unchecked(i, v);
     i += 4;
   }
@@ -761,6 +786,29 @@ fn f16ToF32Core(mut out: Slice[f32], src: Slice[f16]) -> unit {
     out[i] = src[i].toF32();
     i += 1;
   }
+}
+
+// The stored lane group gather behind the half-float decode walks: four
+// stored patterns zero extended into the lane kernel's I32x4 lanes. The
+// window doors admit no `Slice[f16]`/`Slice[bf16]` carrier (the slice
+// element view answers only its own family's windows; the i16x8 shape
+// rides the array carrier alone), so the gather is the scalar pair's —
+// four unchecked cell loads, the pattern moves, the splat and the three
+// lane replaces.
+#[cfg(simd)]
+fn gatherF16Quad(src: Slice[f16], i: i32) -> I32x4 {
+  let h = I32x4.splat(src.getUnchecked(i).toBits());
+  let h1 = h.withLane(1, src.getUnchecked(i + 1).toBits());
+  let h2 = h1.withLane(2, src.getUnchecked(i + 2).toBits());
+  return h2.withLane(3, src.getUnchecked(i + 3).toBits());
+}
+
+#[cfg(simd)]
+fn gatherBf16Quad(src: Slice[bf16], i: i32) -> I32x4 {
+  let h = I32x4.splat(src.getUnchecked(i).toBits());
+  let h1 = h.withLane(1, src.getUnchecked(i + 1).toBits());
+  let h2 = h1.withLane(2, src.getUnchecked(i + 2).toBits());
+  return h2.withLane(3, src.getUnchecked(i + 3).toBits());
 }
 
 #[cfg(not(simd))]
@@ -808,9 +856,11 @@ pub fn f16ToF32(src: Slice[f16]) -> Result[Array[f32], vector.KerErr] {
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks `F32x4` groups through
-///   `encodeF16Lanes` four cells at a step (the scalar loop for the last
-///   `n % 4`); a `features = []` build answers with the scalar loop
-///   alone. The cells stored are identical under every build.
+///   `encodeF16Lanes` eight cells a step (two lane chains per step; the
+///   narrow cell stores stay per cell, the `Slice[f16]` carrier admits no
+///   window store; the scalar loop for the last `n % 4`); a
+///   `features = []` build answers with the scalar loop alone. The cells
+///   stored are identical under every build.
 ///
 /// # Params
 ///
@@ -835,11 +885,30 @@ pub fn f32ToF16Into(mut out: Slice[f16], src: Slice[f32]) -> Result[unit, vector
 
 // The two arms behind `f32ToF16Into`: the f32 lane group rounded through
 // `encodeF16Lanes` under a simd build, the scalar rounding loop under
-// `features = []`. Private; the cells stored are identical.
+// `features = []`. Private; the cells stored are identical. The simd
+// walk moves eight cells a step: two f32 window loads and two lane-kernel
+// chains per iteration (the two rounding chains interleave in the
+// engine's scheduler), the four lane extracts and narrow cell stores per
+// group — the `Slice[f16]` carrier admits no window store (the slice
+// element view answers only its own family's windows), so the narrow
+// stores stay per cell.
 #[cfg(simd)]
 fn f32ToF16Core(mut out: Slice[f16], src: Slice[f32]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 8 <= n {
+    let p0 = encodeF16Lanes(src.loadF32x4Unchecked(i));
+    let p1 = encodeF16Lanes(src.loadF32x4Unchecked(i + 4));
+    out.setUnchecked(i, f16.fromBits(p0.lane(0)));
+    out.setUnchecked(i + 1, f16.fromBits(p0.lane(1)));
+    out.setUnchecked(i + 2, f16.fromBits(p0.lane(2)));
+    out.setUnchecked(i + 3, f16.fromBits(p0.lane(3)));
+    out.setUnchecked(i + 4, f16.fromBits(p1.lane(0)));
+    out.setUnchecked(i + 5, f16.fromBits(p1.lane(1)));
+    out.setUnchecked(i + 6, f16.fromBits(p1.lane(2)));
+    out.setUnchecked(i + 7, f16.fromBits(p1.lane(3)));
+    i += 8;
+  }
   while i + 4 <= n {
     let pats = encodeF16Lanes(src.loadF32x4Unchecked(i));
     out.setUnchecked(i, f16.fromBits(pats.lane(0)));
@@ -896,9 +965,10 @@ pub fn f32ToF16(src: Slice[f32]) -> Result[Array[f16], vector.KerErr] {
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks stored lane groups through
-///   `decodeBf16Lanes` four cells at a step (the scalar loop for the last
-///   `n % 4`); a `features = []` build answers with the scalar loop
-///   alone. The cells converted are identical under every build.
+///   `decodeBf16Lanes` eight cells a step (two gathers and two lane
+///   chains per step, the scalar loop for the last `n % 4`); a
+///   `features = []` build answers with the scalar loop alone. The cells
+///   converted are identical under every build.
 ///
 /// # Params
 ///
@@ -924,15 +994,23 @@ pub fn bf16ToF32Into(mut out: Slice[f32], src: Slice[bf16]) -> Result[unit, vect
 // The two arms behind `bf16ToF32Into`: the stored lane group widened
 // through `decodeBf16Lanes` under a simd build, the scalar widening loop
 // under `features = []`. Private; the cells converted are identical.
+// The simd walk moves eight cells a step: two gathers, two lane-kernel
+// chains and two stores per iteration — the two chains interleave in the
+// engine's scheduler; the `n % 8` cells in 4..7 ride the one-quad
+// gather, the last `n % 4` the scalar widening.
 #[cfg(simd)]
 fn bf16ToF32Core(mut out: Slice[f32], src: Slice[bf16]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 8 <= n {
+    let v0 = decodeBf16Lanes(gatherBf16Quad(src, i));
+    let v1 = decodeBf16Lanes(gatherBf16Quad(src, i + 4));
+    out.storeF32x4Unchecked(i, v0);
+    out.storeF32x4Unchecked(i + 4, v1);
+    i += 8;
+  }
   while i + 4 <= n {
-    let h = I32x4.splat(src.getUnchecked(i).toBits());
-    let h1 = h.withLane(1, src.getUnchecked(i + 1).toBits());
-    let h2 = h1.withLane(2, src.getUnchecked(i + 2).toBits());
-    let v = decodeBf16Lanes(h2.withLane(3, src.getUnchecked(i + 3).toBits()));
+    let v = decodeBf16Lanes(gatherBf16Quad(src, i));
     out.storeF32x4Unchecked(i, v);
     i += 4;
   }
@@ -986,9 +1064,11 @@ pub fn bf16ToF32(src: Slice[bf16]) -> Result[Array[f32], vector.KerErr] {
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks `F32x4` groups through
-///   `encodeBf16Lanes` four cells at a step (the scalar loop for the last
-///   `n % 4`); a `features = []` build answers with the scalar loop
-///   alone. The cells stored are identical under every build.
+///   `encodeBf16Lanes` eight cells a step (two lane chains per step; the
+///   narrow cell stores stay per cell, the `Slice[bf16]` carrier admits
+///   no window store; the scalar loop for the last `n % 4`); a
+///   `features = []` build answers with the scalar loop alone. The cells
+///   stored are identical under every build.
 ///
 /// # Params
 ///
@@ -1013,11 +1093,26 @@ pub fn f32ToBf16Into(mut out: Slice[bf16], src: Slice[f32]) -> Result[unit, vect
 
 // The two arms behind `f32ToBf16Into`: the f32 lane group rounded through
 // `encodeBf16Lanes` under a simd build, the scalar rounding loop under
-// `features = []`. Private; the cells stored are identical.
+// `features = []`. Private; the cells stored are identical. The simd
+// walk moves eight cells a step (the f32ToF16 core's shape; the narrow
+// cell stores stay per cell, the carrier admits no window store).
 #[cfg(simd)]
 fn f32ToBf16Core(mut out: Slice[bf16], src: Slice[f32]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 8 <= n {
+    let p0 = encodeBf16Lanes(src.loadF32x4Unchecked(i));
+    let p1 = encodeBf16Lanes(src.loadF32x4Unchecked(i + 4));
+    out.setUnchecked(i, bf16.fromBits(p0.lane(0)));
+    out.setUnchecked(i + 1, bf16.fromBits(p0.lane(1)));
+    out.setUnchecked(i + 2, bf16.fromBits(p0.lane(2)));
+    out.setUnchecked(i + 3, bf16.fromBits(p0.lane(3)));
+    out.setUnchecked(i + 4, bf16.fromBits(p1.lane(0)));
+    out.setUnchecked(i + 5, bf16.fromBits(p1.lane(1)));
+    out.setUnchecked(i + 6, bf16.fromBits(p1.lane(2)));
+    out.setUnchecked(i + 7, bf16.fromBits(p1.lane(3)));
+    i += 8;
+  }
   while i + 4 <= n {
     let pats = encodeBf16Lanes(src.loadF32x4Unchecked(i));
     out.setUnchecked(i, bf16.fromBits(pats.lane(0)));
@@ -1075,9 +1170,11 @@ pub fn f32ToBf16(src: Slice[f32]) -> Result[Array[bf16], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build walks stored byte groups through
-///   `decodeF8e4m3Lanes` four cells at a step (the scalar loop for the
-///   last `n % 4`); a `features = []` build answers with the scalar loop
+/// - **Accelerated** — the default build walks sixteen bytes a step
+///   through the byte view's own windows (one I8x16 load, the two halves
+///   zero extended through `decodeF8e4m3Lanes`, the order-restoring
+///   shuffles, four f32 window stores; the scalar loop for the last
+///   `n % 4`); a `features = []` build answers with the scalar loop
 ///   alone. The cells decoded are identical under every build.
 ///
 /// # Params
@@ -1104,10 +1201,28 @@ pub fn f8e4m3ToF32Into(mut out: Slice[f32], src: Slice[byte]) -> Result[unit, ve
 // The two arms behind `f8e4m3ToF32Into`: the stored byte group decoded
 // through `decodeF8e4m3Lanes` under a simd build, the scalar decode loop
 // under `features = []`. Private; the cells decoded are identical.
+//
+// The simd walk moves sixteen bytes a step over the byte view's own
+// window doors: one I8x16 load, the two halves zero-extended into the
+// lane kernels' I32x4 lanes (the 8-bit extends and the even/odd splits
+// the two-I32x4 unpack spells), four lane-kernel chains, the four
+// shuffles that restore cell order, four window stores. The `n % 16`
+// remainder rides the same shape at eight bytes (`load8x8U`), then the
+// per-quad gather, then the scalar tail.
 #[cfg(simd)]
 fn f8e4m3ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 16 <= n {
+    let w = src.loadI8x16Unchecked(i);
+    decodeF8e4m3Pairs(I16x8.extendLowI8x16U(w), i, out);
+    decodeF8e4m3Pairs(I16x8.extendHighI8x16U(w), i + 8, out);
+    i += 16;
+  }
+  while i + 8 <= n {
+    decodeF8e4m3Pairs(src.load8x8UUnchecked(i), i, out);
+    i += 8;
+  }
   while i + 4 <= n {
     let p = I32x4.splat(src.loadU8Unchecked(i) as i32);
     let p1 = p.withLane(1, src.loadU8Unchecked(i + 1) as i32);
@@ -1120,6 +1235,27 @@ fn f8e4m3ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
     out[i] = decodeF8e4m3(src[i]);
     i += 1;
   }
+}
+
+// One eight-cell half of the byte-window decode: an I16x8 whose lanes
+// hold eight stored bytes zero extended splits into the even and odd
+// quads the lane kernel wants (the bitcast reads the lane pairs as i32
+// words, the mask takes the low halves, the shift the high halves), the
+// two chains interleave through their order-restoring shuffles, and the
+// two quads land at the group base and four cells up.
+#[cfg(simd)]
+fn decodeF8e4m3Pairs(w: I16x8, at: i32, mut out: Slice[f32]) -> unit {
+  let w32 = w.bits().asI32x4();
+  let lo8 = decodeF8e4m3Lanes(w32.and(I32x4.splat(0xFFFF))).bits().asI8x16();
+  let hi8 = decodeF8e4m3Lanes(w32.shrU(16)).bits().asI8x16();
+  out.storeF32x4Unchecked(
+    at,
+    lo8.shuffle(hi8, 0, 1, 2, 3, 16, 17, 18, 19, 4, 5, 6, 7, 20, 21, 22, 23).bits().asF32x4(),
+  );
+  out.storeF32x4Unchecked(
+    at + 4,
+    lo8.shuffle(hi8, 8, 9, 10, 11, 24, 25, 26, 27, 12, 13, 14, 15, 28, 29, 30, 31).bits().asF32x4(),
+  );
 }
 
 #[cfg(not(simd))]
@@ -1167,8 +1303,9 @@ pub fn f8e4m3ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build walks `F32x4` groups through
-///   `encodeF8e4m3Lanes` four cells at a step (the scalar loop for the
+/// - **Accelerated** — the default build walks sixteen bytes a step: four
+///   `F32x4` groups through `encodeF8e4m3Lanes`, the two-stage
+///   saturating narrow, one I8x16 window store (the scalar loop for the
 ///   last `n % 4`); a `features = []` build answers with the scalar loop
 ///   alone. The bytes stored are identical under every build.
 ///
@@ -1196,10 +1333,26 @@ pub fn f32ToF8e4m3Into(mut out: Slice[byte], src: Slice[f32]) -> Result[unit, ve
 // The two arms behind `f32ToF8e4m3Into`: the f32 lane group encoded
 // through `encodeF8e4m3Lanes` under a simd build, the scalar encode loop
 // under `features = []`. Private; the bytes stored are identical.
+//
+// The simd walk packs sixteen bytes a step over the byte view's own
+// windows: four f32 lane groups through the encode kernel, the two-stage
+// saturating narrow (i32x4 to i16x8, the pair to i8x16) the pack kernel
+// spells, one I8x16 store. The codes never leave the byte range, so the
+// saturating narrows answer the lanes' own values.
 #[cfg(simd)]
 fn f32ToF8e4m3Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 16 <= n {
+    let q0 = encodeF8e4m3Lanes(src.loadF32x4Unchecked(i));
+    let q1 = encodeF8e4m3Lanes(src.loadF32x4Unchecked(i + 4));
+    let q2 = encodeF8e4m3Lanes(src.loadF32x4Unchecked(i + 8));
+    let q3 = encodeF8e4m3Lanes(src.loadF32x4Unchecked(i + 12));
+    let lo = I16x8.narrowI32x4U(q0, q1);
+    let hi = I16x8.narrowI32x4U(q2, q3);
+    out.storeI8x16Unchecked(i, I8x16.narrowI16x8U(lo, hi));
+    i += 16;
+  }
   while i + 4 <= n {
     let pats = encodeF8e4m3Lanes(src.loadF32x4Unchecked(i));
     out.storeU8Unchecked(i, pats.lane(0) as byte);
@@ -1255,9 +1408,10 @@ pub fn f32ToF8e4m3(src: Slice[f32]) -> Result[Array[byte], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build walks stored byte groups through
-///   `decodeF8e5m2Lanes` four cells at a step (the scalar loop for the
-///   last `n % 4`); a `features = []` build answers with the scalar loop
+/// - **Accelerated** — the default build walks sixteen bytes a step
+///   through the byte view's own windows (the f8e4m3 decode's shape,
+///   `decodeF8e5m2Lanes` in the lane chains; the scalar loop for the last
+///   `n % 4`); a `features = []` build answers with the scalar loop
 ///   alone. The cells decoded are identical under every build.
 ///
 /// # Params
@@ -1283,11 +1437,23 @@ pub fn f8e5m2ToF32Into(mut out: Slice[f32], src: Slice[byte]) -> Result[unit, ve
 
 // The two arms behind `f8e5m2ToF32Into`: the stored byte group decoded
 // through `decodeF8e5m2Lanes` under a simd build, the scalar decode loop
-// under `features = []`. Private; the cells decoded are identical.
+// under `features = []`. Private; the cells decoded are identical. The
+// simd walk is the f8e4m3 decode's own sixteen-byte shape (the pair
+// helper's comment).
 #[cfg(simd)]
 fn f8e5m2ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 16 <= n {
+    let w = src.loadI8x16Unchecked(i);
+    decodeF8e5m2Pairs(I16x8.extendLowI8x16U(w), i, out);
+    decodeF8e5m2Pairs(I16x8.extendHighI8x16U(w), i + 8, out);
+    i += 16;
+  }
+  while i + 8 <= n {
+    decodeF8e5m2Pairs(src.load8x8UUnchecked(i), i, out);
+    i += 8;
+  }
   while i + 4 <= n {
     let p = I32x4.splat(src.loadU8Unchecked(i) as i32);
     let p1 = p.withLane(1, src.loadU8Unchecked(i + 1) as i32);
@@ -1300,6 +1466,21 @@ fn f8e5m2ToF32Core(mut out: Slice[f32], src: Slice[byte]) -> unit {
     out[i] = decodeF8e5m2(src[i]);
     i += 1;
   }
+}
+
+#[cfg(simd)]
+fn decodeF8e5m2Pairs(w: I16x8, at: i32, mut out: Slice[f32]) -> unit {
+  let w32 = w.bits().asI32x4();
+  let lo8 = decodeF8e5m2Lanes(w32.and(I32x4.splat(0xFFFF))).bits().asI8x16();
+  let hi8 = decodeF8e5m2Lanes(w32.shrU(16)).bits().asI8x16();
+  out.storeF32x4Unchecked(
+    at,
+    lo8.shuffle(hi8, 0, 1, 2, 3, 16, 17, 18, 19, 4, 5, 6, 7, 20, 21, 22, 23).bits().asF32x4(),
+  );
+  out.storeF32x4Unchecked(
+    at + 4,
+    lo8.shuffle(hi8, 8, 9, 10, 11, 24, 25, 26, 27, 12, 13, 14, 15, 28, 29, 30, 31).bits().asF32x4(),
+  );
 }
 
 #[cfg(not(simd))]
@@ -1346,8 +1527,9 @@ pub fn f8e5m2ToF32(src: Slice[byte]) -> Result[Array[f32], vector.KerErr] {
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build walks `F32x4` groups through
-///   `encodeF8e5m2Lanes` four cells at a step (the scalar loop for the
+/// - **Accelerated** — the default build walks sixteen bytes a step: four
+///   `F32x4` groups through `encodeF8e5m2Lanes`, the two-stage
+///   saturating narrow, one I8x16 window store (the scalar loop for the
 ///   last `n % 4`); a `features = []` build answers with the scalar loop
 ///   alone. The bytes stored are identical under every build.
 ///
@@ -1374,11 +1556,23 @@ pub fn f32ToF8e5m2Into(mut out: Slice[byte], src: Slice[f32]) -> Result[unit, ve
 
 // The two arms behind `f32ToF8e5m2Into`: the f32 lane group encoded
 // through `encodeF8e5m2Lanes` under a simd build, the scalar encode loop
-// under `features = []`. Private; the bytes stored are identical.
+// under `features = []`. Private; the bytes stored are identical. The
+// simd walk is the f8e4m3 encode's own sixteen-byte shape (that core's
+// comment).
 #[cfg(simd)]
 fn f32ToF8e5m2Core(mut out: Slice[byte], src: Slice[f32]) -> unit {
   let n = src.len();
   let mut i = 0;
+  while i + 16 <= n {
+    let q0 = encodeF8e5m2Lanes(src.loadF32x4Unchecked(i));
+    let q1 = encodeF8e5m2Lanes(src.loadF32x4Unchecked(i + 4));
+    let q2 = encodeF8e5m2Lanes(src.loadF32x4Unchecked(i + 8));
+    let q3 = encodeF8e5m2Lanes(src.loadF32x4Unchecked(i + 12));
+    let lo = I16x8.narrowI32x4U(q0, q1);
+    let hi = I16x8.narrowI32x4U(q2, q3);
+    out.storeI8x16Unchecked(i, I8x16.narrowI16x8U(lo, hi));
+    i += 16;
+  }
   while i + 4 <= n {
     let pats = encodeF8e5m2Lanes(src.loadF32x4Unchecked(i));
     out.storeU8Unchecked(i, pats.lane(0) as byte);
