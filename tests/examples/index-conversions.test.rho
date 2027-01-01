@@ -75,6 +75,7 @@ fn main() -> i32 {
   s.eq("92-index: the compound index write computes", 910, w[2]);
   s.eq("92-index: tryGet answers None past the window", true, w.tryGet(3).isNone());
   s.eq("92-index: tryGet answers Some in range", 900, w.tryGet(0).unwrapOr(-1));
+  s.eq("92-index: tryGet answers None below the window too", true, w.tryGet(-1).isNone());
 
   // The decode: lossy is `as`, strict is `as?` — ASCII wire bytes both.
   let mut wire = Bytes.new();
@@ -85,6 +86,23 @@ fn main() -> i32 {
   s.eq("92-index: bytes as string through the impl", "900\n860\n910", body);
   let strict = "900\n860\n910".intoBytes() as? string;
   s.eq("92-index: bytes as? string through the impl", "900\n860\n910", strict.unwrapOr(""));
+
+  // The split the two impls spell, on bytes that are not UTF-8: the
+  // strict door refuses — the Err arm — and the lossy door rides with
+  // one replacement mark where the ill-formed run sat.
+  let mut broken = Bytes.new();
+  for c in [0x72, 0xFF, 0x6F] {
+    broken.push(c);
+  }
+  let refused = broken.clone() as? string;
+  s.eq("92-index: ill-formed bytes refuse through as?", true, refused.isErr());
+  let lossy = broken as string;
+  s.eq("92-index: the lossy ride keeps the survivors around the mark", 3, lossy.chars().len());
+  s.eq(
+    "92-index: the replacement mark sits between the survivors",
+    0xFFFD,
+    lossy.chars()[1] as i32,
+  );
 
   // The parse: the line value comes out through `as?`; a non-number is the
   // Err arm.

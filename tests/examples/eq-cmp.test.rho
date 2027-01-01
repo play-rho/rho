@@ -83,12 +83,71 @@ fn cir5() -> Shape {
   Shape.Circle(5)
 }
 
+// --- eq-cmp.rho: the negated faces and the lexicographic decision ---
+
+// The same walks answer false when the fields or the payloads differ, and
+// the lexicographic law decides on the first field that differs: with x
+// equal, y decides (a against c); with x differing, x decides alone (wide
+// against tall, whatever y carries). The enum's order is the declaration
+// order, so the last variant is never below an earlier one.
+fn negatedFaces() -> i32 {
+  let a = Point { x: 1, y: 2 };
+  let c = Point { x: 1, y: 3 };
+  let tall = Point { x: 2, y: 0 };
+  let wide = Point { x: 1, y: 9 };
+  let mut hits = 0;
+  if !(a > c) {
+    hits += 1;
+  }
+  if c > a {
+    hits += 1;
+  }
+  if wide < tall {
+    hits += 1;
+  }
+  if !(a == c) {
+    hits += 1;
+  }
+  if Shape.Circle(1) != Shape.Circle(2) {
+    hits += 1;
+  }
+  if Shape.Circle(1) < Shape.Dot {
+    hits += 1;
+  }
+  return hits;
+}
+
+// --- eq-cmp.rho: the key law's miss face ---
+
+// A payload the map never took answers the miss on both doors: has is
+// false and get is None — the synthesized Eq the keys carry is what the
+// map probes with.
+fn keyMiss() -> i32 {
+  let mut areas: Map[Shape, i32] = Map.new();
+  areas.set(Shape.Circle(5), 75);
+  let miss = Shape.Circle(6);
+  let mut hits = 0;
+  if !areas.has(miss) {
+    hits += 1;
+  }
+  if areas.get(miss).isNone() {
+    hits += 1;
+  }
+  return hits;
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
   s.eq("eq-cmp: seven structural answers", 7, eqCmp());
 
+  // The negated faces: six complements of the pinned table, each read
+  // alone.
+  s.eq("eq-cmp: the negated faces all hold", 6, negatedFaces());
+
   s.eq("eq-cmp: key agreement (equal + hit + 75)", 77, keyAgreement());
+
+  s.eq("eq-cmp: a payload the map never took misses on both doors", 2, keyMiss());
 
   s.eq(
     "eq-cmp: printed lines",

@@ -479,6 +479,60 @@ fn census() -> (i32, string) {
   (rare, out)
 }
 
+// --- projection-params.rho: projections and phantom parameters ---
+
+// The cell protocol: an element type names its storage as an associated
+// type, and the handle's field reads the projection — resolved per
+// instantiation.
+trait CellEx {
+  type Store;
+}
+
+struct ScalarCell {
+  n: i32,
+}
+
+impl CellEx for ScalarCell {
+  type Store = i32;
+}
+
+struct WideCell {
+  n: i64,
+}
+
+impl CellEx for WideCell {
+  type Store = i64;
+}
+
+struct RowEx[T: CellEx] {
+  data: Array[T.Store],
+}
+
+fn filled[T: CellEx](n: i32) -> RowEx[T] {
+  return RowEx { data: Array.new(n, 0) };
+}
+
+// The phantom shape: `M` rides the parameter list and every construction
+// spells it, while `T` carries the value (the example spells it Tagged).
+struct TaggedEx[T, phantom M] {
+  v: T,
+}
+
+// The projection field instantiates at each impl of the bound, reads and
+// writes per instantiation, and the phantom parameter rides both
+// spellings — the explicit type-argument list and the annotation — while
+// staying named in no field type.
+fn projectionValue() -> i64 {
+  let a: RowEx[ScalarCell] = filled[ScalarCell](4);
+  let b: RowEx[WideCell] = filled[WideCell](2);
+  let mut row: RowEx[WideCell] = filled[WideCell](3);
+  row.data.set(1, 9);
+  let t1 = TaggedEx[i32, byte] { v: 5 };
+  let t2: TaggedEx[string, i64] = TaggedEx { v: "ok" };
+  let t3 = TaggedEx[i32, i64] { v: 6 };
+  (a.data.len() + b.data.len() + row.data.get(1)) as i64 * 1000 + t1.v + t3.v + t2.v.len() as i64
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
@@ -532,6 +586,8 @@ fn main() -> i32 {
       w.startsWith("th")
     }).count(),
   );
+
+  s.eq("projection-params: the projection instantiates per impl and reads per instantiation, the phantom rides both spellings", 15013, projectionValue());
 
   println(s.report());
   s.exitCode()

@@ -140,12 +140,131 @@ fn patternsStrings() -> i32 {
   kw + ch
 }
 
+// --- season-scan.rho: shorthand patterns, indexed for-ins, one view ---
+
+struct Game {
+  day: i32,
+  scored: i32,
+  conceded: i32,
+  home: bool,
+}
+
+// The example's pointsFor: the shorthand arms bind what the guard reads
+// and the arm answers — a bare field in a pattern binds a NEW local named
+// after the field.
+fn pointsFor(g: Game) -> i32 {
+  match g {
+    Game { scored, conceded, .. } if scored > conceded => 3,
+    Game { scored, conceded, .. } if scored == conceded => 1,
+    _ => 0,
+  }
+}
+
+// The example's longestStreak: the indexed for-in carries the counter the
+// answer needs, the shorthand arm judges the fields.
+fn longestStreak(games: Array[Game]) -> (i32, i32) {
+  let mut best = 0;
+  let mut start = 0;
+  let mut run = 0;
+  for i, g in games {
+    match g {
+      Game { scored, conceded, .. } if scored > conceded => {
+        run += 1;
+        if run > best {
+          best = run;
+          start = i + 1 - run;
+        }
+      },
+      _ => {
+        run = 0;
+      },
+    }
+  }
+  (best, start)
+}
+
+// The example's winsIn: the borrowed parameter crosses for free.
+fn winsIn(games: Slice[Game]) -> i32 {
+  let mut wins = 0;
+  for g in games {
+    match g {
+      Game { scored, conceded, .. } if scored > conceded => {
+        wins += 1;
+      },
+      _ => {},
+    }
+  }
+  wins
+}
+
+// The example's ten games, the one table all three reads walk.
+fn season() -> Array[Game] {
+  [
+    Game { day: 1, scored: 1, conceded: 1, home: false },
+    Game { day: 2, scored: 2, conceded: 0, home: true },
+    Game { day: 3, scored: 3, conceded: 1, home: true },
+    Game { day: 4, scored: 0, conceded: 2, home: false },
+    Game { day: 5, scored: 2, conceded: 1, home: true },
+    Game { day: 6, scored: 2, conceded: 1, home: false },
+    Game { day: 7, scored: 4, conceded: 2, home: true },
+    Game { day: 8, scored: 2, conceded: 2, home: false },
+    Game { day: 9, scored: 3, conceded: 0, home: true },
+    Game { day: 10, scored: 1, conceded: 2, home: true },
+  ]
+}
+
+// The example's three printed lines, built the way its main builds them.
+fn seasonLines() -> string {
+  let table = season();
+  let mut points = 0;
+  for g in table {
+    points += pointsFor(g);
+  }
+  let (best, start) = longestStreak(table);
+  let half = table.len() / 2;
+  let (firstWins, secondWins) = {
+    let all = table[..];
+    let first = all[0..half];
+    let second = all[half..all.len()];
+    (winsIn(first), winsIn(second))
+  };
+  let mut out = "points: ${points} over ${table.len()} games";
+  out += "\nlongest streak: ${best} wins, opening on day ${table[start].day}";
+  out += "\nwins by half: ${firstWins} then ${secondWins}";
+  out
+}
+
 fn main() -> i32 {
   let mut s = test.suite();
 
+  // The Ok face and the Err face: the zero denominator refuses and `?`
+  // hands the SAME Err value out of the caller — the early return the
+  // example spells is what carries it.
   s.eq("result: quarter(80, 2) -> Ok(20)", 20, quarter(80, 2).unwrapOr(-1));
+  s.eq(
+    "result: the inner refusal rides `?` out with its own text",
+    "division by zero",
+    match quarter(80, 0) {
+      Ok(n) => "ok ${n}",
+      Err(e) => e,
+    },
+  );
 
   s.eq("match-guards: buckets 0+1+1+1+2+2=7, strengths 100+2+0", 172, matchGuards());
+
+  // The arms the composite walk never reaches, each face read alone: the
+  // range's top edge, the even guard past the range, and the wildcard
+  // the 0..6 walk never lands on (the first odd past 9).
+  s.eq(
+    "match-guards: the range edge, the past-range guard and the wildcard",
+    234,
+    bucket(9) * 100 + bucket(10) * 10 + bucket(11),
+  );
+  s.eq(
+    "match-guards: the third strength arm catches the non-positive end (7 and 5)",
+    75,
+    strength(Stroke.Line(0, 7)) * 10 + strength(Stroke.Line(0 - 3, 5)),
+  );
 
   s.eq(
     "match-guards: the at-binding's anchors 209, -3, 0 and the shared-name pair 40",
@@ -153,9 +272,54 @@ fn main() -> i32 {
     atBindings(),
   );
 
+  // The shared-name or-pair binds whichever side carries the 4, and the
+  // plain field pair answers when neither end matches the binding.
+  s.eq(
+    "match-guards: the shared name binds on the second side too (40), the fallback adds (5)",
+    4005,
+    paired(Stroke.Line(9, 4)) * 100 + paired(Stroke.Line(2, 3)),
+  );
+
   s.eq("tuples-and-operators: 300 + 4 + 48 + 11 + 22", 385, tuplesAndOperators());
 
   s.eq("patterns-strings: kw 201 + ch 1234", 1435, patternsStrings());
+
+  // The wildcard the composite walk never lands on: anything outside the
+  // three ranges and the whitespace or-arm.
+  s.eq("patterns-strings: the underscore lands in the catch-all", 5, glyphClass('_'));
+
+  s.eq(
+    "season-scan: the three lines (20 points, the streak opens on day 5, the halves split even)",
+    "points: 20 over 10 games\nlongest streak: 3 wins, opening on day 5\nwins by half: 3 then 3",
+    seasonLines(),
+  );
+
+  // The edge faces the laws name: an empty and a winless table answer the
+  // zero streak at position zero, an empty window has no wins, the
+  // whole-table borrow crosses for free, and each shorthand arm's face
+  // reads alone.
+  let none: Array[Game] = Array.new();
+  let (emptyBest, emptyStart) = longestStreak(none);
+  let losses: Array[Game] = [
+    Game { day: 1, scored: 0, conceded: 2, home: false },
+    Game { day: 2, scored: 1, conceded: 3, home: true },
+  ];
+  let (lossBest, lossStart) = longestStreak(losses);
+  s.eq(
+    "season-scan: an empty and a winless table answer the zero streak",
+    0,
+    emptyBest * 1000 + emptyStart * 100 + lossBest * 10 + lossStart,
+  );
+  s.eq("season-scan: the empty window has no wins", 0, winsIn(none[..]));
+  let whole = season();
+  s.eq("season-scan: the whole-table borrow counts every win", 6, winsIn(whole[..]));
+  s.eq(
+    "season-scan: the arm faces read alone (draw 1, loss 0, win 3)",
+    103,
+    pointsFor(Game { day: 1, scored: 1, conceded: 1, home: false }) * 100 +
+      pointsFor(Game { day: 4, scored: 0, conceded: 2, home: false }) * 10 +
+      pointsFor(Game { day: 2, scored: 2, conceded: 0, home: true }),
+  );
 
   println(s.report());
   s.exitCode()

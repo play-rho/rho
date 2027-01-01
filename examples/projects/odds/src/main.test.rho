@@ -33,6 +33,27 @@ fn main() -> i32 {
 
   s.eq("C(49, 6) rides home through toI64", 13983816, classicAsI32());
 
+  // The comb module's own law, the faces the card's three lines never
+  // land on: the degenerate edges answer one, a k outside 0..n yields
+  // zero on both sides of the guard, a word-sized draw counts exactly,
+  // the symmetry halves the work, and the headline count is past any
+  // machine word — toI64 refuses it, which is the arm main's match names.
+  s.eq("C(5, 0) is one", 1, bigint.toI64(comb.binom(5, 0)).unwrapOr(-1));
+  s.eq("C(5, 5) is one", 1, bigint.toI64(comb.binom(5, 5)).unwrapOr(-1));
+  s.eq("a k past n yields zero", 0, bigint.toI64(comb.binom(5, 7)).unwrapOr(-1));
+  s.eq("a negative k yields zero", 0, bigint.toI64(comb.binom(5, 0 - 1)).unwrapOr(-1));
+  s.eq(
+    "C(10, 3) counts exactly through the machine word",
+    120,
+    bigint.toI64(comb.binom(10, 3)).unwrapOr(-1),
+  );
+  s.eq("the symmetry halves the work: C(90, 85) reads as C(90, 5)", "43949268", comb.text(90, 85));
+  s.eq(
+    "the headline count is past any machine word: toI64 refuses C(67, 33)",
+    true,
+    bigint.toI64(comb.binom(67, 33)).isNone(),
+  );
+
   println(s.report());
   s.exitCode()
 }
