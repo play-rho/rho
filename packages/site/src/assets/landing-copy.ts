@@ -53,9 +53,9 @@ export const LANDING_COPY: Copy = {
       "<code>observer</code> holds a weak reference. Reassigning <code>sensor</code> drops the last strong reference, so the first <code>Sensor</code> dies right there and the weak upgrade returns <code>None</code>.",
 
     "math.eyebrow": "Showcase",
-    "math.title": "Math, typeset by rho",
+    "math.title": "Math, laid out by rho",
     "math.lede":
-      "The repository also carries a real program written in the language: a LaTeX-math-subset typesetter — parser, metrics-driven box model, a vector glyph set and an SVG emitter, a couple of thousand lines of rho. At build time this page runs it and embeds what it drew: every formula below is stroke paths the typesetter computed, not a font.",
+      "The repository also carries a program written in the language: a small math-formula-to-SVG pipeline — a parser for a deliberately tiny LaTeX-math subset, a metrics-driven box model and a hand-built monoline glyph set, a couple of thousand lines of rho. At build time this page runs it and embeds what it drew: every formula below is those stroke paths, never a font. This is a pipeline demo over a tiny subset with hand-drawn glyphs, not a LaTeX-grade typesetter.",
     "math.note":
       "Rendered at build time by <code>showcase/mathpaper</code> — the same driver the test suite pins byte for byte. The source lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/showcase/mathpaper\" rel=\"noopener noreferrer\">showcase/mathpaper ↗</a>.",
 

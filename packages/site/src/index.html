@@ -144,13 +144,15 @@
       <div class="wrap">
         <div class="section-head">
           <p class="eyebrow" data-i18n="math.eyebrow">Showcase</p>
-          <h2 data-i18n="math.title">Math, typeset by rho</h2>
+          <h2 data-i18n="math.title">Math, laid out by rho</h2>
           <p data-i18n-html="math.lede">
-            The repository also carries a real program written in the language: a
-            LaTeX-math-subset typesetter — parser, metrics-driven box model, a vector
-            glyph set and an SVG emitter, a couple of thousand lines of rho. At build
-            time this page runs it and embeds what it drew: every formula below is
-            stroke paths the typesetter computed, not a font.
+            The repository also carries a program written in the language: a small
+            math-formula-to-SVG pipeline — a parser for a deliberately tiny
+            LaTeX-math subset, a metrics-driven box model and a hand-built monoline
+            glyph set, a couple of thousand lines of rho. At build time this page
+            runs it and embeds what it drew: every formula below is those stroke
+            paths, never a font. This is a pipeline demo over a tiny subset with
+            hand-drawn glyphs, not a LaTeX-grade typesetter.
           </p>
         </div>
         <div class="math-grid">

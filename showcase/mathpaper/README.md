@@ -1,8 +1,17 @@
-# mathpaper — a LaTeX-math-subset typesetter in pure rho
+# mathpaper — a small math-formula-to-SVG pipeline in pure rho
 
 One of the repository's showcase programs: a real, sized project that
-takes LaTeX math source in and emits honest SVG out — text as stroke
-paths, never `<text>` — through four rho modules and nothing else:
+takes a small LaTeX-math subset in and emits honest SVG out — text as
+stroke paths, never `<text>` — through four rho modules and nothing
+else. A deliberate scope note: this is a worked pipeline demo, not a
+LaTeX-grade typesetter. The subset is tiny (fractions, radicals,
+super/subscripts, a couple of dozen greek letters and operators —
+`parse.rho`'s header lists the whole inventory), and the glyphs are a
+hand-built monoline stroke set with sheared-roman italics, not a real
+math font; the rendered pages read as clean sketches of formulas. The
+repo's serious typesetting surface — real font outlines, kerning,
+hyphenation, the Knuth-Plass line breaker — lives in
+`@rho-libs/graphics`' `tex`, `font` and `hyphen` units.
 
 ```
 source  ──parse──▶  MNode tree  ──layout──▶  Laid box  ──render──▶  <svg> snippet
