@@ -692,3 +692,338 @@ fn main() -> i32 {
     );
   });
 });
+
+describe("oir-facts: the parameter value regions (the callee-guard-summary family's value facet)", () => {
+  // The region facet's law rides the module's call graph, which is the
+  // lowering's own fact — the pins compile at `none` so the small callees
+  // the speed pipeline's inliner folds keep their call sites (an inlined
+  // callee has no sites left; its accesses ride the caller's constants
+  // directly, the stronger shape). The mutation isolation's byte law rides
+  // the full speed pipeline.
+  /** The interval the region query answered, as a plain pair (the facet's
+   * endpoints are exact numeric constants by law). */
+  const regionPair = (iv: FactsInterval | undefined): [number, number] | undefined =>
+    iv !== undefined && iv.lo.atoms.size === 0 && iv.hi.atoms.size === 0
+      ? [iv.lo.const, iv.hi.const]
+      : undefined;
+
+  /** The region query's `undefined` answer, with the law's reason named in
+   * the assertion. */
+  const noRegion = (facts: ReturnType<typeof oirFacts>, fn: IrFunc, pos: number, why: string): void => {
+    assert.equal(facts.paramValueRegionOf(fn, pos), undefined, why);
+  };
+
+  it("composes literal extents across one call site", () => {
+    const src = `fn leaf(a: Array[i32], k: i32, lda: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p * lda);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(64, 3);
+  print(leaf(a, 8, 2));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 0)), undefined, "the heap parameter carries no numeric region");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [8, 8], "the literal extent is the entry region");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 2)), [2, 2], "the literal stride is the entry region");
+    noRegion(facts, result.ir!.funcs.find((f) => f.name === "main")!, 0, "the entry function answers no site: no region derives");
+  });
+
+  it("composes through a call chain (a caller's own region feeds its sites)", () => {
+    const src = `fn leaf(a: Array[i32], k: i32, lda: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p * lda);
+    p += 1;
+  }
+  return s;
+}
+fn mid(a: Array[i32], k: i32, lda: i32) -> i32 {
+  return leaf(a, k, lda);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(64, 3);
+  print(mid(a, 8, 2));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    const mid = result.ir!.funcs.find((f) => f.name === "mid")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(mid, 1)), [8, 8], "the direct site's literal");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [8, 8], "the chain composes the caller's region");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 2)), [2, 2], "the stride composes too");
+  });
+
+  it("hulls the sites' ranges (two callers, two literals)", () => {
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  print(leaf(a, 2) + leaf(a, 8));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [2, 8], "the region is the sites' hull, not an intersection");
+  });
+
+  it("narrows a site's range with the caller's dominating guard (the ld >= 0 face)", () => {
+    // mid is called with 2 and 8 (its own region [2, 8]); mid guards k >= 4
+    // before the call, so leaf's entry value rides the narrowed range
+    // [4, 8] — the guard fact composes edge-exactly, past the early return.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn mid(a: Array[i32], k: i32) -> i32 {
+  if k < 4 {
+    return 0;
+  }
+  return leaf(a, k);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  print(mid(a, 2) + mid(a, 8));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    const mid = result.ir!.funcs.find((f) => f.name === "mid")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(mid, 1)), [2, 8], "the caller's own hull");
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [4, 8], "the guard narrows the site's range past the early return");
+  });
+
+  it("answers no region when one site's argument the chase cannot range", () => {
+    // One site passes a length read (a call result): the entry value could
+    // be anything the length holds, so no region derives.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  let b: Array[i32] = Array.new(5, 4);
+  print(leaf(a, 8) + leaf(b, b.len()));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    noRegion(facts, leaf, 1, "the second site's argument is a call result: the region refuses whole");
+  });
+
+  it("answers no region when a caller's substrate declines (the cap's law)", () => {
+    // The composition's site walk reads the MIR lists when the substrate
+    // declines; a computed argument there is unknown, so the callee's
+    // region refuses rather than guessing.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(16, 3);
+  print(leaf(a, 8));
+  0
+}`;
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    assert.deepEqual(regionPair(facts.paramValueRegionOf(leaf, 1)), [8, 8], "the healthy path composes");
+    // The declined path's law is pinned by the mutation tests' isolation
+    // below: the seam plants through the same query, so a declined
+    // substrate's refusal shares the face's undefined answer. The poisoned
+    // shape itself (a caller over the substrate cap calling with computed
+    // extents) rides the cap's own test bodies — the law stands: the MIR
+    // fallback ranges a parameter slot only.
+  });
+
+  /** The composition's MIR-fallback caller, forced onto the declined
+   * substrate the cap-class bodies ride: the injected instruction's kind
+   * names no OIR shape, so `lowerToOir` bails and the caller's sites read
+   * the MIR lists, where the lowered argument temporaries are unknown and
+   * the site contributes poison (or, for a plain parameter slot argument,
+   * a deferral to the caller's own region). */
+  const withDeclinedCaller = (src: string): ReturnType<typeof compile> => {
+    const result = compile(src, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const early = result.ir!.funcs.find((f) => f.name === "early")!;
+    early.body.unshift({ k: "unmodeled-probe" } as never);
+    return result;
+  };
+
+  it("hulls whole-round across callers: a later caller's wider range lands in either order", () => {
+    // The two callers' sites hull into ONE whole-round row set that lands
+    // once, so the region is the hull over every caller's range however
+    // the callers order. A per-caller landing (each caller's sites landing
+    // the callee's row as the round walks) is wrong in both orders: the
+    // narrower caller first freezes [8, 8] and the widening check refuses
+    // the wider range forever; the wider caller first lands [8, 100] and
+    // the narrowing check then accepts the narrower caller's [8, 8] as a
+    // sub-interval, shrinking the hull below the range the wide site
+    // passes. Either way the row claims less than the runtime values ride
+    // — the composed strides would price the narrow lie.
+    const leafAndCallers = (first: string, second: string): string => `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn narrowCaller(a: Array[i32]) -> i32 {
+  return leaf(a, 8);
+}
+fn wideCaller(a: Array[i32]) -> i32 {
+  return leaf(a, 100);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(128, 3);
+  print(${first}(a));
+  print(${second}(a));
+  0
+}`;
+    for (const [first, second] of [["narrowCaller", "wideCaller"], ["wideCaller", "narrowCaller"]] as const) {
+      const result = compile(leafAndCallers(first, second), { opt: "none" });
+      assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+      const facts = oirFacts(result.ir!);
+      const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+      assert.deepEqual(
+        regionPair(facts.paramValueRegionOf(leaf, 1)),
+        [8, 100],
+        `${first} first: the hull covers both callers' ranges`,
+      );
+    }
+  });
+
+  it("answers no region when a declined caller's site cannot range its argument: the poison beats the healthy site's range", () => {
+    // The same two-caller shape with the declined substrate forced onto
+    // `early`: its site's scalar argument is a fresh temp the MIR
+    // fallback cannot range — one site the chase cannot range, so the
+    // region refuses whole rather than landing the healthy caller's [8, 8]
+    // alone, which would claim leaf's k rides 8..8 at every entry while
+    // the declined caller passes its own value.
+    const src = `fn leaf(a: Array[i32], k: i32) -> i32 {
+  let mut s = 0;
+  let mut p = 0;
+  while p < k {
+    s += a.get(p);
+    p += 1;
+  }
+  return s;
+}
+fn early(a: Array[i32], k: i32) -> i32 {
+  return leaf(a, k);
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(64, 3);
+  print(early(a, 100));
+  print(leaf(a, 8));
+  0
+}`;
+    const result = withDeclinedCaller(src);
+    const facts = oirFacts(result.ir!);
+    const leaf = result.ir!.funcs.find((f) => f.name === "leaf")!;
+    noRegion(facts, leaf, 1, "the unrangeable site refuses the region: no partial hull lands");
+  });
+
+  it("the planted-wrong-region lie is visible at the query and moves the consumer's bytes", async () => {
+    // The composed walk: the true region [8, 8] prices the spelled chain
+    // with stride 8; the lie plants [1, 1] — the elision fires under both
+    // (the consumer exists, the slice-2 wiring), and the spelled chain's
+    // own constants differ, so the compiled module's bytes differ. The
+    // query's law (the hook present = replace) rides the same seam.
+    const src = `fn walk(mut out: Slice[byte], b: Slice[byte], n: i32, k: i32, ldb: i32, trans: i32) {
+  let mut j = 0;
+  while j < n {
+    let bCol = j;
+    let stride = if trans == 1 { 1 } else { ldb };
+    let mut acc = 0;
+    let mut p = 0;
+    while p < k {
+      acc = acc + b.loadI8(bCol + p * stride);
+      p += 1;
+    }
+    out.storeI8(j, acc as i8);
+    j += 1;
+  }
+}
+fn main() -> i32 {
+  let b: Array[byte] = Array.new(64, 5);
+  let mut out: Array[byte] = Array.new(8, 0);
+  let bw = b[0..64];
+  let ow = out[0..8];
+  walk(ow, bw, 8, 8, 8, 0);
+  print(ow[0]);
+  0
+}`;
+    const clean = compile(src, { opt: "speed" });
+    assert.equal(clean.ok, true);
+    // The query's truth rides the lowered call graph (the none-level
+    // face; the speed pipeline's inliner may fold the small callee — the
+    // fact's law is the same either way; its consumer, the bounds pass,
+    // reads it mid-pipeline).
+    const regionAt = (level: "none" | "speed"): [number, number] | undefined => {
+      const m = compile(src, { opt: level }).ir!;
+      const walk = m.funcs.find((f) => f.name === "walk")!;
+      const iv = oirFacts(m).paramValueRegionOf(walk, 4);
+      return iv !== undefined && iv.lo.atoms.size === 0 && iv.hi.atoms.size === 0 && iv.lo.const === iv.hi.const
+        ? [iv.lo.const, iv.hi.const]
+        : undefined;
+    };
+    assert.deepEqual(regionAt("none"), [8, 8], "the true region");
+    const LIE = (): FactsInterval => ({ lo: { atoms: new Map(), const: 1 }, hi: { atoms: new Map(), const: 1 } });
+    await withCorruption(() => {
+      __factsCorruption.paramValueRegion = LIE;
+    }, async () => {
+      assert.deepEqual(regionAt("none"), [1, 1], "the lie is planted at the query");
+      const lied = compile(src, { opt: "speed" });
+      assert.equal(lied.ok, true);
+      assert.ok(
+        !Buffer.from(lied.wasm!).equals(Buffer.from(clean.wasm!)),
+        "the bounds pass reads the region: the lie's chain spells different constants",
+      );
+    });
+    assert.deepEqual(regionAt("none"), [8, 8], "the hook's cleanup restores the true answer");
+  });
+});

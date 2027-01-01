@@ -1449,9 +1449,12 @@ it("the i16 width-2 window's off-grid landing names the overshoot word (record f
 });
 
 it("a parameter-borne stride keeps the per-element check (the named decline)", async () => {
-  // The stride rides an if-join of the lda parameter; the facts layer
-  // carries no post-call value region, so stride >= 1 is not provable —
-  // the decline is lawful and the checks stay.
+  // The stride rides an if-join of the lda parameter and the window is
+  // the bare counter scaled (no base term) — the bare route's own law
+  // refuses a scaled counter, and the composed regions' join chase has
+  // nothing to price into. The decline is lawful and the checks stay;
+  // the composed cure's shapes (a base term beside the stride) are the
+  // composed-stride pins below.
   const src = `fn walk(a: Slice[byte], k: i32, lda: i32) -> i32 {
   let stride = if lda == 0 { 1 } else { lda };
   let mut s = 0;
@@ -1515,4 +1518,313 @@ fn main() -> i32 {
   const b = await runModule(oir.wasm!);
   assert.equal(a.out, b.out);
   assert.equal(b.live, 0);
+});
+
+/* The composed-stride class: the parameter value regions (the facts
+ * layer's callee-guard-summary facet) close the named parameter-stride
+ * decline where the caller's literals compose — the if-join spellings
+ * resolve through the regions' dead-branch law, and the grid chain
+ * prices the composed stride exactly (the same record-for-record traps
+ * the constant-stride class pins). A stride the call graph cannot
+ * range keeps the check (the decline stays lawful). The gemm walk's
+ * quad block keeps its ladders for the OTHER named laws (the b-quad's
+ * offsets 1..3 ride stride 64 — the off-grid co-fail; the store loop
+ * steps 4 — the counting shape) — the composed regions close the tail
+ * walks' load ladders, and these pins hold the exact shapes.        */
+describe("oir-bounds: the composed-stride class (the parameter value regions' cure)", () => {
+  /** The kernel's own stride spelling: the if-join folds the transpose
+   * flag into the stride, the literal extents compose the region. One
+   * strided load over the p loop, one bare store in the j loop. */
+  const COMPOSED_WALK = `fn walk(mut out: Slice[byte], b: Slice[byte], n: i32, k: i32, ldb: i32, trans: i32) {
+  let mut j = 0;
+  while j < n {
+    let bCol = j;
+    let stride = if trans == 1 { 1 } else { ldb };
+    let mut acc = 0;
+    let mut p = 0;
+    while p < k {
+      acc = acc + b.loadI8(bCol + p * stride);
+      p += 1;
+    }
+    out.storeI8(j, acc as i8);
+    j += 1;
+  }
+}`;
+
+  /** The walk's driver over the true extents (the column walk touches
+   * (k-1)*ldb + n cells); a short `bLen` places the breach. The literal
+   * extents ride the region composition. */
+  const composedDriver = (n: number, k: number, ldb: number, bLen?: number, outLen?: number): string => {
+    const bl = bLen ?? (k - 1) * ldb + n;
+    const ol = outLen ?? n;
+    return `${COMPOSED_WALK}
+fn main() -> i32 {
+  let b: Array[byte] = Array.new(${bl}, 5);
+  let mut out: Array[byte] = Array.new(${ol}, 0);
+  let bw = b[0..${bl}];
+  let ow = out[0..${ol}];
+  walk(ow, bw, ${n}, ${k}, ${ldb}, 0);
+  let mut ck: i64 = 0;
+  let mut t = 0;
+  while t < ${ol} { ck = ck + ow[t] as i64; t += 1; }
+  println("\${ck}");
+  0
+}`;
+  };
+
+  it("the composed if-join stride elides the load ladder (the region cure)", async () => {
+    const oir = compile(composedDriver(8, 8, 8), { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    assert.ok(oir.rcVerify?.ok, "RC balance must verify");
+    const fn = oir.ir!.funcs.find((f) => f.name === "walk")!;
+    assert.equal(checkedAccessCount(fn, "load"), 0, "the composed stride's load ladder elided");
+    assert.equal(checkedAccessCount(fn, "store"), 1, "the store keeps its check (the nested prelude's trap is the frame's own effect — the composition law)");
+    const oracle = compile(composedDriver(8, 8, 8), { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "returned");
+    assert.equal(b.ended, "returned");
+    assert.equal(a.out, b.out, "the cured walk answers the oracle's checksum");
+    assert.equal(b.live, 0);
+  });
+
+  it("the composed stride's crossing trap names the exact record (b one cell short)", async () => {
+    // b.len() = the true extent - 1: the first failing load is the last
+    // column's last cell (j=7, p=7 at index 63 for ldb=8) — the grid
+    // chain's q = ceil((len - bCol)/stride) names the same word — the
+    // checked spelling's own record, word for word.
+    const src = composedDriver(8, 8, 8, (8 - 1) * 8 + 8 - 1);
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "trap");
+    assert.equal(b.ended, "trap");
+    assert.deepEqual(b.record, a.record, "the composed stride's cross record agrees word for word");
+    assert.equal(a.record![1], 63, "the first failing load's index word is bCol + q*stride");
+  });
+
+  it("the composed stride's all-fail base names the empty receiver's record", async () => {
+    const src = composedDriver(8, 8, 8, 0);
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "trap");
+    assert.equal(b.ended, "trap");
+    assert.deepEqual(b.record, a.record);
+    assert.equal(a.record![2], 0, "the length word is the empty receiver's");
+  });
+
+  it("the composed two-receiver walk elides both load ladders (the tail shape)", async () => {
+    // The gemm tail's shape: two strided loads (the a row's scale rides
+    // the composed lda, the b column rides the composed ldb), two checks,
+    // one chain. The i loop's nesting and the materialized bCol mul are
+    // the kernel's own spellings.
+    const src = `fn walk(mut out: Slice[byte], a: Slice[byte], b: Slice[byte], m: i32, n: i32, k: i32, lda: i32, ldb: i32, ta: i32, tb: i32) {
+  let mut i = 0;
+  while i < m {
+    let aRow = i * lda;
+    let aStride = if ta == 1 { lda } else { 1 };
+    let bStride = if tb == 1 { 1 } else { ldb };
+    let mut j = 0;
+    while j < n {
+      let bCol = j;
+      let mut acc = 0;
+      let mut p = 0;
+      while p < k {
+        acc = acc + a.loadI8(aRow + p * aStride) * b.loadI8(bCol + p * bStride);
+        p += 1;
+      }
+      out.storeI8(j, acc as i8);
+      j += 1;
+    }
+    i += 1;
+  }
+}
+fn main() -> i32 {
+  let aa: Array[byte] = Array.new(64, 3);
+  let bb: Array[byte] = Array.new(64, 5);
+  let mut o: Array[byte] = Array.new(8, 0);
+  let aw = aa[0..64];
+  let bw = bb[0..64];
+  let ow = o[0..8];
+  walk(ow, aw, bw, 8, 8, 8, 8, 8, 0, 0);
+  let mut ck: i64 = 0;
+  let mut t = 0;
+  while t < 8 { ck = ck + ow[t] as i64; t += 1; }
+  println("\${ck}");
+  0
+}`;
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    assert.ok(oir.rcVerify?.ok, "RC balance must verify");
+    const fn = oir.ir!.funcs.find((f) => f.name === "walk")!;
+    assert.equal(checkedAccessCount(fn, "load"), 0, "both composed load ladders elided (the two-check chain)");
+    assert.equal(checkedAccessCount(fn, "store"), 1, "the store keeps (the nested-frame law)");
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.ended, "returned");
+    assert.equal(b.ended, "returned");
+    assert.equal(a.out, b.out);
+    assert.equal(b.live, 0);
+    // The crossing record: a one cell short (a.len() = 63) — the a-side
+    // chain's word, decided by the smaller length.
+    const breach = src.replace("Array.new(64, 3)", "Array.new(63, 3)").replace("aa[0..64]", "aa[0..63]");
+    const oOracle = compile(breach, { opt: "none" });
+    const oCured = compile(breach, { opt: "speed" });
+    assert.equal(oOracle.ok, true);
+    assert.equal(oCured.ok, true);
+    const ra = await runModule(oOracle.wasm!);
+    const rb = await runModule(oCured.wasm!);
+    assert.equal(ra.ended, "trap");
+    assert.equal(rb.ended, "trap");
+    assert.deepEqual(rb.record, ra.record, "the two-receiver chain's cross record agrees");
+  });
+
+  it("a stride the call graph cannot range keeps the per-element check (the composed decline)", async () => {
+    // One site passes the stride as a length read (a call result): the
+    // region poisons, the join chase finds no exact number, and the
+    // window refuses — the decline the named law keeps, now with the
+    // composition's own reason named beside the shape.
+    const src = `fn walk(mut out: Slice[byte], b: Slice[byte], other: Slice[byte], n: i32, k: i32) {
+  let ldb = other.len();
+  let stride = if ldb == 0 { 1 } else { ldb };
+  let mut j = 0;
+  while j < n {
+    let bCol = j;
+    let mut acc = 0;
+    let mut p = 0;
+    while p < k {
+      acc = acc + b.loadI8(bCol + p * stride);
+      p += 1;
+    }
+    out.storeI8(j, acc as i8);
+    j += 1;
+  }
+}
+fn main() -> i32 {
+  let b: Array[byte] = Array.new(64, 5);
+  let other: Array[byte] = Array.new(7, 9);
+  let mut out: Array[byte] = Array.new(8, 0);
+  let bw = b[0..64];
+  let ow = out[0..8];
+  walk(ow, bw, other[0..7], 8, 8);
+  print(ow[0]);
+  0
+}`;
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    const fn = oir.ir!.funcs.find((f) => f.name === "walk")!;
+    assert.equal(checkedAccessCount(fn, "load"), 1, "the unrangeable stride keeps its check");
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.out, b.out);
+    assert.equal(b.live, 0);
+  });
+
+  it("the hull's poison law: one site's unrangeable argument costs the whole region (the second caller's shape)", async () => {
+    // Two callers: one composes literals, one passes a length read. The
+    // region is the sites' hull, and one unrangeable site costs it whole —
+    // the walk keeps its check even though the first caller alone would
+    // have proven the stride.
+    const src = `fn walk(mut out: Slice[byte], b: Slice[byte], n: i32, k: i32, ldb: i32, trans: i32) {
+  let mut j = 0;
+  while j < n {
+    let bCol = j;
+    let stride = if trans == 1 { 1 } else { ldb };
+    let mut acc = 0;
+    let mut p = 0;
+    while p < k {
+      acc = acc + b.loadI8(bCol + p * stride);
+      p += 1;
+    }
+    out.storeI8(j, acc as i8);
+    j += 1;
+  }
+}
+fn main() -> i32 {
+  let b: Array[byte] = Array.new(64, 5);
+  let other: Array[byte] = Array.new(8, 2);
+  let mut out: Array[byte] = Array.new(8, 0);
+  let bw = b[0..64];
+  let ow = out[0..8];
+  walk(ow, bw, 8, 8, 8, 0);
+  walk(ow, bw, 8, 8, other.len(), 0);
+  print(ow[0]);
+  0
+}`;
+    const oir = compile(src, { opt: "speed" });
+    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
+    const fn = oir.ir!.funcs.find((f) => f.name === "walk")!;
+    assert.equal(checkedAccessCount(fn, "load"), 1, "the poisoned region keeps the check");
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(oir.wasm!);
+    assert.equal(a.out, b.out);
+    assert.equal(b.live, 0);
+  });
+
+  it("the planted-wrong-region lie miscompiles the composed walk (the mutation gate's red form)", async () => {
+    // The composed walk's true region is [8, 8] (the caller's literal);
+    // the lie plants [1, 1] — the chain prices the grid with stride 1
+    // while the runtime strides 8, and on a breaching input the elided
+    // spelling's trap record diverges from the checked spelling's (the
+    // planted fact is observable at the gate, never
+    // green-with-wrong-answer).
+    const src = `fn walk(mut out: Slice[byte], b: Slice[byte], n: i32, k: i32, ldb: i32, trans: i32) {
+  let mut j = 0;
+  while j < n {
+    let bCol = j;
+    let stride = if trans == 1 { 1 } else { ldb };
+    let mut acc = 0;
+    let mut p = 0;
+    while p < k {
+      acc = acc + b.loadI8(bCol + p * stride);
+      p += 1;
+    }
+    out.storeI8(j, acc as i8);
+    j += 1;
+  }
+}
+fn main() -> i32 {
+  let b: Array[byte] = Array.new(63, 5);
+  let mut out: Array[byte] = Array.new(8, 0);
+  let bw = b[0..63];
+  let ow = out[0..8];
+  walk(ow, bw, 8, 8, 8, 0);
+  print(ow[0]);
+  0
+}`;
+    const oracle = compile(src, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const clean = compile(src, { opt: "speed" });
+    assert.equal(clean.ok, true);
+    const cleanFn = clean.ir!.funcs.find((f) => f.name === "walk")!;
+    assert.equal(checkedAccessCount(cleanFn, "load"), 0, "the true facts elide");
+    const a = await runModule(oracle.wasm!);
+    const c = await runModule(clean.wasm!);
+    assert.equal(a.ended, "trap");
+    assert.equal(c.ended, "trap");
+    assert.deepEqual(c.record, a.record, "the true facts keep the record word for word");
+    __factsCorruption.paramValueRegion = () => ({ lo: { atoms: new Map(), const: 1 }, hi: { atoms: new Map(), const: 1 } });
+    try {
+      const lied = compile(src, { opt: "speed" });
+      assert.equal(lied.ok, true);
+      const b = await runModule(lied.wasm!);
+      assert.notDeepEqual(b.record, a.record, "the planted region miscompiles: the gate reds at the differential");
+    } finally {
+      delete __factsCorruption.paramValueRegion;
+    }
+  });
 });

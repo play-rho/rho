@@ -1,0 +1,52 @@
+{
+ "schema": "rho-guardsminsort-ab/1",
+ "record": "guards-min-sort-ab.json",
+ "date": "2027-01-01",
+ "machine": "arm64 darwin, node v26.15.0, 12 cores (Apple M4 Pro class), wasmtime on PATH",
+ "loadavg1m": "the two takes rode loadavg 13.26 / 4.12 on a 12-core machine; every round inside them calibrated healthy (ratios 0.984-1.045, healthy 3/3)",
+ "method": "two census pilots of the same rows on the same tree, one lever apart: `node lab/numerics/numerics-run.mjs --records census --only min-f32,sort-f64 --skip-rust --skip-boundary --skip-consumers --sweep none` under the memory-bounded runner (8192 MiB process / 12288 MiB tree), the regions LIVE (the lane's cure compiled in) and the regions REMOVED (`__factsCorruption.paramValueRegion = () => undefined` planted for the whole take through a --import preload -- the pre-cure compile face everywhere). Each pilot: the calibrated interleaved min-of-rounds V8 leg (the library arm, the features=[] scalar twin, the in-driver plain-loop twin, the JS twin, one round set) plus the wasmtime clocked-spawn leg; the exactness law held in both takes (the checksum byte-identical across every arm, build and engine: ck=1067450368 on the min rows, ck=4611686018427387904 on the sort row).",
+ "lever": "__factsCorruption.paramValueRegion = () => undefined (the seam's region-removed plant, held for the whole second take)",
+ "rows": {
+  "ndarray/numeric.min-f32": {
+   "verdict": "holds",
+   "regionsLive": {
+    "v8": { "kernels": 0.5656, "scalar": 0.5666, "plain": 0.8543, "js": 0.6568, "reps": 400, "sizeKey": "n=4096" },
+    "wasmtime": { "kernels": 25.263, "scalar": 25.302, "reps": 16000 }
+   },
+   "regionsRemoved": {
+    "v8": { "kernels": 0.5603, "scalar": 0.5611, "plain": 0.8531, "js": 0.6471, "reps": 400, "sizeKey": "n=4096" },
+    "wasmtime": { "kernels": 24.986, "scalar": 25.031, "reps": 16000 }
+   },
+   "ratioKernelsOverJs": 0.86,
+   "reading": "the parity floor HOLDS on this tree -- the library arm reads 0.86x the JS TypedArray loop (the standing record's 0.84 class; reducetail-ab.json's two-lane fold cure is what holds it), and both engines read the same story (wasmtime kernels 25.263 vs scalar 25.302 -- parity, no SIMD divergence on this row). The composed regions neither help nor hurt it: the regions-removed arm reads 0.5603 (within noise of 0.5656) -- the row's wall is the wrapper and the fold, not the bounds checks; there was never a guard tax here for the callee-guard family to take."
+  },
+  "kernels/vectorf32.min-f32": {
+   "verdict": "holds",
+   "regionsLive": {
+    "v8": { "kernels": 0.2037, "scalar": 0.64, "plain": 0.8342, "js": 0.6525, "reps": 400, "sizeKey": "n=4096" },
+    "wasmtime": { "kernels": 7.931, "scalar": 25.294, "reps": 16000 }
+   },
+   "regionsRemoved": {
+    "v8": { "kernels": 0.2065, "scalar": 0.6328, "plain": 0.8499, "js": 0.6557, "reps": 400, "sizeKey": "n=4096" },
+    "wasmtime": { "kernels": 8.008, "scalar": 25.306, "reps": 16000 }
+   },
+   "ratioKernelsOverJs": 0.31,
+   "reading": "beside the ndarray row in the same take: the kernels row holds at 0.31x the JS twin (the two-lane schedule's f32 unit reading, wasmtime kernels 7.931 vs scalar 25.294 -- the SIMD lane face the features=[] twin declines). The regions again read no effect (0.2065 removed vs 0.2037 live) -- no guard tax."
+  },
+  "ndarray/numeric.sort-f64": {
+   "verdict": "keeps its miss (the algorithm face)",
+   "regionsLive": {
+    "v8": { "kernels": 25.0716, "scalar": 24.8792, "plain": 52.7468, "js": 5.9399, "reps": 400, "sizeKey": "n=4096" },
+    "wasmtime": { "kernels": 1084.965, "scalar": 1069.629, "reps": 16000 }
+   },
+   "regionsRemoved": {
+    "v8": { "kernels": 25.1034, "scalar": 25.4071, "plain": 53.0305, "js": 5.754, "reps": 400, "sizeKey": "n=4096" },
+    "wasmtime": { "kernels": 1064.46, "scalar": 1073.948, "reps": 16000 }
+   },
+   "ratioKernelsOverJs": 4.22,
+   "reading": "the miss KEEPS and it is not a guard tax: the regions-removed arm reads 25.1034 vs the live arm's 25.0716 -- identical walls, so the bounds checks and the composed-stride cure have nothing to do with it. The tax is the algorithm face: the JS twin is the engine's own native sort (C++-side TimSort machinery rho cannot call), while the rho arm is the language's own stable bottom-up merge (the comparison walk the row's note names, no lane face exists for one). The standing census row's 1.93x reading (11.4832 kernels, 2026-12-29) rode loadavg 124.87 with ONE counted round -- advisory at best -- and this take supersedes it with three calibrated rounds, both engines, both region faces. The named facts the analysis lawfully declines, precisely: (a) the merge pass's two-induction structure (src and dst counters advance in one loop -- the window algebra prices one induction per loop); (b) the width doubling `w += w` (the geometric induction -- the counting shape prices unit steps against a fixed bound, not squaring); (c) the aux/vals ping-pong (the receiver alternates per pass -- the chain's stability law cannot pin one length word across alternating receivers); (d) the engine-native sort itself, which a language-owned library cannot reach. Each is an algorithm shape, not a missing region or guard fact -- the callee-guard family has no lever here, and the record's verdict for the row is the honest keep."
+  }
+ },
+ "reading": "the callee-guard family's re-check of the two census rows the item named: numeric.min-f32 HOLDS its parity floor (0.86, the standing 0.84 class -- the landed library fold cure's doing, with both engines agreeing), and numeric.sort-f64 KEEPS its miss on the algorithm face (4.22x the engine's native sort; the regions-removed differential arm proves the bounds checks are not the tax, and the two-induction merge, the geometric width doubling and the receiver ping-pong are the named shapes the window algebra lawfully declines). The differential arm -- one take, one seam plant apart -- is the same method the gemm A/B rides, applied at census scale.",
+ "supersedes": ["the numerics-census.json rows' sort-f64 wall reading (single round at loadavg 124.87) -- the wall number only; the row's floors and reason stand"]
+}
