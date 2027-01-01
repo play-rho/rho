@@ -838,8 +838,8 @@ Pinned by the fuzz's empty-pair seeds and the compiler suite's
 empty-string round-trip.
 
 The CLI walls ride the same review: `rho build --component` refuses an
-import-carrying module naming the import (the WASI import face is the
-backlog's own item — a component this item builds cannot be driven to
+import-carrying module naming the import (the component face carries
+no WASI imports — a component this tool builds cannot be driven to
 call host code by import), and an export outside the carried set omits
 with the kind named, the core module keeping the export under its rho
 name where no world ever spells it. Pins:

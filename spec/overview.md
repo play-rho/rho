@@ -83,8 +83,9 @@ editors complete (`spec/reference/builtins.md`), the diagnostics registry behind
   optimization IR, its declared laws, and the migration order), `numeric-surface.md` (the
   numeric surface's design record: the index, range and operator laws, the dtype table and
   the protocol traits' names, the error matrix and enums, the rounding and performance
-  contracts, the tensor container format, and the shared-memory design the owning items
-  implement against), `diagnostics.md` (the code
+  contracts, the tensor container format, and the shared-memory design the threads
+  path's owning units implement against (`std/atomic` and the kernels library's
+  `shared` unit)), `diagnostics.md` (the code
   registry and its allocation policy), `abi.md` (the module boundary: exports, imports,
   WASI), `primitives.md` (the runtime primitives' table), `core-builtins.md` (the builtin
   method surface the compiler emits calls to, and its move into rho source),
