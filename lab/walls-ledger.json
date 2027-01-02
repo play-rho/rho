@@ -3779,7 +3779,7 @@
   "currency": {
     "law": "the re-take trigger machine-checked (lab/notes/wall-measurement-recipe.md): a retake row whose named inputs' bytes differ from its capture anchor's reads STALE until re-taken; the lawful cure is the quiet re-take plus a fresh capture block, never a stamp edit; a legitimate change moves this block in the same commit",
     "recordedAt": "2027-01-02",
-    "tree": "79650f9b835ea84431f5279cfe3ebe345c7beec0",
+    "tree": "78f67690c5de4c9d5fdd195df496bab556d150ec",
     "stale": [
       "access-hoist.json",
       "arrayops-gelu-ab.json",
