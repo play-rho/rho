@@ -215,6 +215,15 @@ describe("guarded enum qualification: the refusal table", () => {
       law: "the slot-index law: the guard masks the FIRST payload slot only",
     },
     {
+      name: "two variants declaring the same first slot — boxed",
+      source: `
+        enum SameSlot { A(string), B(string) }
+        fn main() -> i32 { 0 }`,
+      enumName: "SameSlot",
+      inline: false,
+      law: "the single-declaring-variant law: ONE variant may declare the guarded slot, so a SECOND heap-declaring variant boxes the enum (master's swept reading — the slot-identity activation is the unlanded flip)",
+    },
+    {
       name: "a v128 lane before the handle — boxed",
       source: `
         enum Vec { A(V128), B(string) }

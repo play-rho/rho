@@ -2252,6 +2252,25 @@ class RcInserter {
               if (firstFill) this.initSlot(instr.dst, out, state, "owned");
             }
             out.push(instr);
+            // The scalar-piece read's own count: a member read into a PLAIN
+            // HEAP slot (a value-struct assembly's handle piece — the
+            // declared type of a guarded enum's handle word is the payload's
+            // own, a string, so the piece is a managed slot the load's
+            // groupGet never bumps) owns the count of the word it just
+            // lifted. The row keeps ownership (the law above), so without
+            // this bump the piece held the row's count only as a bit copy
+            // and the consuming allocation's release would free the row's
+            // reference out from under it — the read-steal face on a scalar
+            // piece (the double-nest splice `Wrap { inner: Inner { t:
+            // ps[i].t } }` answered it: the Wrap row and the dead Inner
+            // temp both claimed the string). The dupReg is the loadField
+            // law's twin spelling: the loaded word bumps in place. A
+            // non-heap piece (the tag word, an i32) carries no count and no
+            // bump — the same rule the guarded-destination bump below
+            // spells for whole-group reads.
+            if (this.isHeapSlot(instr.dst) && !this.envBitSlots.has(instr.src)) {
+              out.push({ k: "dupReg", reg: instr.dst });
+            }
             // The copy's own count, under the destination's freshly filled
             // tag. This branch INTERCEPTS the groupGet walk (the plain path
             // and the envBits law below never run for a span-row source),
@@ -3718,7 +3737,20 @@ export class RcVerifier {
           // owned) and never re-initializes the row.
           if (instr.k === "groupGet" && this.isGuardedGroupSlot(instr.src)) {
             this.requireOwned(instr.src, "member-read");
-            this.writeSlot(instr.dst);
+            // The write follows the inserter's own bump discriminator: a
+            // `dstMember` read lands a whole group member-wise and its
+            // paired `dupGuarded` is the count-only WHOLE form (no write),
+            // so this case performs the row's single write here. A read
+            // without `dstMember` pairs with the MEMBER-form `dupGuarded`
+            // (src + member named), whose `writeSlot(reg)` IS the fresh
+            // word's single write — writing the destination here too would
+            // double-write it, and the member piece of a guarded enum's
+            // handle word is a MANAGED slot (the member's declared type is
+            // the payload's own — a string — so the slot law manages it):
+            // the nested value-struct splice (`Inner { t: ps[i].t }`) then
+            // refused with "overwritten while still owned" on the honest
+            // lowering's own IR.
+            if (instr.dstMember !== undefined) this.writeSlot(instr.dst);
             break;
           }
           if (instr.k === "groupGet" && this.isGuardedSpanSlot(instr.src)) {
@@ -3730,6 +3762,16 @@ export class RcVerifier {
               // owned state that write established.
               const firstFill = instr.dstMember === undefined || instr.dstMember === 0;
               if (firstFill) this.writeSlot(instr.dst);
+            } else if (this.isHeapSlot(instr.dst)) {
+              // The scalar-piece read's own write: a member read off the
+              // row into a PLAIN HEAP slot (the next assembly's handle
+              // piece — the word the groupInit consumes) carries the fresh
+              // count the paired `dupReg` bumped (the read-steal law: the
+              // row keeps its word, the piece owns its own count). Without
+              // the write the piece reads uninit and its consuming
+              // allocation refused the honest double-nest splice with
+              // "consumed before initialization".
+              this.writeSlot(instr.dst);
             }
             break;
           }
