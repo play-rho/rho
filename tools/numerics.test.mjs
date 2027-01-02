@@ -802,38 +802,79 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
   // an unfiled miss, a hand-edited class, and the unclassifiable delta.
   const GATE = join(root, "lab", "numerics", "gate.mjs");
   const CENSUS = join(root, "lab", "results", "numerics-census.json");
-  // The fixture row: a promise floor that MISSES in the committed record,
-  // with its filing. The 2027-01-02 join correction took the cmath mac
-  // rows' memoryBound faces to holds (the rows declare copyAt: 2 — the
-  // same-bytes widened reference — and the wasmtime miss the earlier
-  // same-size join named flipped to holds), so the fixture rides the
-  // convolution row's wasmtime acceleration floor, whose honest miss the
-  // wrapper-chain class files.
-  const MISSED_ROW = "lab/kernels.fft-f64";
-  const MISSED_KEY = "acceleration:v8:points=65536";
+  // The fixture: a synthetic census whose promise readings genuinely miss
+  // and whose filing the classifier generates — the magnitude rows' four
+  // acceleration readings ride 1.74–1.78x against the f64 family's 2.2
+  // bar (the widened walk under the bar, the honest-speedup class), the
+  // same shape the derivation pin builds below. The committed record's
+  // own promise floors all hold since the 2027-01-02 cures (the convolve
+  // ladder, the mac rows' copyAt: 2 same-bytes join, the FFT's stage
+  // split), so the plants ride a fixture whose misses are by
+  // construction — the real record's zero-miss state can never starve
+  // the law's pins.
+  const MISSED_ROW = "kernels/cmath.magnitudeIntoC128-f64";
+  const MISSED_KEY = "acceleration:v8:n=4096";
+  // The synthetic record with its derived contract — the classifier's
+  // own output, so the plants start from a lawful filing.
+  const mkFixtureRecord = async () => {
+    const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+    const mkRow = (module, op, ms, wtMs) => ({
+      family: "complex",
+      module,
+      op,
+      dtype: "f64",
+      class: "Accelerated",
+      floors: ["acceleration"],
+      sizes: {
+        "n=4096": {
+          sizeKey: "n=4096",
+          bulk: true,
+          leg: "both",
+          minMs: ms,
+          engines: { wasmtime: { minMs: wtMs } },
+        },
+      },
+    });
+    const record = {
+      schema: "rho-numerics/1",
+      record: "census",
+      rows: {
+        "kernels/cmath.magnitudeIntoC128-f64": mkRow("kernels/cmath", "magnitudeIntoC128", { kernels: 3.1945, scalar: 5.6842, plain: 10.8615, js: 763.189 }, { kernels: 4.107, scalar: 7.167 }),
+        "kernels/cmath.magnitudeC128-f64": mkRow("kernels/cmath", "magnitudeC128", { kernels: 3.957, scalar: 6.8835, plain: 6.9089, js: 762.5622 }, { kernels: 4.552, scalar: 7.987 }),
+      },
+      copyReferences: {},
+    };
+    const regen = deriveContract(record, new Map());
+    record.contract = regen.contract;
+    assert.deepEqual(unfiledFindings(record), [], "the synthetic record files every miss the classifier generates");
+    return record;
+  };
 
   it("an unfiled promise miss reds the verdict path and the take's exit law (pin: the finding is named, never passed)", { timeout: 120_000 }, async () => {
     const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
     const { spawnSync } = await import("node:child_process");
     const { tmpdir } = await import("node:os");
     const record = JSON.parse(readFileSync(CENSUS, "utf8"));
-    // The committed take's law holds: every promise miss filed.
+    // The committed take's law holds: every promise miss filed — the
+    // committed record judges clean (its promise floors hold whole).
     assert.deepEqual(unfiledFindings(record), [], "the committed record files every promise miss");
-    // The plant: strip the filing from a missed promise floor. The
-    // deltas still name widened-below-bar (the walk widened and parity
-    // holds — the butterfly pair's honest f64 width — so the refusal
-    // predicate does not fire); without the filing the row IS the finding.
-    const entry = record.contract.table[MISSED_ROW].floors[MISSED_KEY];
-    assert.equal(entry.verdict, "miss", "the fixture row misses in the committed record");
-    assert.ok((entry.gaps ?? []).length > 0, "the fixture row files a gap in the committed record");
+    // The plant, on the synthetic record: strip the filing from a missed
+    // promise floor. The deltas still name widened-below-bar (the walk
+    // widened and parity holds — the honest speedup under the family
+    // bar — so the refusal predicate does not fire); without the filing
+    // the row IS the finding.
+    const fixtureRecord = await mkFixtureRecord();
+    const entry = fixtureRecord.contract.table[MISSED_ROW].floors[MISSED_KEY];
+    assert.equal(entry.verdict, "miss", "the fixture row misses in the synthetic record");
+    assert.ok((entry.gaps ?? []).length > 0, "the fixture row files a gap in the synthetic record");
     delete entry.gaps;
-    const findings = unfiledFindings(record);
+    const findings = unfiledFindings(fixtureRecord);
     assert.equal(findings.length, 1, "the planted unfiled miss is the one finding");
     assert.match(findings[0], new RegExp(`${MISSED_ROW} ${MISSED_KEY.replace(/[:]/g, "\\:")}`), "the finding names the row and the floor entry");
     const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
     try {
       const fixture = join(dir, "unfiled-census.json");
-      writeFileSync(fixture, JSON.stringify(record));
+      writeFileSync(fixture, JSON.stringify(fixtureRecord));
       // The verdict path (the release gate's consumption): the unfiled
       // miss reads as a gapless miss line and the tally's findings
       // count names it — a verdict that stayed green here would be
@@ -857,16 +898,17 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     const record = JSON.parse(readFileSync(CENSUS, "utf8"));
     // The committed mapping re-derives: the guard is green on the truth.
     assert.deepEqual(gapDrift(record), [], "the committed mapping re-derives from its own deltas");
-    // The plant: swap the recorded classes for one the deltas do not
-    // name. The recorded face (the accelerated arm's 1.686x speedup over
-    // its SIMD-off twin on the V8 leg — a genuinely widened walk whose
-    // butterfly pair reads the honest f64 width below the 2.2 bar) files
+    // The plant, on the synthetic record: swap the recorded classes for
+    // one the deltas do not name. The readings' face (the accelerated
+    // arm's 1.78x speedup over its SIMD-off twin — a genuinely widened
+    // walk reading the honest f64 width below the 2.2 bar) files
     // widened-below-bar; host-boundary-copy's law is the boundary
     // record's crossing, which this row never rides.
-    const entry = record.contract.table[MISSED_ROW].floors[MISSED_KEY];
-    assert.deepEqual(entry.gaps, ["widened-below-bar"], "the committed filing is the widened-below-bar class");
+    const fixtureRecord = await mkFixtureRecord();
+    const entry = fixtureRecord.contract.table[MISSED_ROW].floors[MISSED_KEY];
+    assert.deepEqual(entry.gaps, ["widened-below-bar"], "the synthetic filing is the widened-below-bar class");
     entry.gaps = ["host-boundary-copy"];
-    const drift = gapDrift(record);
+    const drift = gapDrift(fixtureRecord);
     assert.equal(drift.length, 1, "the planted class is the one drift failure");
     assert.match(drift[0], new RegExp(MISSED_ROW.replace(/[/.]/g, "\\$&")), "the drift names the row");
     assert.match(drift[0], /disagrees with the filing the arm deltas name/, "the drift names the law");
@@ -874,7 +916,7 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
     try {
       const fixture = join(dir, "handfiled-census.json");
-      writeFileSync(fixture, JSON.stringify(record));
+      writeFileSync(fixture, JSON.stringify(fixtureRecord));
       // The gate's judge mode reds on the planted mapping.
       const run = spawnSync(process.execPath, [GATE, "--record", fixture], { cwd: root, encoding: "utf8", timeout: 90_000 });
       assert.equal(run.status, 1, `the gate reds on the hand-edited filing:\n${run.stdout}\n${run.stderr}`);
@@ -890,34 +932,32 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     const { spawnSync } = await import("node:child_process");
     const { tmpdir } = await import("node:os");
     const record = JSON.parse(readFileSync(CENSUS, "utf8"));
-    // The committed index re-derives from the table's own filings.
+    // The committed index re-derives from the table's own filings — the
+    // committed record's promise floors hold whole, so its index is the
+    // empty mapping, and the empty mapping re-derives from zero filings.
     assert.deepEqual(gapToRowsDrift(record), [], "the committed index re-derives from the filings");
-    // The plant, in a scratch copy: hand-widen one class with an entry
-    // the filings do not carry (the matmulInto row holds its
+    // The plant, on the synthetic record (whose four magnitude readings
+    // genuinely file widened-below-bar): hand-widen the class with an
+    // entry the filings do not carry (the matmulInto row holds its
     // acceleration floor on V8 — the index carries no such filing), and
-    // drop another class entirely — both edits leave the filings (and
-    // the deltas behind them) untouched, so ONLY the index check can
-    // catch them.
-    const planted = record.contract.gapToRows["wrapper-chain"].slice();
-    assert.ok(!planted.includes("kernels/gemm.matmulInto-f64:acceleration:v8:m=64,k=64,n=64"), "the plant entry is genuinely absent from the committed index");
+    // hand-add a class the filings do not generate — both edits leave
+    // the filings (and the deltas behind them) untouched, so ONLY the
+    // index check can catch them.
+    const fixtureRecord = await mkFixtureRecord();
+    const planted = fixtureRecord.contract.gapToRows["widened-below-bar"].slice();
+    assert.ok(!planted.includes("kernels/gemm.matmulInto-f64:acceleration:v8:m=64,k=64,n=64"), "the plant entry is genuinely absent from the fixture index");
     planted.push("kernels/gemm.matmulInto-f64:acceleration:v8:m=64,k=64,n=64");
-    record.contract.gapToRows["wrapper-chain"] = planted;
-    // The dropped class is one the committed filings carry — the
-    // 2027-01-01 take cured the field-path rows to holds, so the class
-    // keeps its catalog entry but carries no filing and no index key;
-    // the drop leg needs a class the index actually names.
-    const dropped = record.contract.gapToRows["widened-below-bar"];
-    assert.ok(dropped?.length, "the dropped class is one the committed filings carry");
-    delete record.contract.gapToRows["widened-below-bar"];
-    const drift = gapToRowsDrift(record);
+    fixtureRecord.contract.gapToRows["widened-below-bar"] = planted;
+    fixtureRecord.contract.gapToRows["mono-trait-call"] = ["kernels/cmath.magnitudeC128-f64:acceleration:wasmtime:n=4096"];
+    const drift = gapToRowsDrift(fixtureRecord);
     assert.equal(drift.length, 2, "the two hand edits are the two drift failures");
-    assert.match(drift[0] + drift[1], /wrapper-chain/, "the drift names the widened class");
-    assert.match(drift[0] + drift[1], /widened-below-bar/, "the drift names the dropped class");
+    assert.match(drift[0] + drift[1], /widened-below-bar/, "the drift names the widened class");
+    assert.match(drift[0] + drift[1], /mono-trait-call/, "the drift names the hand-added class");
     assert.match(drift[0] + drift[1], /generated from the measurements, never hand-edited/, "the drift names the law");
     const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
     try {
       const fixture = join(dir, "handindexed-census.json");
-      writeFileSync(fixture, JSON.stringify(record));
+      writeFileSync(fixture, JSON.stringify(fixtureRecord));
       // The gate's judge mode reds on the planted index.
       const run = spawnSync(process.execPath, [GATE, "--record", fixture], { cwd: root, encoding: "utf8", timeout: 90_000 });
       assert.equal(run.status, 1, `the gate reds on the hand-edited index:\n${run.stdout}\n${run.stderr}`);
@@ -927,45 +967,41 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     }
   });
 
-  it("the cut read off the committed table is the two filed classes, each through a promise miss (pin: which gap holds the cut is read off the table, never argued)", () => {
+  it("the cut reads off the table mechanically: zero promise misses hold nothing, a synthetic promise miss holds its class (pin: which gap holds the cut is read off the table, never argued)", { timeout: 120_000 }, async () => {
     const record = JSON.parse(readFileSync(CENSUS, "utf8"));
+    // The gap rule's mechanical answer on the current tree: the 2027-01-02
+    // cures took every census promise floor to holds — the convolve
+    // ladder (widened-below-bar out), the mac rows' copyAt: 2 same-bytes
+    // join (wrapper-chain out), the FFT's stage split (both classes' last
+    // filings out) — so the committed table holds NO gap against the cut:
+    // the cut is met, and the empty answer is the mechanism's own reading.
     const cut = cutGaps(record);
-    // The gap rule's mechanical answer on the current tree: every class
-    // the mapping carries is filed against at least one promise miss.
-    // The expected set is named explicitly — a future take that
-    // re-classifies or that files a class only under the reported floors
-    // changes this list mechanically, and the committer updates it as a
-    // record change, never a remark. The 2027-01-01 take cured the
-    // field-path rows to holds (the reference record still measures the
-    // tax; no census promise miss files the class), the reviewed
-    // classifier change (a widened walk is not a refusal) re-filed the
-    // memoryBound miss under wrapper-chain, the sort row's honest parity
-    // baseline (the hand-written merge sort) took its param-bound-checks
-    // filing out of the cut, and the 2027-01-02 join correction took the
-    // macInto rows' memoryBound filings out (the rows declare copyAt: 2 —
-    // the same-bytes widened reference — so the wasmtime miss the
-    // same-size join named flipped to holds; wrapper-chain keeps its
-    // catalog entry through the convolution and fft rows' wasmtime
-    // filings) — so the cut reads two.
+    assert.deepEqual(cut, [], "the committed table holds no gap against the cut — every promise floor holds");
+    // The mechanism stays pinned on the synthetic record: its four
+    // magnitude readings genuinely miss and file widened-below-bar, so
+    // the cut reads exactly that class, each filing a promise floor that
+    // misses with the class named, the promise subset of the index.
+    const fixtureRecord = await mkFixtureRecord();
+    const fixtureCut = cutGaps(fixtureRecord);
     assert.deepEqual(
-      cut.map((c) => c.gap).sort(),
-      ["widened-below-bar", "wrapper-chain"],
-      "the committed cut set is the two filed classes",
+      fixtureCut.map((c) => c.gap).sort(),
+      ["widened-below-bar"],
+      "the synthetic cut set is the filed class",
     );
-    for (const { gap, filings } of cut) {
+    for (const { gap, filings } of [fixtureCut.find((c) => c.gap === "widened-below-bar")]) {
       for (const entry of filings) {
         const [id, floor, engine, sizeKey] = entry.split(":");
-        const f = record.contract.table[id]?.floors?.[`${floor}:${engine}:${sizeKey}`];
+        const f = fixtureRecord.contract.table[id]?.floors?.[`${floor}:${engine}:${sizeKey}`];
         assert.ok(f, `${gap}: the filing ${entry} names a stored floor entry`);
         assert.equal(f.promise, true, `${gap}: ${entry} is a promise floor`);
         assert.equal(f.verdict, "miss", `${gap}: ${entry} misses its floor`);
         assert.ok((f.gaps ?? []).includes(gap), `${gap}: the row's own filing names the class`);
       }
       assert.ok(
-        filings.length <= (record.contract.gapToRows[gap] ?? []).length,
+        filings.length <= (fixtureRecord.contract.gapToRows[gap] ?? []).length,
         `${gap}: the cut filings are the promise subset of the mapping's entries`,
       );
-      const indexed = new Set(record.contract.gapToRows[gap] ?? []);
+      const indexed = new Set(fixtureRecord.contract.gapToRows[gap] ?? []);
       for (const entry of filings) {
         assert.ok(indexed.has(entry), `${gap}: the mapping index carries the cut filing ${entry}`);
       }

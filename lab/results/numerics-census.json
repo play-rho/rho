@@ -37887,24 +37887,24 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 13.189,
-                "scalar": 34.34,
-                "rust": 0.473
+                "kernels": 7.878,
+                "scalar": 34.552,
+                "rust": 0.474
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 14.154125,
-                    "scalar": 34.339875,
-                    "rust": 0.473
+                    "kernels": 7.878041,
+                    "scalar": 34.552209,
+                    "rust": 0.474
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 34.565834,
-                    "rust": 0.492,
-                    "kernels": 13.189041
+                    "scalar": 34.578667,
+                    "rust": 0.48,
+                    "kernels": 7.929458
                   },
                   "counted": true
                 }
@@ -37914,40 +37914,40 @@
           "reps": 8,
           "checksum": "ck=8780261957463968641",
           "minMs": {
-            "kernels": 0.5018,
-            "scalar": 0.9563,
-            "plain": 0.507,
-            "js": 0.8998
+            "kernels": 0.3154,
+            "scalar": 0.9661,
+            "plain": 0.3181,
+            "js": 0.9273
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.9844579999989946,
-                "plain": 0.5427909999998519,
-                "js": 0.9595829999962007,
-                "kernels": 0.5396669999972801
+                "scalar": 0.9782920000000104,
+                "plain": 0.32158400000002985,
+                "js": 0.9305830000000697,
+                "kernels": 0.3153749999999036
               },
-              "cal": 1.031,
+              "cal": 0.989,
               "counted": true
             },
             {
               "ms": {
-                "plain": 0.5582919999942533,
-                "js": 0.9542920000021695,
-                "kernels": 0.5542910000003758,
-                "scalar": 0.9730420000050799
+                "plain": 0.3181249999998954,
+                "js": 0.9273330000000897,
+                "kernels": 0.3242089999999962,
+                "scalar": 0.97849999999994
               },
-              "cal": 1.02,
+              "cal": 0.987,
               "counted": true
             },
             {
               "ms": {
-                "js": 0.8997500000041327,
-                "kernels": 0.5018329999948037,
-                "scalar": 0.956291999995301,
-                "plain": 0.5069589999984601
+                "js": 0.9867500000000291,
+                "kernels": 0.42945799999995415,
+                "scalar": 0.96612499999992,
+                "plain": 0.3207910000000993
               },
-              "cal": 1.029,
+              "cal": 0.987,
               "counted": true
             }
           ],
@@ -37955,22 +37955,22 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 1.031,
+              "ratio": 0.989,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 1.02,
+              "ratio": 0.987,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 1.029,
+              "ratio": 0.987,
               "verdict": "healthy",
               "counted": true
             }
           ],
-          "rustV8MinMs": 0.867,
+          "rustV8MinMs": 0.421,
           "rustExport": "fft_timed",
           "repsWasmtime": 240
         },
@@ -37987,24 +37987,24 @@
             "wasmtime": {
               "reps": 2,
               "minMs": {
-                "kernels": 3.08,
-                "scalar": 6.76,
-                "rust": 1.857
+                "kernels": 2.372,
+                "scalar": 6.629,
+                "rust": 1.875
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 3.197875,
-                    "scalar": 6.760208,
-                    "rust": 1.951
+                    "kernels": 2.372166,
+                    "scalar": 6.750042,
+                    "rust": 1.875
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 6.830709,
-                    "rust": 1.857,
-                    "kernels": 3.080208
+                    "scalar": 6.62875,
+                    "rust": 1.893,
+                    "kernels": 2.396292
                   },
                   "counted": true
                 }
@@ -38014,40 +38014,40 @@
           "reps": 1,
           "checksum": "ck=850971698150341554",
           "minMs": {
-            "kernels": 1.5938,
-            "scalar": 2.6864,
-            "plain": 1.5905,
-            "js": 2.9986
+            "kernels": 1.1508,
+            "scalar": 2.7089,
+            "plain": 1.1505,
+            "js": 2.8933
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 2.777834000000439,
-                "plain": 1.6862499999988358,
-                "js": 2.9985839999935706,
-                "kernels": 1.654540999996243
+                "scalar": 2.708874999999807,
+                "plain": 1.233541999999943,
+                "js": 2.893332999999984,
+                "kernels": 1.3036249999997835
               },
-              "cal": 0.95,
+              "cal": 0.986,
               "counted": true
             },
             {
               "ms": {
-                "plain": 1.7030000000013388,
-                "js": 3.0702500000043074,
-                "kernels": 1.6145830000023125,
-                "scalar": 2.7754999999961
+                "plain": 1.1504589999999553,
+                "js": 2.910708999999997,
+                "kernels": 1.1507909999997992,
+                "scalar": 2.78391600000009
               },
-              "cal": 0.989,
+              "cal": 0.987,
               "counted": true
             },
             {
               "ms": {
-                "js": 3.068374999995285,
-                "kernels": 1.5937920000069425,
-                "scalar": 2.686374999997497,
-                "plain": 1.5904589999991003
+                "js": 2.905166999999892,
+                "kernels": 1.21875,
+                "scalar": 2.7159170000002177,
+                "plain": 1.2268749999998363
               },
-              "cal": 1.015,
+              "cal": 0.986,
               "counted": true
             }
           ],
@@ -38055,22 +38055,22 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 0.95,
+              "ratio": 0.986,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.989,
+              "ratio": 0.987,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 1.015,
+              "ratio": 0.986,
               "verdict": "healthy",
               "counted": true
             }
           ],
-          "rustV8MinMs": 1.601,
+          "rustV8MinMs": 1.504,
           "rustExport": "fft_timed",
           "repsWasmtime": 2
         }
@@ -75006,7 +75006,7 @@
         "op": "fft",
         "dtype": "f64",
         "class": "Accelerated",
-        "verdict": "promise-miss",
+        "verdict": "promise-holds",
         "floors": {
           "parity:v8:points=4096": {
             "value": 1.1,
@@ -75014,7 +75014,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "points=4096",
-            "ratio": 1.0628,
+            "ratio": 1.0418,
             "verdict": "holds"
           },
           "acceleration:v8:points=4096": {
@@ -75023,12 +75023,9 @@
             "floor": "acceleration",
             "engine": "v8",
             "sizeKey": "points=4096",
-            "ratio": 1.9057,
-            "verdict": "miss",
-            "higherIsBetter": true,
-            "gaps": [
-              "widened-below-bar"
-            ]
+            "ratio": 3.0631,
+            "verdict": "holds",
+            "higherIsBetter": true
           },
           "rustBand:v8:points=4096": {
             "value": 1.5,
@@ -75036,7 +75033,7 @@
             "floor": "rustBand",
             "engine": "v8",
             "sizeKey": "points=4096",
-            "ratio": 0.5788,
+            "ratio": 0.7492,
             "verdict": "holds"
           },
           "parity:v8:points=65536": {
@@ -75045,7 +75042,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "points=65536",
-            "ratio": 0.8959,
+            "ratio": 0.9363,
             "verdict": "holds"
           },
           "acceleration:v8:points=65536": {
@@ -75054,12 +75051,9 @@
             "floor": "acceleration",
             "engine": "v8",
             "sizeKey": "points=65536",
-            "ratio": 1.6855,
-            "verdict": "miss",
-            "higherIsBetter": true,
-            "gaps": [
-              "widened-below-bar"
-            ]
+            "ratio": 2.3539,
+            "verdict": "holds",
+            "higherIsBetter": true
           },
           "rustBand:v8:points=65536": {
             "value": 1.5,
@@ -75067,7 +75061,7 @@
             "floor": "rustBand",
             "engine": "v8",
             "sizeKey": "points=65536",
-            "ratio": 0.9955,
+            "ratio": 0.7652,
             "verdict": "holds"
           },
           "acceleration:wasmtime:points=4096": {
@@ -75076,7 +75070,7 @@
             "floor": "acceleration",
             "engine": "wasmtime",
             "sizeKey": "points=4096",
-            "ratio": 2.6037,
+            "ratio": 4.3859,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -75086,12 +75080,9 @@
             "floor": "acceleration",
             "engine": "wasmtime",
             "sizeKey": "points=65536",
-            "ratio": 2.1948,
-            "verdict": "miss",
-            "higherIsBetter": true,
-            "gaps": [
-              "wrapper-chain"
-            ]
+            "ratio": 2.7947,
+            "verdict": "holds",
+            "higherIsBetter": true
           }
         }
       },
@@ -78393,17 +78384,12 @@
         "kernels/mixed.gemmI8-i8:mixedFraction:wasmtime:m=64,k=64,n=64",
         "kernels/mixed.gemmI16-i16:mixedFraction:wasmtime:m=64,k=64,n=64",
         "kernels/reduce.sum-f64:smallArray:v8:n=8",
-        "lab/kernels.fft-f64:acceleration:wasmtime:points=65536",
         "kernels/vector.copyInto-f64:smallArray:v8:n=8",
         "kernels/vector.axpyInto-f64:smallArray:v8:n=8",
         "kernels/vector.addInto-f64:smallArray:v8:n=8",
         "kernels/vectorf32.axpyInto-f32:smallArray:v8:n=8",
         "kernels/vectorf32.addInto-f32:smallArray:v8:n=8",
         "kernels/intvector.addInto-i32:smallArray:v8:n=8"
-      ],
-      "widened-below-bar": [
-        "lab/kernels.fft-f64:acceleration:v8:points=4096",
-        "lab/kernels.fft-f64:acceleration:v8:points=65536"
       ]
     },
     "brokenReadings": []

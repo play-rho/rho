@@ -1,0 +1,11 @@
+import "std/json";
+struct P { x: i32 }
+struct Wrap { p: P }
+fn main() -> i32 {
+  let r = json.parseAs[Wrap]("{\"p\":{\"x\":\"z\"}}".intoBytes());
+  match r {
+    Ok(_) => println("ok"),
+    Err(e) => println(e.msg),
+  }
+  0
+}

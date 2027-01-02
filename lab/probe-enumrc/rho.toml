@@ -1,0 +1,6 @@
+[package]
+name = "probe-enumrc"
+version = "0.1.0"
+
+[dependencies]
+std = { package = "@play-rho/std", version = "0.1.0" }

@@ -1,0 +1,97 @@
+{
+  "schema": "rho-numerics/2",
+  "record": "fftf64-cure-ab",
+  "date": "2027-01-02",
+  "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4 (lane-fftf64cure worktree on master)",
+  "what": "the fft-f64 acceleration faces' cure A/B — the census row lab/kernels.fft-f64 read 1.9057x (V8 points=4096) and 1.6855x (V8 points=65536) against the 2.2x f64 family bar, both gap-filed widened-below-bar; the cure restructures lab/kernels/fft.rho's butterfly stage walk, checksum and LCG fill at the rho source level and the row re-takes to promise-holds on every floor",
+  "lever": "the kernel's own rho spelling (no compiler change): (1) the butterfly stage walk splits by stage footprint — stages with len <= walkCut (64) hoist the packed twiddle pair above the block walk (twiddle pairs outside, block pairs inside, the table reads and their splat/withLane packing out of the innermost loop); larger stages keep the sequential block order with a block pair sharing one twiddle pair and two j pairs per unrolled step; the len=2 stage hoists its single twiddle above the block walk; (2) the twiddle table reads move from the checked get to the unchecked doors under the caller's own proof (k+step <= n/2 - step <= n/2 - 1); (3) the SIMD checksum walks two I64x2 accumulators a stride apart (wrapping addition commutes modulo 2^64, so any accumulation order answers one integer); (4) the LCG fill walks two state chains with stride-two constants (state*A^2 + (A+1)*C answers two serial advances' integer — wrapping i32 arithmetic reassociates exactly), so the chains' multiplies run side by side instead of one serial chain of four advances",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "loadAverageAtStart": "4.19 8.09 10.84",
+  "laws": {
+    "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading per round; a round whose calibration ratio passes the burst bar is named poisoned while its samples still ride the min (a burst only ever inflates a wall)",
+    "ratioForm": "the before/after ratio reads arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never an absolute wall; the judged faces come from the harness's own --rows merge takes, whose readings land in the census record",
+    "exactness": "every arm prints one checksum line and every arm of a shape must agree byte-identically before any timing; the goldens (small 2022379300470857277, default 850971698150341554) and the census checksums (4096 8780261957463968641, 65536 850971698150341554) are unchanged — every butterfly runs the scalar line's own two muls and one add/sub per lane in the same order, the butterflies of one stage touch disjoint cells so the walk order is free, the checksum commutes modulo 2^64, and the fill's i32 wrap reassociates exactly; live objects read 0 after every V8 run"
+  },
+  "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+  "runner": "python3 tools/memwatch.py run under the named budgets (micro A/B 4096/8192, the merge takes 4096/8192 timeout 1800, the compute re-record 4096/8192 timeout 900)",
+  "diagnosis": {
+    "whatTheWideningLost": "the SIMD arm's pair loop was already lane-correct (two butterflies per F64x2 step, 2 muls + 1 add/sub per butterfly — half the scalar twin's arithmetic), so the gap was not lane use: it was per-iteration loop overhead the wasm level cannot shed. The simd build's pair-loop dump shows, per 2-butterfly iteration: 4 CHECKED twiddle table loads, each carrying a bounds compare, a trap branch and its own array-object header loads (i32.load offset=12 for the length, i32.load offset=20 for the data pointer); 4 shuffle ops (2 f64x2.splat + 2 f64x2.replace_lane) packing the two table entries; and 6 window accesses each re-reading its own array's data pointer — 14+ header loads and 4 trap branches per iteration against 4 v128 loads, 6 v128 ops and 4 v128 stores of real work. The header re-loads are unhoistable at the wasm level (the loop's stores may alias the headers), so the cure removes the work from the loop at the rho level: the twiddle reads leave the innermost loop entirely in the small stages and halve-and-unroll in the large ones, the checks go away under the documented proof, and the packing runs once per step group instead of once per block",
+    "orderSensitivityFinding": "the twiddle hoist's natural shape — twiddle pairs outside, blocks inside — is a win only while the stage's whole span rides the L1. Stage-band probes at 65536 points (per-transform wall of the gated band, 2 reps; every band carries the same ~0.29 ms of fill/twiddles/bitrev/checksum, so the deltas are the signal). Hoist-only walk vs base: stages 2..64 0.7358 -> 0.5619 ms (-24%), 128..1024 0.5947 -> 0.9684 (+63%), 2048..16384 0.5466 -> 1.4839 (+171%), 32768..65536 0.4015 -> 0.3913 (-2.5%) — the passes' strided re-touch of the same lines re-fetches from L2 once the re+im span (1 MiB) exceeds the L1, and each line's two halves complete one whole pass apart. The landed cure keeps that order only under walkCut (the 2..64 band, whole span L1-resident) and gives the larger stages the block-pair-fused walk whose line halves complete one j-pair step apart; the landed walk's bands read 0.5321 / 0.4539 / 0.5227 / 0.3741 ms — every band at or below base",
+    "walkShapesRejected": {
+      "fourBlockFusion": "one twiddle pair serving four blocks (a quarter of the setups) regressed 65536 to 1.55x — eight read streams and eight store streams outrun the prefetcher's stream tracking; rejected",
+      "packedTwiddleTable": "a per-stage pair-packed table turns each setup's four scalar loads into two v128 loads, but its build cost (a strided gather, ~n/2 entries summed over the stages) eats the saving at 65536 — net negative; rejected",
+      "len2VectorForm": "the len=2 stage's butterfly pairs sit at (i, i+1) and (i+2, i+3): packing lanes needs cross-cell gathers and the results scatter back — no win over the scalar walk with the twiddle hoisted; rejected"
+    }
+  },
+  "microGrid": {
+    "note": "in-process A/B, one node process per take, cure vs the master kernel compiled per build, min-of-5/7 rounds after 3 warmups and a 150 ms settle; the takes above the grid are the judged ones",
+    "variants": [
+      { "name": "base (master kernel)", "p4096Speedup": 1.914, "p65536Speedup": 1.6826 },
+      { "name": "interchange everywhere (twiddle pairs outer, 2-block steps)", "p4096Speedup": 2.8845, "p65536Speedup": 0.9684, "verdict": "rejected — the L1-resident win at 4096, the pass re-fetch loss at 65536" },
+      { "name": "hoist-only (interchange, single-block steps)", "p4096Speedup": 2.8198, "p65536Speedup": 1.0459, "verdict": "rejected — same shape" },
+      { "name": "hybrid walkCut=128 (2-block fused above the cut)", "p4096Speedup": 2.8461, "p65536Speedup": 2.1134 },
+      { "name": "hybrid walkCut=64", "p4096Speedup": 2.7844, "p65536Speedup": 2.2772 },
+      { "name": "hybrid walkCut=64 + fused j-pairs unrolled x2", "p4096Speedup": 2.8772, "p65536Speedup": 2.2115, "note": "repeats 2.2115/2.2911/2.2953 — the margin rode the round count" },
+      { "name": "four-block fusion on the fused walk", "p4096Speedup": 2.9913, "p65536Speedup": 1.5473, "verdict": "rejected" },
+      { "name": "+ two-accumulator checksum", "p4096Speedup": 2.9725, "p65536Speedup": 2.3188, "note": "repeats 2.3053/2.3729/2.3069" },
+      { "name": "+ two-chain LCG fill + dead fused pair tail removed (LANDED)", "p4096Speedup": 3.3495, "p65536Speedup": 2.4886, "note": "16384 reads 2.4085, the small golden size 1024 reads 2.5035" }
+    ],
+    "walkCutSweep": {
+      "32": { "p4096": 2.8609, "p65536": 2.3646 },
+      "64": { "p4096": 2.7844, "p65536": 2.2772 },
+      "128": { "p4096": 2.8461, "p65536": 2.1134 },
+      "256": { "p4096": 2.8341, "p65536": 1.9579 },
+      "512": { "p4096": 2.9461, "p65536": 1.8714 },
+      "note": "measured on the pre-unroll hybrid; 64 kept — the unrolled fused walk moves the optimum to 64-128 and 64 carries both faces"
+    }
+  },
+  "judged": {
+    "before": {
+      "source": "the committed census at master 69b9e0556 (lab/results/numerics-census.json)",
+      "v8": {
+        "points=4096": { "minMs": { "kernels": 0.5018, "scalar": 0.9563, "plain": 0.507, "js": 0.8998 }, "calibrationRatios": [1.031, 1.02, 1.029] },
+        "points=65536": { "minMs": { "kernels": 1.5938, "scalar": 2.6864, "plain": 1.5905, "js": 2.9986 }, "calibrationRatios": [0.95, 0.989, 1.015] }
+      },
+      "wasmtime": {
+        "points=4096": { "reps": 240, "minMs": { "kernels": 13.189, "scalar": 34.34, "rust": 0.473 } },
+        "points=65536": { "reps": 2, "minMs": { "kernels": 3.08, "scalar": 6.76, "rust": 1.857 } }
+      },
+      "faces": {
+        "acceleration:v8:points=4096": 1.9057,
+        "acceleration:v8:points=65536": 1.6855,
+        "acceleration:wasmtime:points=4096": 2.6037,
+        "acceleration:wasmtime:points=65536": 2.1948
+      },
+      "rowVerdict": "promise-miss"
+    },
+    "after": {
+      "source": "the --rows merge take on this tree (node lab/numerics/numerics-run.mjs --records census --rows lab/kernels.fft-f64), the census re-judged over the whole record",
+      "v8": {
+        "points=4096": { "minMs": { "kernels": 0.3154, "scalar": 0.9661, "plain": 0.3181, "js": 0.9273 }, "calibrationRatios": [0.989, 0.987, 0.987] },
+        "points=65536": { "minMs": { "kernels": 1.1508, "scalar": 2.7089, "plain": 1.1505, "js": 2.8933 }, "calibrationRatios": [0.986, 0.987, 0.986] }
+      },
+      "wasmtime": {
+        "points=4096": { "reps": 240, "minMs": { "kernels": 7.878, "scalar": 34.552, "rust": 0.474 } },
+        "points=65536": { "reps": 2, "minMs": { "kernels": 2.372, "scalar": 6.629, "rust": 1.875 } }
+      },
+      "faces": {
+        "acceleration:v8:points=4096": 3.0631,
+        "acceleration:v8:points=65536": 2.3539,
+        "acceleration:wasmtime:points=4096": 4.3859,
+        "acceleration:wasmtime:points=65536": 2.7947
+      },
+      "rowVerdict": "promise-holds",
+      "parityAndRustBand": "all hold (parity 1.0418/0.9363, rustBand 0.7492/0.7652)"
+    }
+  },
+  "recordMoves": {
+    "computeBaseline": "lab/results/compute-baseline.json re-recorded under the drift law (node lab/compute-run.mjs, checksums unchanged, the walls faster): fft rho_ms 3.02 -> 1.2, wasmtime_ms 9.26 -> 5.3, rho bytes 13347 -> 17139 (the simd build's fused walk text; the lab.test budget reads the fresh compile at 1.25x the recorded bytes and the fresh compile rides under it)",
+    "gapCatalog": "the widened-below-bar entry's status now names the FFT faces cured with this record beside it; the remaining class members (magnitudeC128 V8, magnitudeC64 wasmtime, convolveF64 V8) stand as before",
+    "censusTally": "190 rows, 2 promise-miss each gap-filed (kernels/conv.convolveF64-f64 acceleration v8 n=4096 widened-below-bar + wasmtime wrapper-chain; kernels/cmath.macIntoC64-f32 memoryBound wasmtime wrapper-chain), 0 unfiled findings"
+  }
+}

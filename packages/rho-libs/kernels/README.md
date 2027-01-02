@@ -374,8 +374,8 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 
 | row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |
 | --- | --- | --- | --- | --- | --- |
-| lab/kernels.fft-f64 | points=4096 | 1.06x holds | v8 1.91x miss (widened-below-bar); wasmtime 2.60x holds | rustBand v8: 0.579x/1.5 holds | promise miss (acceleration 1.91x) |
-| lab/kernels.fft-f64 | points=65536 | 0.896x holds | v8 1.69x miss (widened-below-bar); wasmtime 2.19x miss (wrapper-chain) | rustBand v8: 0.996x/1.5 holds | promise miss (acceleration 1.69x, acceleration 2.19x) |
+| lab/kernels.fft-f64 | points=4096 | 1.04x holds | v8 3.06x holds; wasmtime 4.39x holds | rustBand v8: 0.749x/1.5 holds | promise rows met |
+| lab/kernels.fft-f64 | points=65536 | 0.936x holds | v8 2.35x holds; wasmtime 2.79x holds | rustBand v8: 0.765x/1.5 holds | promise rows met |
 
 <!-- END GENERATED: perf-comparison -->
 
