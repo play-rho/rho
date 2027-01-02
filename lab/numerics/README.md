@@ -225,14 +225,16 @@ arm deltas through the same classifier and reds when a stored class
 contradicts them, so re-classifying a gap is a change to the record's
 generated mapping, never a remark.
 
-The ndarray dense linear algebra, the ndarray plan-based FFT and the
-threads path state their absence this wave: their like-for-like
-baselines ride tolerance-shaped laws (the factorization orders, the
-plan's butterfly), which the checksum law refuses — their rows join the
-table when a bit-identical twin or a named-tolerance arm class exists
-for them, and the README blocks carry the stated absence until then.
-The tensor container's read/write rows and std's math functions are the
-same stated absence (no family carries them yet).
+The ndarray dense linear algebra and the ndarray plan-based FFT state
+their absence this wave: their like-for-like baselines ride
+tolerance-shaped laws (the factorization orders, the plan's butterfly),
+which the checksum law refuses — their rows join the table when a
+bit-identical twin or a named-tolerance arm class exists for them, and
+the README blocks carry the stated absence until then. The tensor
+container's read/write rows and std's math functions are the same
+stated absence (no family carries them yet). The threads path is the
+measured exception — the section-20 triples ride the owning packages'
+blocks as their own tables (below).
 
 ## The stated-absence catalog
 
@@ -303,15 +305,17 @@ equality law, not to floor 2's SIMD-off speedup — no SIMD-off twin
 exists for a threads-build arm. The rows are measured (the census leg
 records the triple), so under `rho-numerics/2` the contract verdict is
 "no-promise" — the triple's readings ride the row's sizes block, the
-gate's verdict mode names them no-promise, and the renderer says so
-beside them; "unmeasured" is reserved for a row whose arms have not
-landed. The committed `rho-numerics/1` census predates the
-classification: its threads rows read "unmeasured" under the /1 rule,
-the gate judges both versions each by its own rule, and the final
-matrix take replaces the record wholesale. The wasmtime leg cannot carry the tier at all: a
-plain wasmtime refuses a shared memory at instantiate
-(docs/engine-matrix.md's threads row), so the rows' readings are
-V8-row facts and the entry names that ceiling. The threshold queries
+gate's verdict mode names them no-promise, and the renderer renders the
+measured triple beside the arms' names (the ratios, the threshold, the
+equality answer, the engine note); a row with no readings at all still
+renders as the pending line. "unmeasured" is reserved for a row whose
+arms have not landed. The renderer reads the record's readings, not the
+stamp — an /1-era record's "unmeasured" on these rows and the /2
+take's "no-promise" render the same table. The wasmtime leg cannot
+carry the tier at all: a plain wasmtime refuses a shared memory at
+instantiate (docs/engine-matrix.md's threads row), so the rows'
+readings are V8-row facts and the entry names that ceiling. The
+threshold queries
 (`sumSharedThreshold`, `matmulSharedThreshold`, `axpySharedThreshold`)
 stay the constant accessors beside the arms, never timed operations;
 `lab/threads-arms/` stays the threshold lab (its record
@@ -443,8 +447,8 @@ The lawful cure of a stale red is the re-take
 `tables.mjs` renders the owning packages' comparison blocks from the
 committed record's contract — `@rho-libs/kernels`' kernel families,
 storage conversions and the FFT compute row, `@rho-libs/ndarray`'s
-dense-array paths (and the dense-linear-algebra, ndarray-FFT and
-threads areas as stated absences until their rows land),
+dense-array paths and threads path (the dense-linear-algebra and
+ndarray-FFT areas as stated absences until their rows land),
 `@rho-libs/tensors`' read/write area and `@play-rho/std`'s math area
 the same way. Every cell carries the reading beside its bar; an unmet
 floor appears as measured; a row measured at several bulk sizes renders
@@ -452,8 +456,13 @@ one line per size, so no reading a census measured drops from its
 table; a reading whose ratio is non-positive (a broken arm measurement)
 renders as an invalid reading with its raw value, never as a bare
 negative "speedup"; the other floors' cells name the engine each
-reading rode; an area the record measures no rows for states exactly
-that, and the engine-absence note renders only when the record's floors
-carry no wasmtime readings. `--check` is the drift guard
-(`tools/readme-tables.test.mjs` pins it); the root README gains no
-performance section.
+reading rode; a measured threads row renders its serial / copy-free /
+copying triple as its own table — the ratios beside the arms' names,
+the wired threshold beside the shape, the bit-for-bit equality answer,
+the no-promise marking in the verdict cell, the record's engine note
+naming the V8-only ceiling — while a row with no readings at all
+renders as the pending line; an area the record measures no rows for
+states exactly that, and the engine-absence note renders only when the
+record's floors carry no wasmtime readings. `--check` is the drift
+guard (`tools/readme-tables.test.mjs` pins it); the root README gains
+no performance section.

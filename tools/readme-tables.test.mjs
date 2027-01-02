@@ -24,6 +24,11 @@
  * - every unmet promise floor names its measured number, and a
  *   non-positive ratio (a broken arm reading) renders as an invalid
  *   reading, never as a bare negative "speedup";
+ * - every measured threads triple (the section-20 range-parallel rows'
+ *   serial / copy-free / copying readings in the record) renders as a
+ *   table row in its owning block — the ratios beside the arms' names,
+ *   the wired threshold beside the shape, the no-promise marking — so a
+ *   threads reading cannot hide behind a pointer line either;
  * - the engine-absence note renders only when the record's floors
  *   actually carry no wasmtime readings (both directions pinned, the
  *   negative on the committed record, the positive on a synthetic
@@ -58,7 +63,7 @@ const BARE_NEGATIVE_FIGURE = /-\d+(\.\d+)?x (holds|miss)/;
 
 const record = JSON.parse(readFileSync(RECORD, "utf8"));
 const tablesMod = await import(pathToFileURL(TABLES).href);
-const { PACKAGES, renderPackage, spliceBlock, homeOf, cellOf, ratioText } = tablesMod;
+const { PACKAGES, renderPackage, spliceBlock, homeOf, cellOf, ratioText, threadsTripleOf } = tablesMod;
 const contract = record.contract;
 
 /** Every README under packages/ at any nesting depth (the top-level
@@ -299,9 +304,18 @@ describe("readme-tables: no measured reading drops out of its owning table", () 
       const home = homeOf(row);
       const block = committedBlock(home.spec.readme);
       const lines = rowLines(block, id);
-      // The renderer's own fallback: a row with no floor readings still
-      // renders one line.
-      const expectedLines = sizes.length > 0 ? sizes.length : 1;
+      if (sizes.length === 0) {
+        // A row with no floor readings (the no-promise class) renders as
+        // its named line — a threads row as its own table row, any other
+        // as the named bullet; the mention is the rendering, and the
+        // threads pin holds the table rows to their per-size lines.
+        assert.ok(
+          lines.length > 0 || block.includes(`\`${id}\``),
+          `${id}: the no-floor row renders in ${home.spec.readme} as a table row or its named line`,
+        );
+        continue;
+      }
+      const expectedLines = sizes.length;
       assert.equal(
         lines.length,
         expectedLines,
@@ -336,6 +350,67 @@ describe("readme-tables: no measured reading drops out of its owning table", () 
       assert.ok(
         committedBlock(home.spec.readme).includes(`#### \`${row.module}\``),
         `${row.module}: the measured module's table heading is missing from its owning ${home.spec.readme}`,
+      );
+    }
+  });
+});
+
+describe("readme-tables: the measured threads triples render beside their arms", () => {
+  it("every measured threads triple renders as a table row in its owning committed block — ratios, threshold, no-promise marking", () => {
+    let pinned = 0;
+    for (const [id, row] of Object.entries(contract.table)) {
+      const triple = threadsTripleOf(id, row, record);
+      if (!triple) continue;
+      pinned++;
+      const home = homeOf(row);
+      assert.ok(home, `${id}: the threads row has a home`);
+      const block = committedBlock(home.spec.readme);
+      const line = block.split("\n").find((l) => l.includes(`| ${id} |`));
+      assert.ok(line, `${id}: its threads triple renders as a table row in ${home.spec.readme} — a measured reading cannot ride a pointer line`);
+      assert.ok(
+        line.includes("no promise floor"),
+        `${id}: the row marks itself no-promise (section 20 holds the thresholds and the bit-for-bit equality law) — promise and non-promise rows must be distinguishable`,
+      );
+      for (const { sizeKey, entry } of triple) {
+        assert.ok(line.includes(sizeKey), `${id}: its line names the ${sizeKey} readings`);
+        if (entry.thresholdCells !== undefined) {
+          assert.ok(line.includes(`threshold ${entry.thresholdCells}`), `${id}: its line names the wired threshold ${entry.thresholdCells}`);
+        }
+        const r = entry.ratios ?? {};
+        for (const [name, v] of [
+          ["copy-free vs serial", r.sharedVsSerial],
+          ["copying vs serial", r.copyingVsSerial],
+          ["copy-free vs copying", r.sharedVsCopying],
+        ]) {
+          assert.ok(
+            line.includes(ratioText({ ratio: v })),
+            `${id}: its line carries the ${name} ratio (${v}) as the renderer spells it`,
+          );
+        }
+        if (entry.engineNote) {
+          assert.ok(block.includes(entry.engineNote), `${id}: the engine ceiling the record names renders in ${home.spec.readme}`);
+        }
+      }
+    }
+    assert.ok(pinned > 0, "the committed record carries measured threads triples — this pin exercised at least one row");
+  });
+
+  it("an owning area renders its threads rows, not the stated absence, when the record measures them", () => {
+    for (const [id, row] of Object.entries(contract.table)) {
+      if (!threadsTripleOf(id, row, record)) continue;
+      const home = homeOf(row);
+      const block = renderPackage(contract, record, home.spec);
+      const headingIdx = block.indexOf(`### ${home.area.name}`);
+      assert.ok(headingIdx >= 0, `${home.spec.pkg}: its block renders the '${home.area.name}' area heading`);
+      const nextArea = block.indexOf("\n### ", headingIdx + 1);
+      const section = block.slice(headingIdx, nextArea < 0 ? block.length : nextArea);
+      assert.ok(
+        section.includes(`| ${id} |`),
+        `${id}: its owning '${home.area.name}' area renders the row's table`,
+      );
+      assert.ok(
+        !section.includes("The census record carries no rows for this area"),
+        `${id}: its owning '${home.area.name}' area cannot claim nothing is measured while the record measures its row — the prose would contradict its own table`,
       );
     }
   });
