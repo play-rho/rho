@@ -111,6 +111,23 @@ async function trapRecord(source: string, path?: string): Promise<TrapView> {
   };
 }
 
+/** The same, for a compile that names ProjectOptions (the seed lever's
+ * A/B pins read both lever states' records). */
+async function trapRecordOpts(source: string, opts: Parameters<typeof compile>[1]): Promise<TrapView> {
+  const result = compile(source, opts);
+  assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+  const instance = await instantiateRho(result.wasm!.slice(), () => {});
+  assert.throws(() => (instance.exports["main"] as () => unknown)(), /unreachable/, "main must trap");
+  const memory = instance.exports["memory"] as WebAssembly.Memory;
+  const view = new DataView(memory.buffer);
+  return {
+    kind: view.getUint32(TRAP_RECORD_ADDR, true),
+    index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+    length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+    offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+  };
+}
+
 async function runMain(source: string): Promise<unknown> {
   const result = compile(source);
   assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
@@ -3095,5 +3112,242 @@ fn main() -> i32 {
     const value = await runMain(bigFn(20000, 64));
     assert.equal(value, 2080);
     assert.equal(await runMain(bigFn(200, 64)), 2080, "the small twin computes the same value");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The invariant-seed prelude (route B's seed extension, the boundsSeedOpt
+// lever): a loop whose counter seeds from one loop-invariant row gains the
+// one-time chain spelled against that row, and its per-element checks
+// rename away. The lever gates the seed-slot chain and the +1 twin
+// counters; the constant-seed chains answer on both lever states, so the
+// refusal faces here hold their checks at both.
+// ---------------------------------------------------------------------------
+
+/** The array get/set unchecked helper calls inside ONE named function. */
+function uncheckedCallsIn(ir: NonNullable<ReturnType<typeof compile>["ir"]>, fnName: string): string[] {
+  const fn = ir.funcs.find((f) => f.name === fnName);
+  assert.ok(fn !== undefined, `function ${fnName} not in the module`);
+  const names = callsOf(fn);
+  return names.filter((n) => n.startsWith("rho_array_get_unchecked") || n.startsWith("rho_array_set_unchecked"));
+}
+
+const SEED_SUM = `fn sumFrom(a: Array[i32], lo: i32, n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = lo;
+  while i < n { s = s + a[i]; i += 1; }
+  return s;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(10, 7);
+  return sumFrom(a, 3, 10);
+}`;
+
+describe("bounds: the invariant-seed prelude (the seed-slot chain)", () => {
+  it("an invariant seed rides the seed-slot chain: the site renames with the lever on, stays checked with it off", () => {
+    const on = compile(SEED_SUM, {});
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    assert.deepEqual(
+      uncheckedCallsIn(on.ir!, "sumFrom"),
+      ["rho_array_get_unchecked_b"],
+      "the seed-slot chain renames the walk against the lo row",
+    );
+    const off = compile(SEED_SUM, { boundsSeedOpt: false });
+    assert.equal(off.ok, true);
+    assert.deepEqual(uncheckedCallsIn(off.ir!, "sumFrom"), [], "the lever off keeps the per-element check");
+  });
+
+  it("the chain reads the seed row once: the three trap regimes hold their records at both lever states", async () => {
+    // seed past the length with the walk running: the record names the seed
+    // itself (max(seed, len)); a negative seed traps on the seed; the
+    // in-range seed walks clean. The checked spelling (lever off) holds the
+    // same records — the chain spells the checked spelling's own answers.
+    const past = SEED_SUM.replace("sumFrom(a, 3, 10)", "sumFrom(a, 7, 10)").replace(
+      "Array.new(10, 7)",
+      "Array.new(5, 7)",
+    );
+    const neg = SEED_SUM.replace("sumFrom(a, 3, 10)", "sumFrom(a, -2, 10)").replace(
+      "Array.new(10, 7)",
+      "Array.new(5, 7)",
+    );
+    for (const [name, opts] of [["on", {}], ["off", { boundsSeedOpt: false }]] as const) {
+      const pastRec = await trapRecordOpts(past, opts);
+      assert.equal(pastRec.index, 7, `${name}: the seed past the length traps on the seed`);
+      assert.equal(pastRec.length, 5, `${name}: the record names the receiver's length`);
+      const negRec = await trapRecordOpts(neg, opts);
+      assert.equal(negRec.index, -2, `${name}: the negative seed traps on the seed itself`);
+      assert.equal(negRec.length, 5, `${name}: the record names the receiver's length`);
+    }
+    assert.equal(await runMain(SEED_SUM), 49, "the in-range seed sums a[3..10) exactly");
+  });
+
+  it("a seed row reassigned inside the body does not move the window: the entry value governs, both levers agree", async () => {
+    // The chain reads the seed row once at the splice point; a body write
+    // to the same row cannot re-price the window — the counter's entry
+    // value is the seed the chain spelled. The elision still fires (the
+    // splice gate holds: the row is written before the loop) and the run
+    // answers the entry-value sums at both lever states.
+    const MUTATED_SEED = `fn f(a: Array[i32], n: i32, s0: i32) -> i32 {
+  let mut s = s0;
+  let mut i = s;
+  let mut acc = 0;
+  while i < n {
+    acc = acc + a[i];
+    s = 1000000;
+    i += 1;
+  }
+  return acc;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(10, 3);
+  return f(a, 10, 4);
+}`;
+    const on = compile(MUTATED_SEED, {});
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    assert.deepEqual(uncheckedCallsIn(on.ir!, "f"), ["rho_array_get_unchecked_b"], "the chain still prices the window");
+    const off = compile(MUTATED_SEED, { boundsSeedOpt: false });
+    assert.deepEqual(uncheckedCallsIn(off.ir!, "f"), []);
+    assert.equal(await runMain(MUTATED_SEED), 18, "a[4..10) of 3s: the body's seed write never moves the window");
+  });
+
+  it("nested loops compose: the inner loop's invariant seed (an outer counter) gains the chain", async () => {
+    const NESTED = `fn f(a: Array[i32], n: i32) -> i32 {
+  let mut i = 0;
+  let mut acc = 0;
+  while i < n {
+    let mut j = i;
+    while j < n { acc = acc + a[j]; j += 1; }
+    i += 1;
+  }
+  return acc;
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(6, 1);
+  return f(a, 6);
+}`;
+    const on = compile(NESTED, {});
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    assert.deepEqual(uncheckedCallsIn(on.ir!, "f"), ["rho_array_get_unchecked_b"], "the inner walk renames");
+    const off = compile(NESTED, { boundsSeedOpt: false });
+    assert.deepEqual(uncheckedCallsIn(off.ir!, "f"), []);
+    assert.equal(await runMain(NESTED), 21, "the inner walk sums a[i..n) per outer step: 6+5+4+3+2+1");
+  });
+});
+
+describe("bounds: the +1 twin counters (the seed-slot chain's second receiver)", () => {
+  const TWIN_FN = `fn copyw(mut dst: Array[i32], src: Array[i32], lo: i32, n: i32) -> unit {
+  let mut i = lo;
+  let mut k = K_SEED;
+  while i < n { dst[k] = src[i] + 1; i += 1; K_STEP; }
+}
+fn main() -> i32 {
+  let src: Array[i32] = Array.new(8, 5);
+  let mut dst: Array[i32] = Array.new(4, 0);
+  copyw(dst, src, 0, 8);
+  return dst[0];
+}`;
+  const twin = (seed: string, step: string) => TWIN_FN.replace("K_SEED", seed).replace("K_STEP", `k += ${step};`);
+
+  it("a second counter seeded from the same row and stepping exactly +1 shares the chain; the trap record holds", async () => {
+    const on = compile(twin("lo", "1"), {});
+    assert.equal(on.ok, true, JSON.stringify(on.diagnostics));
+    assert.deepEqual(
+      uncheckedCallsIn(on.ir!, "copyw").sort(),
+      ["rho_array_get_unchecked_b", "rho_array_set_unchecked_b"],
+      "both receivers ride the shared-seed chain",
+    );
+    const off = compile(twin("lo", "1"), { boundsSeedOpt: false });
+    assert.deepEqual(uncheckedCallsIn(off.ir!, "copyw"), []);
+    // dst holds 4 while the walk runs to 8: the first past-the-length
+    // access is dst[4] at iteration 4 — the same record at both levers.
+    const recOn = await trapRecordOpts(twin("lo", "1"), {});
+    const recOff = await trapRecordOpts(twin("lo", "1"), { boundsSeedOpt: false });
+    assert.equal(recOn.index, 4, "the twin's first out-of-range index");
+    assert.equal(recOn.length, 4, "the record names dst's own length");
+    assert.equal(recOn.index, recOff.index);
+    assert.equal(recOn.length, recOff.length);
+  });
+
+  it("a +2 stride is not a twin: the frame refuses whole and every check stays", async () => {
+    // The twin law prices counters stepping exactly +1: a +2 stride's
+    // window is a shape the shared-seed chain does not spell (its records
+    // skip positions), so the frame scan refuses the loop and BOTH
+    // receivers keep their per-element checks — at both lever states.
+    for (const opts of [{}, { boundsSeedOpt: false }] as const) {
+      const r = compile(twin("lo", "2"), opts);
+      assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+      assert.deepEqual(uncheckedCallsIn(r.ir!, "copyw"), [], "the +2 stride keeps every check");
+    }
+    const rec = await trapRecordOpts(twin("lo", "2"), {});
+    assert.equal(rec.index, 4, "the checked spelling traps at dst[4]");
+    assert.equal(rec.length, 4);
+  });
+
+  it("a counter seeded from a different row is not a twin: the shared-seed law refuses", async () => {
+    // k seeds from lo + 1 — its own fold, not the seed row — so the
+    // lockstep the chain prices does not hold and the checks stay.
+    for (const opts of [{}, { boundsSeedOpt: false }] as const) {
+      const r = compile(twin("lo + 1", "1"), opts);
+      assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+      assert.deepEqual(uncheckedCallsIn(r.ir!, "copyw"), [], "the different-seed counter keeps every check");
+    }
+    const rec = await trapRecordOpts(twin("lo + 1", "1"), {});
+    assert.equal(rec.index, 4, "the checked spelling's own record holds");
+    assert.equal(rec.length, 4);
+  });
+
+  it("a positive constant seed with two receivers refuses: the maxima's ordering is a decision tree the chain does not spell", async () => {
+    // cp1748: the chain spells ONE receiver's max(seed, len) exactly; two
+    // receivers' first-trap ordering needs the decision tree the chain
+    // does not spell — the conservative direction keeps both checks.
+    const TWO_RECV = `fn f(mut dst: Array[i32], src: Array[i32], n: i32) -> unit {
+  for i in 3..n { dst[i] = src[i]; }
+}
+fn main() -> i32 {
+  let src: Array[i32] = Array.new(8, 7);
+  let mut dst: Array[i32] = Array.new(4, 0);
+  f(dst, src, 8);
+  return dst[0];
+}`;
+    for (const opts of [{}, { boundsSeedOpt: false }] as const) {
+      const r = compile(TWO_RECV, opts);
+      assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+      assert.deepEqual(uncheckedCallsIn(r.ir!, "f"), [], "two receivers past a positive seed keep every check");
+    }
+    const rec = await trapRecordOpts(TWO_RECV, {});
+    assert.equal(rec.index, 4, "dst[4] is the first out-of-range access");
+    assert.equal(rec.length, 4);
+  });
+
+  it("the mixed window: a length-tied bound governs the tied receiver and the chain prices the other; records hold at both levers", async () => {
+    // The loop's own condition ties src's length (route A's territory);
+    // dst's site rides the one-time chain spelled against the tie. Both
+    // lever states elide (the tie is not the seed lever's face) and the
+    // first-trap record is dst[4] against dst's length 4.
+    const MIXED = `fn f(mut dst: Array[i32], src: Array[i32]) -> unit {
+  let mut i = 0;
+  while i < src.len() { dst[i] = src[i] + 1; i += 1; }
+}
+fn main() -> i32 {
+  let src: Array[i32] = Array.new(8, 5);
+  let mut dst: Array[i32] = Array.new(4, 0);
+  f(dst, src);
+  return dst[0];
+}`;
+    for (const opts of [{}, { boundsSeedOpt: false }] as const) {
+      const r = compile(MIXED, opts);
+      assert.equal(r.ok, true, JSON.stringify(r.diagnostics));
+      assert.deepEqual(
+        uncheckedCallsIn(r.ir!, "f").sort(),
+        ["rho_array_get_unchecked_b", "rho_array_set_unchecked_b"],
+        "the tied receiver renames through route A, the other through the chain",
+      );
+    }
+    const recOn = await trapRecordOpts(MIXED, {});
+    const recOff = await trapRecordOpts(MIXED, { boundsSeedOpt: false });
+    assert.equal(recOn.index, 4);
+    assert.equal(recOn.length, 4);
+    assert.equal(recOn.index, recOff.index);
+    assert.equal(recOn.length, recOff.length);
   });
 });
