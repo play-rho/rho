@@ -2,14 +2,14 @@
  * The library install leg: every @rho-libs/* tarball installs into an
  * isolated consumer and runs. The publish gate packs and file-audits the
  * source packages; this is the leg that proves the install end serves the
- * imports — the acceptance law is "@play-rho/std and all 13 libraries
+ * imports — the acceptance law is "@play-rho/std and all 14 libraries
  * install from tarballs in isolated consumers", and std's own leg rides the
  * publish gate's CLI test (its smoke program imports std/json), so the
- * thirteen libraries get theirs here.
+ * fourteen libraries get theirs here.
  *
  * The mechanics are the publish gate's isolated-prefix install: the
  * toolchain tarballs (compiler, runtime, resolver, cli) plus every source
- * package (std and the thirteen libraries) pack into a scratch dir and install
+ * package (std and the fourteen libraries) pack into a scratch dir and install
  * into a fresh prefix with npm — no repo, no checkout, no NODE_PATH. Each
  * library then gets a tiny consumer project whose rho.toml declares exactly
  * that library's route (`[dependencies] collections = { package =
@@ -247,6 +247,28 @@ const PROGRAMS = {
       "",
     ].join("\n"),
     stdout: "5\n",
+  },
+  // tensors: the checksum face — the CRC-32 (the reflected 0xEDB88320
+  // form) over the four bytes 01 02 03 04 reads -1237517363 as the i32
+  // the function returns (the unsigned 3057449933, the zlib cross-check).
+  // The declared route is tensors alone; the kernels and ndarray
+  // dependencies resolve through their own manifests (the transitive leg).
+  tensors: {
+    module: "tensors/tensors",
+    program: [
+      'import "tensors/tensors";',
+      "",
+      "fn main() {",
+      "  let mut b = Bytes.new(4, 0byte);",
+      "  b[0] = 1;",
+      "  b[1] = 2;",
+      "  b[2] = 3;",
+      "  b[3] = 4;",
+      "  println(\"${tensors.crc32From(b, 0)}\");",
+      "}",
+      "",
+    ].join("\n"),
+    stdout: "-1237517363\n",
   },
   // web: the settings factory carries the baud through.
   web: {
