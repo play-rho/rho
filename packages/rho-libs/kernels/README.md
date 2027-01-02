@@ -154,7 +154,7 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 | kernels/conv.conv2dValidF32-f32 | h=64,w=64,k=3 | 0.582x holds | v8 5.94x holds; wasmtime 5.10x holds | n/a | promise rows met |
 | kernels/conv.conv2dSameIntoF32-f32 | h=64,w=64,k=3 | 0.595x holds | v8 6.23x holds; wasmtime 6.90x holds | n/a | promise rows met |
 | kernels/conv.conv2dSameF32-f32 | h=64,w=64,k=3 | 0.612x holds | v8 5.72x holds; wasmtime 6.51x holds | n/a | promise rows met |
-| kernels/conv.convolveF64-f64 | n=4096 | 0.622x holds | v8 2.07x miss (widened-below-bar); wasmtime 2.13x miss (wrapper-chain) | n/a | promise miss (acceleration 2.07x, acceleration 2.13x) |
+| kernels/conv.convolveF64-f64 | n=4096 | 0.607x holds | v8 2.42x holds; wasmtime 2.31x holds | n/a | promise rows met |
 
 #### `kernels/cmath`
 

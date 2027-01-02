@@ -1,0 +1,59 @@
+{
+ "schema": "convf64cure-ab/1",
+ "record": "the convf64cure lane's A/B and diagnosis record for the census's convolve-f64 promise-miss faces (both acceleration faces of kernels/conv.convolveF64-f64, the widened-below-bar class)",
+ "date": "2027-01-02",
+ "machine": "darwin 25.2.0 arm64 (Apple M4 Pro), 12-core, 24 GiB RAM; sibling lanes kept the 1-minute load at 6.6-31.6 across the takes, every round's calibration healthy (0.993-1.001 on V8, the wasmtime rounds counted)",
+ "method": "before: the committed census lab/results/numerics-census.json at master 69b9e0556 (its row taken on tree e661f896 by the lane-floorrows reconciliation). after: two --rows merge takes through lab/numerics/numerics-run.mjs --records census --rows convolveF64 on this lane (the first rode a 31.55 load start, the re-take 6.65; the re-take's readings are the ones the merged record carries and this record's after face). The quick variant ladder rode the same counting basis as the census (one timed run = one main() call = the fixed fill + 50 passes + one checksum line, min-of-rounds with the calibration kernel), compiled as standalone drivers embedding the FIR variant with the tree's vector module; every variant answered the census checksum exactly.",
+ "beforeTree": "master 69b9e0556 (the acceleration-floor reconciliation merge)",
+ "afterTree": "lane-convf64cure (this lane's kernel cure, uncommitted at take time, landed with this record)",
+ "missFaces": [
+  "kernels/conv.convolveF64-f64/acceleration:v8:n=4096 — 2.072x against the 2.2x f64-family bar, gap widened-below-bar",
+  "kernels/conv.convolveF64-f64/acceleration:wasmtime:n=4096 — 2.1338x against the 2.2x bar, gap wrapper-chain (the classifier's cross-engine plain fallback; the same-process V8 arms read far below the plain twin)"
+ ],
+ "diagnosis": {
+  "summary": "the walk is honest but spendthrift: the emitted tap loop runs at the machine's dispatch ceiling (~2.6 v128 ops/cycle from the census walls vs the ~4-6-wide front end), so the only honest lever is fewer operations per pass, not more width — wasm SIMD stays 128-bit (two f64 lanes) and has no f64x2 fma, so every lane-multiply-add is two vector ops. Three spendths named, three kernel-side cures landed",
+  "lever1": "the padded scratch: the wrapper allocated a front+outLen+1-cell signal copy (8254 cells, 66 KB) per call and the allocator zero-fills every allocation above 256 bytes through memory.fill — 66 KB of memset per pass. The window-bound proof shows every load of every group lands in the same FIR_PAD-7 .. FIR_PAD+nb+6 band around the copied signal (62-64 cells): the tap range moves with the group (tMax = n+7, tMin = n-nb+1 in the interior), so the windows are anchored, not sliding — the whole-signal pad was written once and never read. Cure: the scratch is the anchored copy itself, FIR_PAD zeros, b, FIR_PAD zeros (nb + 2*FIR_PAD = 64 cells, 512 B)",
+  "lever2": "the padded-union arithmetic: each 16-seat group walked the union of its seats' tap ranges (15+nb = 47 interior taps of 32 real each) — 1.47x the true lane work riding anchored zeros. Cure: eight-seat groups on four F64x2 accumulators (union 7+nb = 39 taps, 1.22x), which also halves the live v128 register set the Cranelift build carries. The three-phase exact-range scheme (full-range taps on all accumulators plus per-tap prefix/suffix updates, 1.0x arithmetic) was designed and rejected as unspelled in rho without acc arrays: the per-tap accumulator selection needs data-indexed registers",
+  "lever3": "the per-tap payload branch: one f64 sub + compare + branch per tap naming the non-finite case. Cure: a one-time scan over the taps (early-exit) sends an all-finite call down the branch-free group walk; any non-finite tap keeps the existing mixed walk with the scalar active-seat fallback, so the payload law's bits are untouched",
+  "wasmInspection": "wasm2wat of the kernels arm driver: the tap loop is clean v128 code through locals (splat, v128.load, f64x2.mul, f64x2.add per accumulator, no spill round-trips), ~57 µops/tap of which 25 vector — ~33 scalar scaffolding µops ride the per-access element-to-byte i32.mul and the array data-pointer i32.load the compiler re-loads per access. Those scaffolding loads are a compiler redundancy-elimination slice (loop-invariant data-pointer hoisting), named here and not attempted: the kernel-side cures alone clear the bar on both engines"
+ },
+ "variantLadder": {
+  "basis": "quick V8 ladder, per-pass µs at reps=50, checksum ck=77194512362897408 required of every variant, five rounds min, calibrations 1.004-1.111",
+  "v0_treeWalk": { "perPassUs": 25.56, "note": "the tree walk verbatim embedded (16 seats, 8 accs, full-length scratch) — matches the census arm's 24.4 µs/pass within calibration" },
+  "v1_smallScratch": { "perPassUs": 23.06, "note": "anchored 64-cell scratch, walk shape unchanged: the 66 KB memset per pass was worth ~10-13%" },
+  "v2_8seat": { "perPassUs": 22.63, "note": "v1 + eight seats / four accumulators: small on top of v1 (the extra loop iterations eat most of the arithmetic saving at the dispatch ceiling)" },
+  "v3_8seatPlusHoist": { "perPassUs": 21.34, "note": "v2 + the hoisted finiteness scan: the landed shape, 17-20% under v0" },
+  "v4_16seatPlusHoist": { "perPassUs": 21.92, "note": "v1 + hoist at the original 16-seat shape: loses to v3 — the eight-seat register economy is real" }
+ },
+ "rows": {
+  "kernels/conv.convolveF64-f64": {
+   "size": "n=4096 (a 4096 taps, b 32 signal, outLen 4127, reps 50 on V8 / 1000 clocked on wasmtime)",
+   "checksum": "ck=77194512362897408 — byte-identical across every arm, build and engine, before and after",
+   "bar": "acceleration 2.2x (the f64 family's reviewed floor), parity at most 1.1x",
+   "before": {
+    "v8": { "kernels": 1.2218, "scalar": 2.5321, "plain": 7.0155, "js": 4.074, "acceleration": 2.0724, "parity": 0.6215, "calibrations": [0.954, 0.932, 0.968] },
+    "wasmtime": { "kernels": 22.866, "scalar": 48.792, "acceleration": 2.1338 }
+   },
+   "after": {
+    "v8": { "kernels": 1.0597, "scalar": 2.5593, "plain": 7.1811, "js": 4.218, "acceleration": 2.4151, "parity": 0.6068, "calibrations": [0.998, 0.997, 0.993] },
+    "wasmtime": { "kernels": 21.255, "scalar": 49.105, "acceleration": 2.3103 }
+   },
+   "faces": [
+    { "face": "acceleration:v8:n=4096", "before": "2.0724 miss (widened-below-bar)", "after": "2.4151 holds", "flipped": true },
+    { "face": "acceleration:wasmtime:n=4096", "before": "2.1338 miss (wrapper-chain)", "after": "2.3103 holds", "flipped": true }
+   ],
+   "verdict": "promise-holds (was promise-miss); the merged record's row verdict and the regenerated kernels README comparison block agree"
+  }
+ },
+ "landedChange": {
+  "file": "packages/rho-libs/kernels/src/conv.rho",
+  "shape": "the FIR scratch pair's comment (the window-anchored layout and the never-read whole-signal pad it replaces), const FIR_PAD = 16, the FIR core pair's comment rewritten for the eight-seat walk, the anchored scratch, the one-time payload scan and the adapted bounds proof, convolveCore's #[cfg(simd)] arm (the anchored fill, the scan, the eight-seat group loop with the branch-free all-finite walk beside the mixed walk's scalar active-seat fallback), convolveF64's wrapper (firScratch(nb + 2 * FIR_PAD)) and its doc's SHAPE LAW and Performance paragraphs; the #[cfg(not(simd))] arm and every other kernel untouched",
+  "bitLaw": "per-cell ascending tap chains unchanged (a cell's tap set sits inside its group's range in both group widths and both scratch spellings); the zero-sign and payload laws carried over verbatim; tests/kernels/conv.test.rho and tests/kernels/conv-gemm-payloads.test.rho (the NaN/inf and zero-tap payload pins) pass under both builds"
+ },
+ "ridingLegs": {
+  "kernels": "node --test tools/kernels-tests.test.mjs — 48/48 (the both-builds byte-identity drivers, the perf-class manifest, the IR allocation pin)",
+  "stdMedia": "node --test tools/std-tests-media.test.mjs — 27/27 (packages/std/tests dsp drivers ride dsp.convolve -> kernels/conv)",
+  "docExamples": "node --test tools/doc-examples.test.mjs — 491/491 (tests/std-docs/media.test.rho pins dsp.convolve's printed lines)"
+ },
+ "barCeremony": "no bar moved: the f64 family's 2.2x floor stands as reviewed; both faces cleared it by kernel-side restructuring alone"
+}

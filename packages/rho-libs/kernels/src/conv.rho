@@ -40,8 +40,12 @@
 /// four, the four input windows ride unchecked loads), falls to one
 /// accumulator for the four-column remainder and to the plain scalar cell
 /// for the last `w % 4`; the FIR walks eight output cells per step on
-/// four `F64x2` accumulators (one splat feeds all four over the padded
-/// signal) and the last `outLen % 8` cells stay scalar. Under a build
+/// four `F64x2` accumulators (one splat feeds all four over the
+/// window-anchored copy of the signal) and the last `outLen % 8` cells
+/// stay scalar — a one-time finiteness scan over the taps splits the
+/// group walk, every finite tap riding the branch-free loop and a
+/// non-finite tap keeping the per-tap test and the scalar active-seat
+/// walk. Under a build
 /// whose features list omits `simd` every core is the plain scalar walk —
 /// the capability-pair law the package spells. The measured readings —
 /// the call against its SIMD-off twin, the naive loop and the JS twin,
@@ -412,10 +416,15 @@ fn conv2dSameCore(
 
 // ------------------------------------------------------------- FIR --
 
-// The FIR scratch pair: the padded signal `xp` (`front` zeros, then `b`,
-// one trailing zero so the last window load stays inside) — the
-// accelerated walk's addressing buffer — and the wrapper's answer buffer.
-// A `features = []` build needs no scratch: its walk reads `a` and `b`
+// The FIR scratch pair: the window-anchored copy of the signal `xp`
+// (`FIR_PAD` zeros, then `b`, then `FIR_PAD` zeros — `nb + 2 * FIR_PAD`
+// cells) and the wrapper's answer buffer. The anchor is the walk's own
+// shape: a group's windows sit at `FIR_PAD + n - t` for the group's taps
+// `t`, and the tap range moves with the group (`tMax = n + 7`, `tMin =
+// n - nb + 1` in the interior), so every load of every group lands in
+// the same `FIR_PAD - 7 .. FIR_PAD + nb + 7` band around the copy — a
+// whole-signal pad would be written once and never read. A
+// `features = []` build needs no scratch: its walk reads `a` and `b`
 // directly, so its scratch is a one-cell stand-in the walk never touches
 // and the call boundary stays one shape.
 #[cfg(simd)]
@@ -428,43 +437,67 @@ fn firScratch(xLen: i32) -> Array[f64] {
   Array.new(1, 0.0)
 }
 
-// The accelerated arm of the FIR core: the padded-signal walk sixteen
-// output cells per step on eight F64x2 accumulators — one tap splat feeds
-// all eight, the eight sliding windows ride unchecked loads over `xp` —
-// and the last `outLen % 16` cells scalar over the same padded signal.
+// The anchor's width: the zeros ahead of the copied signal, wide enough
+// that a group's lowest window (`FIR_PAD + n - tMax`, `tMax = n + 7` at
+// the interior's front edge) stays inside. The trailing zeros are the
+// same margin behind `FIR_PAD + nb`; the wrapper sizes the buffer
+// `nb + 2 * FIR_PAD` so both margins are the anchor's own.
+const FIR_PAD: i32 = 16;
+
+// The accelerated arm of the FIR core: the walk over the window-anchored
+// copy of the signal — eight output cells per step on four F64x2
+// accumulators, one tap splat feeding all four, the four sliding windows
+// riding unchecked loads over `xp` — and the last `outLen % 8` cells
+// scalar over `a` and `b` directly.
 //
-// The padded signal: `na + nb - 2` zeros, then `b` — cell `m` reads
-// `xp[m + front - t]` for tap `t` (front = na + nb - 2), and the reads
-// landing on `b` are exactly the taps `0 <= m - t < nb`; every other read
-// lands on a padded zero. The tap walk is BOUNDED to the group's
-// contributing range — `t` runs `max(0, n - nb + 1) .. min(na - 1,
-// n + 15)`, the union of the sixteen seats' own tap ranges — never the
-// whole `0..na-1`: a long input against a short signal would otherwise
-// spend a full load+FMA on every padded zero per window.
+// The anchored scratch: `FIR_PAD` zeros, then `b` at `FIR_PAD`, then
+// `FIR_PAD` zeros — `nb + 2 * FIR_PAD` cells. A group's windows sit at
+// `xp[FIR_PAD + n - t]` for its taps `t`, and because the tap range moves
+// with the group (`tMax = n + 7`, `tMin = n - nb + 1` in the interior),
+// every window of every group lands in the same `FIR_PAD - 7 ..
+// FIR_PAD + nb + 6` band around the copy — the reads ride the zeros only
+// where a seat's own tap range has not started or has ended. (The
+// previous spelling padded the whole output length and copied `b` at
+// `na + nb - 2`: the same windows, a whole-signal-length buffer whose
+// every cell outside that band was written once by the zero fill and
+// never read.)
 //
-// THE PAYLOAD LAW — every finite tap rides the fast walk, where a seat
-// outside its own range multiplies the tap into a padded zero. For a
-// finite tap that product is the exact `±0.0` the zero-sign law absorbs
-// (the module header's statement: `x + (+0.0) = x` and `x + (-0.0) = x`
-// for every x, and both zero sums answer `+0.0`), so the bits match the
-// scalar twin. A NON-FINITE tap (`NaN`, `±inf` — `av - av != 0.0` names
-// exactly these) must not meet a padded zero — `NaN * 0.0 = NaN` would
-// poison seats the scalar walk never touches — so that tap rides the
-// scalar active-seat walk: the seats `m` whose own range contains `t`
-// (`max(n, t) <= m <= min(n + 15, t + nb - 1)`), real `b` cells only,
-// straight into `out`. One sub and one compare per tap names the case.
+// The tap walk is BOUNDED to the group's contributing range — `t` runs
+// `max(0, n - nb + 1) .. min(na - 1, n + 7)`, the union of the eight
+// seats' own tap ranges — never the whole `0..na-1`: a long input
+// against a short signal would otherwise spend a full load+FMA on every
+// padded zero per window.
+//
+// THE PAYLOAD LAW — the taps are scanned once per call: any non-finite
+// tap (`NaN`, `±inf` — `av - av != 0.0` names exactly these) sends the
+// whole call down the mixed walk, which tests per tap; an all-finite tap
+// list rides the branch-free group walk. Every finite tap takes the fast
+// path in either walk, where a seat outside its own range multiplies the
+// tap into an anchored zero: that product is the exact `±0.0` the
+// zero-sign law absorbs (the module header's statement: `x + (+0.0) = x`
+// and `x + (-0.0) = x` for every x, and both zero sums answer `+0.0`),
+// so the bits match the scalar twin. A NON-FINITE tap must not meet an
+// anchored zero — `NaN * 0.0 = NaN` would poison seats the scalar walk
+// never touches — so the mixed walk sends it down the scalar active-seat
+// walk: the seats `m` whose own range contains `t`
+// (`max(n, t) <= m <= min(n + 7, t + nb - 1)`), real `b` cells only,
+// straight into `out`.
 //
 // Each lane accumulates its cell's taps in ascending tap order, the
-// reference's own chain; the scalar corrections preserve the order (they
-// replace exactly the taps' terms, in place). Bounds, from the wrapper's
-// lengths (the group runs only where `outLen >= 16`): min window index
-// `front + n - tMax >= front - 15 >= 0` (tMax <= n + 15) or `front + n -
-// (na - 1) = nb - 1 + n >= 0` (tMax = na - 1); max window index
-// `front + (n + 15) - tMin <= front + outLen - 2 = xLen - 3` (tMin = 0)
-// or `front + nb - 1` (tMin = `n - nb + 1`); max store `n + 15 <=
-// outLen - 1` — every window in bounds, the checks dead. The correction
-// walk's reads ride each seat's own active proof (`m - t` in
-// `[0, nb - 1]`, `m <= n + 15 <= outLen - 1`).
+// reference's own chain; the walk's group partition moves no arithmetic
+// (a cell's tap set is inside its group's range in both spellings), and
+// the scalar corrections preserve the order (they replace exactly the
+// taps' terms, in place). Bounds, from the wrapper's lengths (the group
+// runs only where `outLen >= 8`; the scratch is `nb + 2 * FIR_PAD`
+// cells): min window index `FIR_PAD + n - tMax >= FIR_PAD - 7 = 9`
+// (tMax = n + 7) or `FIR_PAD + n - (na - 1) = nb - 1 + n >= 0`
+// (tMax = na - 1); max window index `FIR_PAD + (n + 7) - tMin + 1 <=
+// FIR_PAD + nb + 6 = nb + 22 <= nb + 31` (tMin = `n - nb + 1`) or
+// `FIR_PAD + n + 7 <= nb + 21` (tMin = 0, `n <= nb - 2`) — every window
+// inside the scratch, the checks dead. The copy's stores run
+// `FIR_PAD .. FIR_PAD + nb`; the correction walk's reads ride each
+// seat's own active proof (`m - t` in `[0, nb - 1]`, `m <= n + 7 <=
+// outLen - 1`).
 #[cfg(simd)]
 fn convolveCore(
   mut out: Array[f64],
@@ -475,97 +508,100 @@ fn convolveCore(
   nb: i32,
   outLen: i32,
 ) -> unit {
-  let front = na + nb - 2;
-  // The padded signal's fill: `b` copied at `front`, two lanes per step,
-  // the odd tail scalar (the zeros are the buffer's own initial state).
+  let pad = FIR_PAD;
+  // The anchored fill: `b` copied at `pad`, two lanes per step, the odd
+  // tail scalar (the zeros are the buffer's own initial state).
   let mut i = 0;
   while i + 2 <= nb {
-    xp.storeF64x2Unchecked(front + i, b.loadF64x2Unchecked(i));
+    xp.storeF64x2Unchecked(pad + i, b.loadF64x2Unchecked(i));
     i += 2;
   }
   if i < nb {
-    xp.setUnchecked(front + i, b.getUnchecked(i));
+    xp.setUnchecked(pad + i, b.getUnchecked(i));
+  }
+  // The one-time payload scan: a non-finite tap anywhere sends the whole
+  // call down the mixed walk; the all-finite call (the ordinary one)
+  // never tests per tap.
+  let mut scan = 0;
+  let mut allFinite = true;
+  while scan < na && allFinite {
+    let sv = a.getUnchecked(scan);
+    allFinite = sv - sv == 0.0;
+    scan += 1;
   }
   let zeros = F64x2.splat(0.0);
   let mut n = 0;
-  while n + 16 <= outLen {
-    let base = front + n;
+  while n + 8 <= outLen {
+    let base = pad + n;
     let mut acc0 = zeros;
     let mut acc1 = zeros;
     let mut acc2 = zeros;
     let mut acc3 = zeros;
-    let mut acc4 = zeros;
-    let mut acc5 = zeros;
-    let mut acc6 = zeros;
-    let mut acc7 = zeros;
-    // The group's contributing range: the union of the sixteen seats'
-    // own tap ranges, never wider than the taps that exist.
+    // The group's contributing range: the union of the eight seats' own
+    // tap ranges, never wider than the taps that exist.
     let lo1 = n - nb + 1;
     let tMin = if lo1 < 0 { 0 } else { lo1 };
-    let hi1 = n + 15;
+    let hi1 = n + 7;
     let tMax = if na - 1 < hi1 { na - 1 } else { hi1 };
     let mut t = tMin;
-    while t <= tMax {
-      let av = a.getUnchecked(t);
-      if av - av == 0.0 {
-        // Finite tap: the fast walk — every seat multiplies `av`, the
-        // seats outside their own range meet padded zeros and absorb
-        // them by the zero-sign law.
-        let w = F64x2.splat(av);
+    if allFinite {
+      // Every tap finite: the branch-free group walk — every seat
+      // multiplies each tap, the seats outside their own range meet
+      // anchored zeros and absorb them by the zero-sign law.
+      while t <= tMax {
+        let w = F64x2.splat(a.getUnchecked(t));
         acc0 = acc0 + w * xp.loadF64x2Unchecked(base - t);
         acc1 = acc1 + w * xp.loadF64x2Unchecked(base + 2 - t);
         acc2 = acc2 + w * xp.loadF64x2Unchecked(base + 4 - t);
         acc3 = acc3 + w * xp.loadF64x2Unchecked(base + 6 - t);
-        acc4 = acc4 + w * xp.loadF64x2Unchecked(base + 8 - t);
-        acc5 = acc5 + w * xp.loadF64x2Unchecked(base + 10 - t);
-        acc6 = acc6 + w * xp.loadF64x2Unchecked(base + 12 - t);
-        acc7 = acc7 + w * xp.loadF64x2Unchecked(base + 14 - t);
-      } else {
-        // Non-finite tap: the scalar active-seat walk — only the seats
-        // whose own range contains `t` take the term, real `b` cells
-        // only. The walk lands in `out`, so the accumulators first spill
-        // their partial sums there and re-seed from it after (the seats'
-        // tap chains keep their ascending order: the spilled terms are
-        // exactly the taps below `t`, the walk adds tap `t`, the reload
-        // carries both into the registers for the taps above).
-        out.storeF64x2Unchecked(n, acc0);
-        out.storeF64x2Unchecked(n + 2, acc1);
-        out.storeF64x2Unchecked(n + 4, acc2);
-        out.storeF64x2Unchecked(n + 6, acc3);
-        out.storeF64x2Unchecked(n + 8, acc4);
-        out.storeF64x2Unchecked(n + 10, acc5);
-        out.storeF64x2Unchecked(n + 12, acc6);
-        out.storeF64x2Unchecked(n + 14, acc7);
-        let mut m = t;
-        if m < n {
-          m = n;
-        }
-        let last = t + nb - 1;
-        let mTop = if n + 15 < last { n + 15 } else { last };
-        while m <= mTop {
-          out.setUnchecked(m, out.getUnchecked(m) + av * b.getUnchecked(m - t));
-          m += 1;
-        }
-        acc0 = out.loadF64x2Unchecked(n);
-        acc1 = out.loadF64x2Unchecked(n + 2);
-        acc2 = out.loadF64x2Unchecked(n + 4);
-        acc3 = out.loadF64x2Unchecked(n + 6);
-        acc4 = out.loadF64x2Unchecked(n + 8);
-        acc5 = out.loadF64x2Unchecked(n + 10);
-        acc6 = out.loadF64x2Unchecked(n + 12);
-        acc7 = out.loadF64x2Unchecked(n + 14);
+        t += 1;
       }
-      t += 1;
+    } else {
+      while t <= tMax {
+        let av = a.getUnchecked(t);
+        if av - av == 0.0 {
+          // Finite tap: the fast path — every seat multiplies `av`.
+          let w = F64x2.splat(av);
+          acc0 = acc0 + w * xp.loadF64x2Unchecked(base - t);
+          acc1 = acc1 + w * xp.loadF64x2Unchecked(base + 2 - t);
+          acc2 = acc2 + w * xp.loadF64x2Unchecked(base + 4 - t);
+          acc3 = acc3 + w * xp.loadF64x2Unchecked(base + 6 - t);
+        } else {
+          // Non-finite tap: the scalar active-seat walk — only the
+          // seats whose own range contains `t` take the term, real `b`
+          // cells only. The walk lands in `out`, so the accumulators
+          // first spill their partial sums there and re-seed from it
+          // after (the seats' tap chains keep their ascending order:
+          // the spilled terms are exactly the taps below `t`, the walk
+          // adds tap `t`, the reload carries both into the registers
+          // for the taps above).
+          out.storeF64x2Unchecked(n, acc0);
+          out.storeF64x2Unchecked(n + 2, acc1);
+          out.storeF64x2Unchecked(n + 4, acc2);
+          out.storeF64x2Unchecked(n + 6, acc3);
+          let mut m = t;
+          if m < n {
+            m = n;
+          }
+          let last = t + nb - 1;
+          let mTop = if n + 7 < last { n + 7 } else { last };
+          while m <= mTop {
+            out.setUnchecked(m, out.getUnchecked(m) + av * b.getUnchecked(m - t));
+            m += 1;
+          }
+          acc0 = out.loadF64x2Unchecked(n);
+          acc1 = out.loadF64x2Unchecked(n + 2);
+          acc2 = out.loadF64x2Unchecked(n + 4);
+          acc3 = out.loadF64x2Unchecked(n + 6);
+        }
+        t += 1;
+      }
     }
     out.storeF64x2Unchecked(n, acc0);
     out.storeF64x2Unchecked(n + 2, acc1);
     out.storeF64x2Unchecked(n + 4, acc2);
     out.storeF64x2Unchecked(n + 6, acc3);
-    out.storeF64x2Unchecked(n + 8, acc4);
-    out.storeF64x2Unchecked(n + 10, acc5);
-    out.storeF64x2Unchecked(n + 12, acc6);
-    out.storeF64x2Unchecked(n + 14, acc7);
-    n += 16;
+    n += 8;
   }
   // The scalar rest: per cell, the real taps ascending, reading `b`
   // directly — the skipping walk's own chain.
@@ -894,23 +930,27 @@ pub fn conv2dSameF32(
 /// O(n*m) — the honest baseline the FFT route must beat.
 ///
 /// THE SHAPE LAW: the accelerated arm walks `a` as the taps (one splat
-/// and four windows per tap, sliding through the padded `b`), so the FIR
-/// shape — taps in `a`, the long signal in `b` — is where it wins; a call
-/// whose `a` is the longer array walks the long array per output block
-/// and pays the padded traffic — the same bits, several times the
-/// scalar's wall (the record's fir-reversed row is the honest no-go).
+/// and four windows per tap, sliding over the window-anchored copy of
+/// `b`), so the FIR shape — taps in `a`, the long signal in `b` — is
+/// where it wins; a call whose `a` is the longer array walks the long
+/// array per output block and pays the padded traffic — the same bits,
+/// several times the scalar's wall (the record's fir-reversed row is the
+/// honest no-go).
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the default build walks sixteen output cells per
-///   step on eight `F64x2` accumulators over the zero-padded signal, one
-///   branch per tap sending a non-finite tap value to a scalar
-///   active-seat walk (the FIR core pair's comment carries the walk and
-///   the payload law that keeps every NaN and infinite tap exact); a
-///   `features = []` build answers with the direct skipping walk spelled
-///   scalar. Identical bits under every build, and bit-identical to the
-///   skipping reference. The measured readings live in the numerics
-///   census's convolution rows (`lab/results/numerics-census.json`).
+/// - **Accelerated** — the default build walks eight output cells per
+///   step on four `F64x2` accumulators over the window-anchored copy of
+///   the signal; a one-time finiteness scan over the taps picks the
+///   branch-free group walk for an all-finite tap list and keeps the
+///   per-tap test — sending a non-finite tap value to a scalar
+///   active-seat walk — otherwise (the FIR core pair's comment carries
+///   the walk and the payload law that keeps every NaN and infinite tap
+///   exact); a `features = []` build answers with the direct skipping
+///   walk spelled scalar. Identical bits under every build, and
+///   bit-identical to the skipping reference. The measured readings live
+///   in the numerics census's convolution rows
+///   (`lab/results/numerics-census.json`).
 ///
 /// # Params
 ///
@@ -932,8 +972,13 @@ pub fn convolveF64(a: Array[f64], b: Array[f64]) -> Array[f64] {
     return Array.new();
   }
   let outLen = na + nb - 1;
-  let front = na + nb - 2;
-  let mut xp = firScratch(front + outLen + 1);
+  // The scratch is the window-anchored copy of the signal — `FIR_PAD`
+  // zeros, `b`, `FIR_PAD` zeros — the only cells the group walk's
+  // windows ever reach (the FIR scratch pair's comment carries the
+  // anchor's shape and the bounds that keep every load inside it). A
+  // `features = []` build's scalar walk never touches it: its own
+  // `firScratch` answers the one-cell stand-in.
+  let mut xp = firScratch(nb + 2 * FIR_PAD);
   let mut out: Array[f64] = Array.new(outLen, 0.0);
   convolveCore(out, xp, a, b, na, nb, outLen);
   out
