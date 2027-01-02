@@ -98,6 +98,43 @@ describe("rho --explain, one diagnostic code's manual page", () => {
     );
   });
 
+  it("renders a warning code's page with the same sections (W0005)", () => {
+    const run = rho("--explain", "W0005");
+    assert.equal(run.status, 0, `exit 0, stderr: ${run.stderr}`);
+    const lines = run.stdout.split("\n");
+    assert.equal(
+      lines[0],
+      "W0005 — unknown-build-define",
+      "the warning's own header: the code and the short name",
+    );
+    assert.equal(
+      lines[1],
+      "type checker · family: unknown build-time overrides",
+      "the phase and family line",
+    );
+    const at = (needle) => lines.findIndex((l) => l === needle);
+    assert.notEqual(at("Cause:"), -1, "the cause section");
+    assert.notEqual(at("Fix:"), -1, "the fix section");
+    assert.notEqual(at("Example message:"), -1, "the example section");
+    assert.ok(
+      lines.includes(
+        "  build-time override names 'GIT_HASH', which no constant in this program declares — the value compiles nowhere (W0005); check the spelling (another module's constant is its qualified name) or drop the override",
+      ),
+      "the row's example message prints verbatim, indented",
+    );
+    const repro = at("Reproducer:");
+    assert.notEqual(repro, -1, "the row's reproducer section");
+    assert.deepEqual(
+      lines.slice(repro + 1, repro + 3),
+      ["  const RELEASE: i32 = 0;", "  fn main() -> i32 { RELEASE }"],
+      "the reproducer's two source lines, in order, indented as one block",
+    );
+    assert.ok(
+      lines.includes("More: docs/errors.md#W0005"),
+      "the errors-page anchor closes the page — a warning carries the same More line an error does",
+    );
+  });
+
   it("refuses the bare spelling with the cure, at the usage exit", () => {
     const run = rho("--explain");
     assert.equal(run.status, 2, "the usage exit");
