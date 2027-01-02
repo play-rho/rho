@@ -61,7 +61,7 @@ import {
   ratioOf,
   copyRefKeyFor,
   treeCommit,
-  FLOORS,
+  floorBarFor,
 } from "./schema.mjs";
 import {
   armSources,
@@ -701,8 +701,14 @@ function finalizeContract(record, readings, vecRemarks) {
   // take FAILS on it (the exit law below): an unclassifiable miss is a
   // finding, never a silent pass.
   for (const r of readings) {
-    const floorLaw = FLOORS[r.floor];
-    const holds = r.higherIsBetter ? r.ratio >= floorLaw.value : r.ratio <= floorLaw.value;
+    // The holds face reads the row-resolved bar (`floorBarFor` — the
+    // family's small-array multiple, the dtype's mixed fraction, the
+    // row-declared conversion bar), exactly what `buildContract`'s
+    // verdict and the gate's drift law resolve: a floor judged against
+    // the global value here files nothing on a miss whose bar is the
+    // row's own, and the drift guard reds the unfiled cell.
+    const bar = floorBarFor(r.floor, record.rows[r.row]);
+    const holds = r.higherIsBetter ? r.ratio >= bar : r.ratio <= bar;
     if (holds) continue;
     r.gaps = classifyGaps(record, r);
   }
