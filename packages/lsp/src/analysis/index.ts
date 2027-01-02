@@ -87,9 +87,11 @@ export {
   findTraitDecl,
   formatTraitDecl,
   identifierPrefixAt,
+  ownGenericParamAt,
   signatureForFnDecl,
   type AstContext,
   type LocalBinding,
+  type OwnGenericParam,
 } from "./locals.js";
 export {
   collectVisibleLocals,
