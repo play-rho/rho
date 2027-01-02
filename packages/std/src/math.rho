@@ -3,8 +3,8 @@
 /// /, comparisons and the integer/float casts, and `sqrt` rides the ISA's
 /// own correctly rounded f64.sqrt (the one float function of the classic
 /// set the wasm instruction set carries; the retired software walk
-/// answered identical bits at three orders of magnitude more cost on the
-/// kernel census's transcendental rows). Every other function of the
+/// answered identical bits at 119-319x the cost on the census's
+/// magnitude rows). Every other function of the
 /// classic set (exp, ln, sin, ...) has no wasm instruction, so its port
 /// stays the pure-rho algorithm.
 ///
@@ -358,10 +358,9 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
 /// candidates by their exact residuals, ties to even) answered these same
 /// bits — correctly rounded is correctly rounded, which is what let the
 /// lane arm's f64x2.sqrt instruction stand beside it bit for bit — but
-/// cost the kernel census's transcendental rows three orders of magnitude
-/// per element (the kernels-vector-f64/f32 sqrt rows in
-/// lab/results/perf-census.json), so the walk retired and the function
-/// rides the instruction.
+/// cost the census's magnitude rows 119-319x at the scalar spellings (the
+/// A/B record lab/results/taxw2-hypot-ab.json), so the walk retired and
+/// the function rides the instruction.
 ///
 /// # Example
 ///

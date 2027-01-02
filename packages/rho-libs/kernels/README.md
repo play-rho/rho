@@ -77,7 +77,6 @@ live in the repository's
 | `kernels/convolve` | every dtype row | generic 2-D valid/same/strided convolution and the FIR full convolution |
 | `kernels/quant` | float rows | per-tensor/per-channel int8/uint8 and 8-bit float quantize/dequantize, 4-bit block pack/unpack |
 | `kernels/mixed` | f16/bf16/f8/i8/i16 storage | mixed-precision GEMM and 2-D convolution with wide accumulation and the input format stored back — the float GEMM's walk calls the conversions unit's SIMD lane kernels for its quad loads and output stores, no private conversion |
-| `kernels/mixed` | f16/bf16/f8/i8/i16 storage | mixed-precision GEMM and 2-D convolution with wide accumulation and the input format stored back |
 | `kernels/cmath` | `complex128` / `complex64` | the complex rows' dedicated kernels: copy, conjugate, negate, the real scale, the four-product multiply and multiply-accumulate, and the magnitude/angle pair, bit-identical between the scalar and SIMD lane arms |
 
 ## The generic surface contract
