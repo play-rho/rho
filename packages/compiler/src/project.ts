@@ -2760,6 +2760,14 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
         const boundSpans = new Map<string, Span>();
         patternBindSpans(arm.pattern, boundSpans);
         noteShadowBindings(ctx, [...boundSpans]);
+        // The guard is an expression position like the body, checked with the
+        // arm's bindings in scope — a reference to this module's own fn or
+        // constant inside one must gain the mangled name the same way, or the
+        // merged checker reads the bare name and reports "undefined function"
+        // for the flattened module (the root program's empty prefix never
+        // saw it). An arm binding of the same name shadows the module item
+        // here exactly as it does in the body.
+        if (arm.guard !== undefined) rewriteExpr(arm.guard, ctx, inner);
         rewriteExpr(arm.body, ctx, inner);
       }
       return;
