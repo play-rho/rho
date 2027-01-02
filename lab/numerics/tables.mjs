@@ -289,7 +289,7 @@ function equalityText(equality) {
 function threadsTable(entries) {
   const lines = [];
   lines.push(
-    "| row | bulk size (threshold cells) | copy-free pooled vs serial (v8; no bar — lower is better) | copying pool vs serial (v8; no bar — lower is better) | copy-free vs copying pool (v8) | equality (the bit-for-bit law) | verdict |",
+    "| row | bulk size (threshold cells) | copy-free pooled vs serial (v8; no bar — lower is better) | copying pool vs serial (v8; no bar — lower is better) | copy-free vs copying pool (v8) | equality (bit-for-bit) | verdict |",
   );
   lines.push("| --- | --- | --- | --- | --- | --- | --- |");
   const engineNotes = new Set();
@@ -299,7 +299,7 @@ function threadsTable(entries) {
       const r = entry.ratios ?? {};
       if (entry.engineNote) engineNotes.add(entry.engineNote);
       lines.push(
-        `| ${id} | ${sizeKey}${threshold} | ${ratioText({ ratio: r.sharedVsSerial })} | ${ratioText({ ratio: r.copyingVsSerial })} | ${ratioText({ ratio: r.sharedVsCopying })} | ${equalityText(entry.equality ?? {})} | no promise floor (section 20 holds the wired thresholds and the bit-for-bit equality law instead) |`,
+        `| ${id} | ${sizeKey}${threshold} | ${ratioText({ ratio: r.sharedVsSerial })} | ${ratioText({ ratio: r.copyingVsSerial })} | ${ratioText({ ratio: r.sharedVsCopying })} | ${equalityText(entry.equality ?? {})} | no promise floor (section 20 holds the wired thresholds and the bit-for-bit equality check instead) |`,
       );
     }
   }

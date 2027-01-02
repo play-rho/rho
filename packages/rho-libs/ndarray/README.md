@@ -995,9 +995,9 @@ The census record carries no rows for this area — nothing is measured here, so
 
 ### the threads path
 
-| row | bulk size (threshold cells) | copy-free pooled vs serial (v8; no bar — lower is better) | copying pool vs serial (v8; no bar — lower is better) | copy-free vs copying pool (v8) | equality (the bit-for-bit law) | verdict |
+| row | bulk size (threshold cells) | copy-free pooled vs serial (v8; no bar — lower is better) | copying pool vs serial (v8; no bar — lower is better) | copy-free vs copying pool (v8) | equality (bit-for-bit) | verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| ndarray/numeric.axpyShared-f32 | n=131072 (threshold 131072 cells) | 0.940x | 6.53x | 0.144x | serial = pooled bit for bit; copying: the shared arms' one checksum; refill re-proven at the config's rep count | no promise floor (section 20 holds the wired thresholds and the bit-for-bit equality law instead) |
+| ndarray/numeric.axpyShared-f32 | n=131072 (threshold 131072 cells) | 0.940x | 6.53x | 0.144x | serial = pooled bit for bit; copying: the shared arms' one checksum; refill re-proven at the config's rep count | no promise floor (section 20 holds the wired thresholds and the bit-for-bit equality check instead) |
 
 V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine-matrix.md's threads row); the threads tier's readings are V8-row facts
 
