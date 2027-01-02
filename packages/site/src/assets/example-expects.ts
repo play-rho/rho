@@ -41,6 +41,7 @@ export const EXAMPLE_RUNS: Readonly<Record<string, ExampleRun>> = {
   "dynamic-dispatch.rho": { stdout: "dispatched areas and shades: 125\n", stderr: "", exit: 0 },
   "value-structs.rho": { stdout: "105 140\n40 1\nanswer: 32327\n", stderr: "", exit: 0 },
   "fixed-arrays.rho": { stdout: "1 2 3\n295 4\n", stderr: "", exit: 0 },
+  "const-generics.rho": { stdout: "box-3: 4.00 6.00 8.00 10.00 12.00 14.00 \ntri-5: 6.00 8.00 10.00 12.00 \n2x3 transposed:\n[1.0 4.0]\n[2.0 5.0]\n[3.0 6.0]\n", stderr: "", exit: 0 },
   "tuples-and-operators.rho": { stdout: "units 3, label 4, prices 48\nmoved (11, 22), equal to (11, 22): true\nz has |z| 5.0, arg 0.9272952180016122\nz * conj(z) = 25.0 + 0.0i\n", stderr: "", exit: 0 },
   "eq-cmp.rho": { stdout: "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nSome(75)\ntrue\nthe probed circle's area: 75\n", stderr: "", exit: 0 },
   "show-trait.rho": { stdout: "Tree { label: \"root\", kids: [Tree { label: \"in\", kids: [] }, Tree { label: \"out\", kids: [Tree { label: \"end\", kids: [] }] }] }\nroot\n[\"in\", \"out\"]\n36.5F\n-40.0F\nthe root carries 2 kids\n", stderr: "", exit: 0 },

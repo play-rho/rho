@@ -531,13 +531,7 @@ pub fn writeFile(path: string, data: Bytes) -> Result[i32, io.IoError] {
   let mut f = openWrite(path)?;
   let r = io.writeAll[File](f, data);
   let closed = f.close();
-  match r {
-    Ok(_) => match closed {
-      Ok(_) => Ok(data.len()),
-      Err(e) => Err(e),
-    },
-    Err(e) => Err(e),
-  }
+  r.andThen(fn(_) => closed).map(fn(_) => data.len())
 }
 
 /// Append every byte of `data` to `path` (create if missing), answering
@@ -546,13 +540,7 @@ pub fn appendFile(path: string, data: Bytes) -> Result[i32, io.IoError] {
   let mut f = openAppend(path)?;
   let r = io.writeAll[File](f, data);
   let closed = f.close();
-  match r {
-    Ok(_) => match closed {
-      Ok(_) => Ok(data.len()),
-      Err(e) => Err(e),
-    },
-    Err(e) => Err(e),
-  }
+  r.andThen(fn(_) => closed).map(fn(_) => data.len())
 }
 
 /// The handle's own surface: `flush` pushes the write stage down and

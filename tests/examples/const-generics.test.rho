@@ -1,0 +1,128 @@
+// title: examples — const generics: one body at every width
+//
+// In-code pin for the const-generics example: each suite check replicates
+// the example's computation and holds it to the exact value the example
+// answers (and, where it prints, the exact lines it writes).
+
+import "std/test";
+
+// --- const-generics.rho: one window-sum body at every spelled width ---
+
+fn windowSum[const N: i32](w: [f64; N]) -> f64 {
+  let mut s = 0.0;
+  for v in w {
+    s += v;
+  }
+  s
+}
+
+fn smooth[const N: i32](signal: Array[f64], w: [f64; N]) -> Array[f64] {
+  let n = signal.len();
+  let mut out = Array.new(n - N + 1, 0.0);
+  for i in 0..=n - N {
+    let mut acc = 0.0;
+    for k, wk in w {
+      acc += wk * signal[i + k];
+    }
+    out.set(i, acc / windowSum[N](w));
+  }
+  out
+}
+
+struct Mat[const R: i32, const C: i32] {
+  d: Array[f64],
+}
+
+impl Mat[R, C] {
+  fn at(self, r: i32, c: i32) -> f64 {
+    self.d[r * C + c]
+  }
+
+  fn transpose(self) -> Mat[C, R] {
+    let mut t = Mat[C, R] { d: Array.new(R * C, 0.0) };
+    for r in 0..R {
+      for c in 0..C {
+        t.d[c * R + r] = self.at(r, c);
+      }
+    }
+    t
+  }
+}
+
+fn fixed2(v: f64) -> string {
+  "${v:.2}"
+}
+
+fn fixed1(v: f64) -> string {
+  "${v:.1}"
+}
+
+fn smoothLines(signal: Array[f64], w: [f64; 3], w5: [f64; 5]) -> string {
+  let mut out = "box-3: ";
+  for v in smooth[3](signal, w) {
+    out += "${fixed2(v)} ";
+  }
+  out += "\ntri-5: ";
+  for v in smooth[5](signal, w5) {
+    out += "${fixed2(v)} ";
+  }
+  out
+}
+
+fn transposeLines() -> string {
+  let m = Mat[2, 3] { d: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] };
+  let t = m.transpose();
+  let mut out = "2x3 transposed:";
+  for r in 0..3 {
+    out += "\n[";
+    for c in 0..2 {
+      if c > 0 {
+        out += " ";
+      }
+      out += "${fixed1(t.at(r, c))}";
+    }
+    out += "]";
+  }
+  out
+}
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  s.eq("windowSum instantiates at 3", 6.0, windowSum[3]([1.0, 2.0, 3.0]));
+  s.eq("windowSum instantiates at 5", 15.0, windowSum[5]([1.0, 2.0, 3.0, 4.0, 5.0]));
+
+  let signal: Array[f64] = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0];
+  let box3: [f64; 3] = [1.0, 1.0, 1.0];
+  let tri5: [f64; 5] = [1.0, 2.0, 3.0, 2.0, 1.0];
+
+  let box = smooth[3](signal, box3);
+  s.eq("the width-3 smoother answers one window per start", 6, box.len());
+  s.approx("the box-3 mean rides every window", 6.0, box[1]);
+  s.approx("the first window's mean", 4.0, box[0]);
+  s.approx("the last window's mean", 14.0, box[5]);
+
+  let tri = smooth[5](signal, tri5);
+  s.eq("the width-5 smoother answers four windows", 4, tri.len());
+  s.approx("the weighted mean of the first five", 6.0, tri[0]);
+  s.approx("the weighted mean of the last five", 12.0, tri[3]);
+
+  s.eq(
+    "the smoother's printed lines",
+    "box-3: 4.00 6.00 8.00 10.00 12.00 14.00 \ntri-5: 6.00 8.00 10.00 12.00 ",
+    smoothLines(signal, box3, tri5),
+  );
+
+  let m = Mat[2, 3] { d: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] };
+  let t = m.transpose();
+  s.approx("the transpose moves the first row's lead to the first column", 1.0, t.at(0, 0));
+  s.approx("the transpose moves the last element", 6.0, t.at(2, 1));
+  s.eq(
+    "the transpose's printed lines",
+    "2x3 transposed:\n[1.0 4.0]\n[2.0 5.0]\n[3.0 6.0]",
+    transposeLines(),
+  );
+
+  println(s.report());
+  s.exitCode()
+}
