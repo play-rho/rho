@@ -1,0 +1,79 @@
+{
+  "date": "2027-01-02",
+  "takenAt": "2027-01-02T09:37:14.041Z",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64 25.2.0",
+    "load_1m_at_start": "0.94",
+    "load_1m_at_end": "0.94",
+    "quiet_bar_load_1m": 1.5,
+    "note": "The quiet-window law: absolute walls are quiet-window numbers only when the start load reads under 1.5 and the calibration verdict is healthy; a start load at or above the bar names itself here and only within-record ratios are claims."
+  },
+  "method": "One lever (the bounds cure: the facts build-loop exact length, route A's numeric negative-coefficient contributor, the creation-call births), two compiler builds: before = the pre-cure dist (--base), cured = the tree's own dist. 3 interleaved warm-ups, then the MIN of 9 wall-clock runs per arm, arms alternating inside the pass, churn-guarded (3 further interleaved runs, min within 1.5x); one timed run = one main() = the full kernel + checksum line. Both arms print the same golden checksum (the strict-chain contract) and run leak-free.",
+  "checksum": "4483884111405158",
+  "checksum_golden": "4483884111405158",
+  "modules": {
+    "before_bytes": 10425,
+    "cured_bytes": 8009,
+    "before_live_objects": 0,
+    "cured_live_objects": 0
+  },
+  "calibration": {
+    "observedMs": 6.998792000000002,
+    "referenceMs": 8,
+    "ratio": 0.8748490000000002,
+    "verdict": "healthy"
+  },
+  "arms": {
+    "before": {
+      "ms": 31.42704200000003,
+      "guard": {
+        "min": 31.42704200000003,
+        "reMin": 31.47287500000016,
+        "ok": true,
+        "max": 32.60133399999995,
+        "all": [
+          32.6,
+          31.47,
+          31.56,
+          31.53,
+          31.43,
+          31.43,
+          31.45,
+          31.5,
+          31.45
+        ]
+      },
+      "bytes": 10425
+    },
+    "cured": {
+      "ms": 10.887249999999995,
+      "guard": {
+        "min": 10.887249999999995,
+        "reMin": 10.90625,
+        "ok": true,
+        "max": 11.152540999999928,
+        "all": [
+          11.15,
+          10.92,
+          10.93,
+          10.89,
+          10.97,
+          10.96,
+          10.89,
+          10.89,
+          10.89
+        ]
+      },
+      "bytes": 8009
+    }
+  },
+  "ratio_cured_over_before": 0.34642935851232787,
+  "committed_anchors": {
+    "devirt_kernels_2026_12_19_rho_ms": 12.23,
+    "baseline_2026_12_21_rho_ms": 12.53,
+    "rust_2026_12_21_ms": 21.25,
+    "fresh_quiet_skeleton_2027_01_02_rho_ms": 31.62
+  }
+}

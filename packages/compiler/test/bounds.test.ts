@@ -694,9 +694,8 @@ describe("bounds: range-analysis elision", () => {
 });
 
 describe("bounds: interval analysis (proven shapes)", () => {
-  it("affine offsets over one induction elide (j - 1, k + 1)", () => {
-    const result = compile(
-      `fn main() -> i32 {
+  it("affine offsets over one induction elide (j - 1, k + 1)", async () => {
+    const source = `fn main() -> i32 {
         let n = 8;
         let mut a: Array[i32] = Array.new();
         let mut i = 0;
@@ -717,16 +716,23 @@ describe("bounds: interval analysis (proven shapes)", () => {
           k += 1;
         }
         s + t
-      }`,
-    );
+      }`;
+    const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
-    // The offset gets are the named residue class (the affine-offset
-    // details in spec/internals/optimization-ir.md's capability
-    // accounting): the substrate's rename gate refuses the j - 1 and
-    // k + 1 spellings and the sites keep their checks.
-    assert.ok(!names.includes("rho_array_get_unchecked_b"), "nothing renames yet (the named affine-offset residue)");
-    assert.ok(names.includes("rho_array_get_b"), "the offset gets keep their checks");
+    // The offset spelling elides once the receiver's length ties the loop
+    // bound: the build-law fact pins len(a) to the build bound, the j
+    // loop's condition reads the SAME value, and route A's composition
+    // carries the constant offset (j - 1 bottoms at 0). The k loop's
+    // bound sits a step below the build value, and constprop folds
+    // `n - 1` into a distinct plain constant — the tie's value identity
+    // and the len-word-under spelling are both gone, so the k + 1 site
+    // keeps its check (the conservative direction; the untied
+    // parameter-bounded faces keep theirs for the same reason).
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "the tied offset get elides under the build-law tie");
+    assert.ok(names.includes("rho_array_get_b"), "the untied offset get keeps its check");
+    const value = await runMain(source);
+    assert.equal(value, 98, "a[0..6] + a[1..7] at the exact checked-spelling value");
   });
 
   it("a build loop's law carries to a later loop over the same bound", () => {
@@ -2419,21 +2425,24 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     return BigInt(digits).toString();
   }
 
-  it("fir.rho: the presized fills rename, the tap loop's offset gets keep their checks", () => {
+  it("fir.rho: the presized fills rename and the tap loop's gets rename under the build-law tie", () => {
     const result = compile(readKernel("fir"), { path: "fir.rho" });
     assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
     const counts = renamedCounts(result.ir!);
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     console.log(`[interval payoff] fir.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
-    // The tap loop's two hot gets (cs.get(k2), xs.get(idx - k2)) ride
-    // affine offsets over their inductions — the affine-offset class of the
-    // named residue (spec/internals/optimization-ir.md's capability
-    // accounting): the substrate's rename gate refuses those spellings and
-    // the checks stay. The perf12 computed-fill pre-sizing pass still
-    // rewrites BOTH fill loops into element stores (five per fill: the LCG
-    // group's four copies plus the tail's) — ten renamed set sites, the
-    // whole recorded payoff.
-    assert.equal(counts.get("rho_array_get_unchecked_b"), undefined, "the tap loop's offset gets keep their checks (the named affine-offset residue)");
+    // The tap loop's two hot gets (cs.get(k2), xs.get(idx - k2)) elide
+    // under the build-law tie: xs's and cs's lengths pin to their build
+    // bounds (total and the folded taps constant), the outer loop ties
+    // directly, and the inner walk's negative-coefficient contributor
+    // composes its exact numeric interval — the strict serial chain
+    // keeps its order and the unroll clones the renamed sites into the
+    // 32-tap walk (64 renamed get sites). The perf12 computed-fill
+    // pre-sizing pass still rewrites BOTH fill loops into element stores
+    // (five per fill: the LCG group's four copies plus the tail's) — ten
+    // renamed set sites. The wall this carries is lab/results/
+    // firwall-ab.json's (the 2.5x FIR regression's cure).
+    assert.equal(counts.get("rho_array_get_unchecked_b"), 64, "the unrolled tap walk's 32 gets, both receivers, all renamed");
     assert.equal(counts.get("rho_array_set_unchecked_b"), 10, "both presized fills: five stores each (LCG group x4 + tail)");
   });
 
@@ -2716,13 +2725,17 @@ describe("bounds: refusal edges (shapes no length-tied proof may call in range)"
     // write the receiver's length, and the not-length-tied bound rides the
     // one-time route-B prelude — the guard keeps the trap parity and the
     // bare-counter sites rename (the re-pointed accounting in
-    // spec/internals/optimization-ir.md).
+    // spec/internals/optimization-ir.md). The trailing push voids the
+    // build-law length fact (a clean build loop over this same bound
+    // elides outright under route A — the build-law pins), so the
+    // prelude stays the answering route on the shape the pin names.
     const result = compile(`fn apply(f: (i32) -> i32, x: i32) -> i32 { f(x) }
 fn id0(x: i32) -> i32 { x }
 fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
+  xs.push(99);
   let mut s = 0;
   let mut j = 0;
   while j < 10 {
@@ -2742,12 +2755,16 @@ fn main() -> i32 {
     // route-B prelude and the sites rename under it. The compiled program
     // traps exactly where the checked spelling traps — the prelude's
     // record-parity pins (oir-bounds.test.ts, the traps block below) hold
-    // that law on the neighboring shapes.
+    // that law on the neighboring shapes. The trailing push voids the
+    // build-law length fact (a clean build loop over this same bound
+    // elides outright under route A — the build-law pins), so the
+    // prelude stays the answering route on the shape the pin names.
     const result = compile(`struct P { x: i32, y: i32 }
 fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
+  xs.push(99);
   let mut s = 0;
   let mut j = 0;
   while j < 10 {
@@ -2812,11 +2829,15 @@ fn main() -> i32 {
     // the rebind, xs's own), so a rebind to a shorter object traps at the
     // guard exactly where the checked spelling's first out-of-range read
     // would — the honesty moves from the killed law to the live guard, and
-    // both loops' bare-counter sites rename under their guards.
+    // both loops' bare-counter sites rename under their guards. The
+    // trailing push voids xs's build-law length fact (a clean build loop
+    // elides outright under route A — the build-law pins), so both loops
+    // spell their own guards on the shape the pin names.
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
+  xs.push(99);
   let mut ys: Array[i32] = Array.new();
   ys.push(1);
   let mut s = 0;
@@ -2895,7 +2916,9 @@ fn main() -> i32 {
 
   it("a foreign length read in the body prices into the prelude", () => {
     // ys never earns a build law (a push with no build loop), so ys.len()
-    // inside the tracked loop is a length read of a foreign list. The
+    // inside the tracked loop is a length read of a foreign list, and the
+    // trailing push voids xs's own build-law fact (a clean build loop
+    // elides outright under route A — the build-law pins). The
     // substrate's route-B prelude is the honesty keeper: the guard reads
     // the tracked receiver's length at loop entry (ys's length read is
     // body-side scalar arithmetic and changes no length), the bare-counter
@@ -2905,6 +2928,7 @@ fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
+  xs.push(99);
   let mut ys: Array[i32] = Array.new();
   ys.push(1);
   ys.push(2);
@@ -2925,11 +2949,15 @@ fn main() -> i32 {
   it("the guarded shapes still compute the right values at run time", async () => {
     // A prelude-guarded loop must not just rename but stay correct: the
     // fn-value call rides the guard AND runs the reads for real, in range
-    // and at the same value the checked spelling answers.
+    // and at the same value the checked spelling answers. The trailing
+    // push voids the build-law length fact (a clean build loop over this
+    // same bound elides outright under route A — the build-law pins), so
+    // the guard is the answering route on the shape the pin names.
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = Array.new();
   let mut i = 0;
   while i < 10 { xs.push(i); i += 1; }
+  xs.push(99);
   let mut s = 0;
   let mut j = 0;
   while j < 10 {

@@ -3774,6 +3774,34 @@
         ]
       },
       "note": "the parameter-bounded loop's seed-slot chain A/B: the copywin window (dst[k]=src[i] with both counters walking one seed) prices the checked-over-cured ratio, the sort plain twin prices the honest prelude on the census sort row's own loop shape, and the walk shape is the control where the elimination already holds \u2014 the lever law keeps the off state compilable beside the shipped tree"
+    },
+    {
+      "record": "firwall-ab.json",
+      "kind": "absolute",
+      "harness": "lab/firwall-ab.mjs",
+      "engines": "the FIR bounds-cure A/B (oir/facts.ts's build-loop exact length + oir/bounds.ts route A's numeric negative-coefficient contributor + the birth chase's creation-call births, against the pre-cure master dist passed with --base): the filter loop's min-of-9 interleaved arms, one timed run = one main() = the full kernel + the golden checksum line, both arms printing the same checksum the strict-chain contract pins",
+      "retake": {
+        "command": [
+          "node",
+          "lab/firwall-ab.mjs",
+          "--base",
+          "{base}",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/firwall-ab.json",
+        "inputs": [
+          "lab/kernels/",
+          "lab/firwall-ab.mjs"
+        ],
+        "headlines": [
+          "arms.before.ms",
+          "arms.cured.ms",
+          "ratio_cured_over_before"
+        ]
+      },
+      "note": "the FIR kernel's 2.5x-class wall cure: the 2026-12-29 substrate flip lost the legacy pass's build-loop length law, the tap walk's 64 checks materialized and the hot loop read 31.6ms against the 12.2-12.8ms the December records hold; the cure renames both hot gets (the strict chain untouched, the golden checksum bit-identical) and the record's quiet-window A/B carries the before/cured walls with the calibration and the load named \u2014 the devirt-kernels.json row's own refresh stays the walls-retake machinery's quiet-window decision; the before arm names the pre-cure compiler build (worktrees/firbase/packages/compiler/dist, the master-identical detached worktree at the lane's base commit) \u2014 that build is the lever's off state, and its absence at a future retake is the retake's own rebuild step (worktree add --detach at the base commit, node_modules symlinked, the compiler filter built)"
     }
   ],
   "currency": {
