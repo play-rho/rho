@@ -387,6 +387,7 @@ export function oirBoundsElision(
   module: IrModule,
   analyses?: AnalysisCache,
   preludesEnabled = true,
+  seedPreludesEnabled = true,
 ): OirBoundsResult {
   const result: OirBoundsResult = {
     renamed: 0,
@@ -427,7 +428,7 @@ export function oirBoundsElision(
       result.bailedFuncs++;
       continue;
     }
-    const preludes = analyzeAndRewrite(form, fn, facts, fnByName, userFns, result, preludesEnabled);
+    const preludes = analyzeAndRewrite(form, fn, facts, fnByName, userFns, result, preludesEnabled, seedPreludesEnabled);
     const leg = legalizeOir(fn, form);
     // The adoption gate (the constprop adoption's own law): the legalized
     // table replaces the function's own wholesale, and its declared slot
@@ -565,6 +566,7 @@ function analyzeAndRewrite(
   userFns: Set<string>,
   result: OirBoundsResult,
   preludesEnabled = true,
+  seedPreludesEnabled = true,
 ): PreludeSpec[] {
   const tree = loopTreeOf(oir);
   const preludes = new Map<number, PreludeSpec>();
@@ -1335,17 +1337,29 @@ function analyzeAndRewrite(
     return spec;
   };
 
+  /** The refusal trace (`RHO_BOUNDS_DUMP=2`): the one-time chain's own
+   * why-not line per loop, naming the frame's refusal site. The
+   * conservative refusals are the pass's daily bread; the trace names
+   * them without changing any decision. */
+  const dumpRefusal = (loop: OirLoop, reason: string): undefined => {
+    if (boundsEnvValue("RHO_BOUNDS_DUMP") === "2") {
+      console.error(`[bounds-dump] prelude-refuse ${fn.name} loop b${loop.header.id} at ${reason}`);
+    }
+    return undefined;
+  };
+
+
   const computePrelude = (loop: OirLoop): PreludeSpec | undefined => {
     const rec = inductionOfLoop(loop);
-    if (rec === undefined) return undefined;
+    if (rec === undefined) return dumpRefusal(loop, "no-counting-record");
     // The shape the exact trap law needs: ascending, step +1 on natural
     // latches only (a `continue` can skip the accesses mid-iteration), no
     // break out, no return inside, and the seed exactly 0 — the canonical
     // counting loop, where the first out-of-range index is provably the
     // receiver's length itself.
-    if (!rec.ascending || rec.step !== 1) return undefined;
-    if (loop.brkEdges.length > 0) return undefined;
-    if (loop.latchEdges.some((e) => e.flow !== "latch")) return undefined;
+    if (!rec.ascending || rec.step !== 1) return dumpRefusal(loop, "not-ascending-step-1");
+    if (loop.brkEdges.length > 0) return dumpRefusal(loop, "break-out");
+    if (loop.latchEdges.some((e) => e.flow !== "latch")) return dumpRefusal(loop, "unnatural-latch");
     // The bound's length tie: route A's own territory (the tie governs the
     // tied receiver's windows directly), and — the mixed window — the
     // one-time prelude's bound for every OTHER receiver the frame walks:
@@ -1384,16 +1398,16 @@ function analyzeAndRewrite(
         boundLen = { recvSlot: boundTieRoot.slot, lenKind: isSliceRow(boundTieRoot) ? "groupGet" : "call", dist: boundTieDist };
       } else {
         const rf = rangeForm(boundRoot);
-        if (rf === undefined) return undefined;
+        if (rf === undefined) return dumpRefusal(loop, "cp1401");
         const c = formNumeric(rf.lo);
-        if (c === undefined || formNumeric(rf.hi) !== c) return undefined;
+        if (c === undefined || formNumeric(rf.hi) !== c) return dumpRefusal(loop, "cp1403");
         boundConst = c;
       }
     } else {
       const def = boundRoot.kind === "instr" ? boundRoot.instr : undefined;
       if (def !== undefined && def.raw.k === "const" && (def.raw.wasm === "i32" || def.raw.wasm === "i64")) {
         const c = Number(def.raw.value);
-        if (!Number.isSafeInteger(c) || c < I32_MIN || c > I32_MAX) return undefined;
+        if (!Number.isSafeInteger(c) || c < I32_MIN || c > I32_MAX) return dumpRefusal(loop, "cp1410");
         boundConst = c;
       } else {
         boundSlot = boundRoot.slot;
@@ -1407,9 +1421,9 @@ function analyzeAndRewrite(
     if (boundTieRoot !== undefined) {
       const tieBlock = defBlockOf(boundTieRoot);
       if (tieBlock !== undefined && (tree.inConditionRegion(loop, tieBlock) || tree.inBodyFrame(loop, tieBlock))) {
-        return undefined;
+        return dumpRefusal(loop, "cp:1412");
       }
-      if (!lengthStable([loop], [boundTieRoot], new Set([boundTieRoot.slot]), undefined, undefined, loop.header)) return undefined;
+      if (!lengthStable([loop], [boundTieRoot], new Set([boundTieRoot.slot]), undefined, undefined, loop.header)) return dumpRefusal(loop, "cp1426");
     }
     // The seed: the range the loop tree states, numeric both ends and
     // nonnegative — zero is the bare counting loop; a positive constant
@@ -1417,35 +1431,102 @@ function analyzeAndRewrite(
     // chain spells exactly (the first out-of-range index is `max(s, len)`).
     // A negative seed refuses: the checked spelling's first access traps
     // on the negative index, a record the length-vs-bound chain cannot
-    // name. A non-numeric seed refuses (the seed's row read at the splice
-    // point would have to join the splice-point law — conservative).
+    // name. A non-numeric seed rides the INVARIANT-SEED chain (the
+    // seed-slot cure): when the seed's value is one row the splice point
+    // holds — its root defined outside the loop (a parameter, or a def
+    // whose dominance precedes the while) — the chain reads the row once
+    // and spells the same `max(seed, len)` decision at runtime, the
+    // negative regime included (the checked spelling's first access traps
+    // on the seed itself; the chain names exactly that record). A seed
+    // whose root lives inside the loop's iteration keeps the refusal —
+    // no row at the splice point holds it.
     const enterArg = loop.enterEdge.args[rec.index];
-    if (enterArg === undefined) return undefined;
+    if (enterArg === undefined) return dumpRefusal(loop, "cp1444");
     const seedRange = rangeForm(enterArg);
-    if (seedRange === undefined) return undefined;
-    const seedLo = formNumeric(seedRange.lo);
-    const seedHi = formNumeric(seedRange.hi);
-    if (seedLo === undefined || seedHi === undefined || seedHi !== seedLo) return undefined;
-    if (seedLo < 0 || seedLo > I32_MAX) return undefined;
-    const seedConst = seedLo;
+    let seedConst: number | undefined;
+    let seedSlot: number | undefined;
+    if (seedRange !== undefined) {
+      const seedLo = formNumeric(seedRange.lo);
+      const seedHi = formNumeric(seedRange.hi);
+      if (seedLo !== undefined && seedHi !== undefined && seedHi === seedLo && seedLo >= 0 && seedLo <= I32_MAX) {
+        seedConst = seedLo;
+      }
+    }
+    if (seedConst === undefined && seedPreludesEnabled) {
+      const seedRoot = rootValue(enterArg);
+      const seedBlock = defBlockOf(seedRoot);
+      if (seedBlock === undefined || !(tree.inConditionRegion(loop, seedBlock) || tree.inBodyFrame(loop, seedBlock))) {
+        seedSlot = seedRoot.slot;
+      }
+    }
+    // The seed must be pinned one way or the other: a constant the chain
+    // spells, or a row the splice point holds. A non-constant seed whose
+    // row the chain cannot name (the lever off, or the root inside the
+    // loop's iteration) refuses — a seed-0 chain spelled against it would
+    // name the wrong first-trap record.
+    if (seedConst === undefined && seedSlot === undefined) return dumpRefusal(loop, "seed-unpinned");
     // The condition's own affine offset must be zero (the bare `i < n`
     // spelling) — the trap record's index word is then the length itself.
-    if (rec.offset !== 0) return undefined;
+    if (rec.offset !== 0) return dumpRefusal(loop, "cp1464");
+    // The twin counters: the loop's OTHER carried values that step exactly
+    // +1 on every natural latch and seed from the SAME value the primary
+    // seeds from — the second receiver's own counter (`dst[k] = src[i]`,
+    // both walking lo). Lockstep by construction: every counter holds
+    // `seed + t` at iteration `t`, so one chain prices every receiver's
+    // window, the first-trap ordering by the lengths (equal indexes at
+    // equal iterations, the tie body-first) exactly the checked spelling's.
+    const indParam = loop.header.params[rec.index]!;
+    const twins: OirValue[] = [];
+    if (seedPreludesEnabled) {
+      const indEnter = loop.enterEdge.args[rec.index]!;
+      const indSeedRoot = rootValue(indEnter);
+      for (let pi = 0; pi < loop.header.params.length; pi++) {
+        if (pi === rec.index) continue;
+        const v = loop.header.params[pi]!;
+        let uniform = true;
+        for (const latch of loop.latchEdges) {
+          const arg = latch.args[pi];
+          if (arg === undefined) {
+            uniform = false;
+            break;
+          }
+          const def = arg.kind === "instr" ? arg.instr : undefined;
+          if (def === undefined || def.raw.k !== "binop" || def.raw.op !== "add") {
+            uniform = false;
+            break;
+          }
+          const other = def.operands[0] === v ? def.operands[1] : def.operands[1] === v ? def.operands[0] : undefined;
+          if (other === undefined || exactNumericOf(other, 0) !== 1) {
+            uniform = false;
+            break;
+          }
+        }
+        if (!uniform) continue;
+        const twinEnter = loop.enterEdge.args[pi];
+        if (twinEnter === undefined || rootValue(twinEnter) !== indSeedRoot) continue;
+        twins.push(v);
+      }
+    }
 
     // The frame scan: every element access on the loop's receivers with a
-    // bare pre-step index (or the compound `base + counter` window) in the
-    // direct body chain, no other calls but the safe ones, no returns, no
-    // indirect calls.
+    // bare pre-step index (on the induction or one of its +1 twins — the
+    // twin counters share the seed) or the compound `base + counter`
+    // window, in the direct body chain, no other calls but the safe ones,
+    // no returns, no indirect calls.
     interface FrameAccess {
       site: AccessSite | SliceGroupMatch;
       recv: OirValue;
       spanStart: number;
       order: number;
-      /** The window the access rides: `"bare"` for the counter alone, a
+      /** The window the access rides: `"bare"` for a counter alone, a
        * GridWin for the compound and strided-grid members. One receiver's
-       * accesses must share one grid — the same (base, scale, stride,
-       * width) with consecutive grid positions — a mixed frame refuses. */
+       * accesses must share one counter (the bare shape names it) or one
+       * grid — the same (base, scale, stride, width) with consecutive grid
+       * positions — a mixed frame refuses. */
       win: GridWin | "bare";
+      /** The bare window's counter: undefined for the loop's own
+       * induction, the twin value when the access walks a twin. */
+      counter?: OirValue;
       /** The access window's width in len-word units (the high side's
        * `lenWord - width + 1` threshold): 1 for a scalar access, the
        * group's high-side distance for a check group. */
@@ -1454,7 +1535,7 @@ function analyzeAndRewrite(
     const frameAccesses: FrameAccess[] = [];
     const bodyChainIds = new Set(loop.bodyChain.map((b) => b.id));
     const frame = tree.bodyFrameSets.find(([l]) => l === loop);
-    if (frame === undefined) return undefined;
+    if (frame === undefined) return dumpRefusal(loop, "cp1532");
     const blockById = new Map(oir.blocks.map((b) => [b.id, b] as const));
     // The slice check groups' trap arms: their `__rho_trap` calls are the
     // checks' own machinery (deleted with the group when the proof holds,
@@ -1466,6 +1547,16 @@ function analyzeAndRewrite(
       const group = matchSliceGroup(b);
       if (group !== undefined) trapArms.add(group.thenEdge.succ.id);
     }
+    /** The access's window against the frame's counters: bare on the
+     * induction, bare on a named twin, or the compound/grid shape. */
+    const frameWindowOf = (index: OirValue): { win: GridWin | "bare"; counter?: OirValue } | undefined => {
+      const primary = windowOf(index, loop, indParam);
+      if (primary !== undefined) return { win: primary };
+      for (const t of twins) {
+        if (windowOf(index, loop, t) === "bare") return { win: "bare", counter: t };
+      }
+      return dumpRefusal(loop, "window-unpriced");
+    };
     let orderCounter = 0;
     for (const id of frame[1]) {
       // The loop's own exit runs after the accesses: its effects are
@@ -1477,55 +1568,58 @@ function analyzeAndRewrite(
       for (const s of block.instrs) {
         if (s.dead) continue;
         const raw = s.raw;
-        if (raw.k === "return") return undefined;
-        if (raw.k === "callIndirect") return undefined;
+        if (raw.k === "return") return dumpRefusal(loop, "cp1565");
+        if (raw.k === "callIndirect") return dumpRefusal(loop, "cp1566");
         if (raw.k === "call") {
           const site = classifyAccess(s);
           if (site !== undefined) {
-            // The index must be the bare induction (coefficient 1, no
-            // offset — the trap record's index word is then the length
-            // itself, and the prelude's single compare suffices) — or a
-            // compound/strided-grid window whose base is invariant across
-            // the frame and whose chain spells the grid's records exactly.
-            // A windowed (multi-cell) access stays bare-only.
-            const indParam = loop.header.params[rec.index]!;
-            const win = windowOf(site.index, loop, indParam);
-            if (win === undefined) return undefined;
-            if (win !== "bare") {
-              if (site.width !== 1) return undefined;
-              if (seedConst !== 0) return undefined; // the compound chain spells the seed-0 records only
+            // The index must be the bare induction or one of its +1 twins
+            // (coefficient 1, no offset — the trap record's index word is
+            // then the counter's own value, and the shared-seed chain
+            // spells it) — or a compound/strided-grid window whose base is
+            // invariant across the frame and whose chain spells the grid's
+            // records exactly. A windowed (multi-cell) access stays
+            // bare-only.
+            const framed = frameWindowOf(site.index);
+            if (framed === undefined) return dumpRefusal(loop, "window-unpriced");
+            if (framed.win !== "bare") {
+              if (site.width !== 1) return dumpRefusal(loop, "cp1580");
+              if (seedConst !== 0 || seedSlot !== undefined) return dumpRefusal(loop, "cp1581"); // the compound chain spells the seed-0 records only
             }
-            if (!bodyChainIds.has(block.id)) return undefined;
+            if (!bodyChainIds.has(block.id)) return dumpRefusal(loop, "access-off-body-chain");
             frameAccesses.push({
               site,
               recv: site.recv,
               spanStart: raw.span?.start ?? 0,
               order: orderCounter++,
-              win,
+              win: framed.win,
+              ...(framed.counter !== undefined ? { counter: framed.counter } : {}),
               width: 1,
             });
             continue;
           }
           const base = baseNameSuffix(raw.func);
           if (SAFE_CALLS.has(base) || parseFixArrayHelper(raw.func) !== undefined || isCreationCall(raw.func)) continue;
-          return undefined; // any other call: an effect the trap would skip
+          return dumpRefusal(loop, "cp1597"); // any other call: an effect the trap would skip
         }
       }
       // The slice accesses' check groups: the branch terms in the frame.
+      // A group's window stays primary-only (the group proof's chase pins
+      // the induction — a twin-riding group keeps its check, the
+      // conservative direction).
       const t = block.term;
       if (t !== null && t.k === "branch" && t.shape === "if") {
         const group = matchSliceGroup(block);
         if (group !== undefined) {
-          const indParam = loop.header.params[rec.index]!;
           const win = windowOf(group.idx, loop, indParam);
-          if (win === undefined) return undefined;
-          if (win !== "bare" && seedConst !== 0) return undefined;
-          if (!bodyChainIds.has(block.id)) return undefined;
+          if (win === undefined) return dumpRefusal(loop, "cp1609");
+          if (win !== "bare" && (seedConst !== 0 || seedSlot !== undefined)) return dumpRefusal(loop, "cp1610");
+          if (!bodyChainIds.has(block.id)) return dumpRefusal(loop, "cp1611");
           frameAccesses.push({ site: group, recv: group.row, spanStart: trapSpanOf(group), order: orderCounter++, win, width: group.highDist });
         }
       }
     }
-    if (frameAccesses.length === 0) return undefined;
+    if (frameAccesses.length === 0) return dumpRefusal(loop, "cp1616");
     // The receivers: one or two whose windows the chain spells, each's
     // length stable across the window. The tied receiver (the bound's own
     // length) checks nothing — its windows are route A's, proved against
@@ -1540,23 +1634,26 @@ function analyzeAndRewrite(
     const checks: PreludeCheck[] = [];
     for (const [recv, list] of byRecv) {
       if (boundTieRoot !== undefined && rootValue(recv) === boundTieRoot) continue;
-      // One window shape per receiver: every access's index rides the bare
-      // induction, or every one rides the SAME grid — one (base, scale,
-      // stride) whose grid positions spell 0..C consecutive, ascending in
-      // the body's execution order. A mixed frame's first-trap ordering
-      // spans shapes the speller does not price, and a grid with a GAP
-      // co-fails its positions at the first crossing (the chain would
-      // name the wrong position's span) — refuse whole.
+      // One window shape per receiver: every access's index rides ONE bare
+      // counter (the induction or one named twin — never a mix), or every
+      // one rides the SAME grid — one (base, scale, stride) whose grid
+      // positions spell 0..C consecutive, ascending in the body's
+      // execution order. A mixed frame's first-trap ordering spans shapes
+      // the speller does not price, and a grid with a GAP co-fails its
+      // positions at the first crossing (the chain would name the wrong
+      // position's span) — refuse whole.
       const head = list[0]!;
       const gridded = head.win !== "bare";
       for (const a of list) {
-        if ((a.win !== "bare") !== gridded) return undefined;
+        if ((a.win !== "bare") !== gridded) return dumpRefusal(loop, "cp1642");
         if (gridded) {
           const w = a.win as GridWin;
           const h = head.win as GridWin;
-          if (w.base !== h.base || w.scale !== h.scale || w.stride !== h.stride) return undefined;
+          if (w.base !== h.base || w.scale !== h.scale || w.stride !== h.stride) return dumpRefusal(loop, "cp1646");
+        } else if (a.counter !== head.counter) {
+          return dumpRefusal(loop, "cp1648"); // one counter per receiver: bare-on-primary and bare-on-twin never mix
         }
-        if (a.width !== head.width) return undefined;
+        if (a.width !== head.width) return dumpRefusal(loop, "cp1650");
       }
       // The per-access receiver is a temp copy (the heap load materializes
       // inside the body); the prelude reads the BINDING's length word, so
@@ -1566,13 +1663,13 @@ function analyzeAndRewrite(
       const recvRoot = rootValue(recv);
       const recvBlock = defBlockOf(recvRoot);
       if (recvBlock !== undefined && (tree.inConditionRegion(loop, recvBlock) || tree.inBodyFrame(loop, recvBlock))) {
-        return undefined;
+        return dumpRefusal(loop, "cp:1648");
       }
       // Stability: the length word the prelude reads must still hold at
       // every access — the same walk route A runs (the callee summaries,
       // the alias facts, the row reassignments).
       const rowSlots = new Set<number>([recvRoot.slot]);
-      if (!lengthStable([loop], [recvRoot], rowSlots, undefined, undefined, loop.header)) return undefined;
+      if (!lengthStable([loop], [recvRoot], rowSlots, undefined, undefined, loop.header)) return dumpRefusal(loop, "cp1666");
       const first = list.reduce((m, a) => (a.order < m.order ? a : m), list[0]!);
       if (gridded) {
         const h = head.win as GridWin;
@@ -1588,9 +1685,9 @@ function analyzeAndRewrite(
         const spans: number[] = [];
         for (const a of list) {
           const c = (a.win as GridWin).c;
-          if (c < prev) return undefined;
+          if (c < prev) return dumpRefusal(loop, "cp1682");
           if (c !== prev) {
-            if (c !== expect) return undefined;
+            if (c !== expect) return dumpRefusal(loop, "cp1684");
             spans.push(a.spanStart);
             expect += 1;
             prev = c;
@@ -1628,8 +1725,8 @@ function analyzeAndRewrite(
     // first-trap ordering is a decision tree the chain does not spell, so
     // it refuses (the mixed window's tie excludes exactly one receiver, so
     // tie + two foreign receivers still fits).
-    if (checks.length === 0) return undefined;
-    if (checks.length > 2) return undefined;
+    if (checks.length === 0) return dumpRefusal(loop, "cp1722");
+    if (checks.length > 2) return dumpRefusal(loop, "cp1723");
     // The chain prices every check's base-side records off a base slot; a
     // plain receiver's check carries none (its index word IS the walk's
     // induction — no base to load). The across-receiver mix — one
@@ -1643,20 +1740,31 @@ function analyzeAndRewrite(
     // and compound receivers ride their per-access groups, trap-exact —
     // the conservative direction is always sound.
     if (checks.some((c) => c.baseSlot !== undefined) && checks.some((c) => c.baseSlot === undefined)) {
-      return undefined;
+      return dumpRefusal(loop, "cp:1725");
     }
     // A positive seed's exact chain names `max(seed, len)` per receiver;
     // across two receivers the checked spelling's first trap orders those
     // maxima, a decision tree this chain does not spell — refuse and keep
-    // the checks (the conservative direction is always sound).
-    if (seedConst > 0 && checks.length > 1) return undefined;
+    // the checks (the conservative direction is always sound). The
+    // invariant-seed chain (the seed slot) prices two receivers exactly
+    // when every bare window rides a counter sharing the seed — the twin
+    // law — so the maxima order by the lengths as the shared-seed chain
+    // spells; a gridded or K-unit-wide check keeps its refusal there (the
+    // seed chains spell width-1 bare records only).
+    if ((seedConst ?? 0) > 0 && checks.length > 1) return dumpRefusal(loop, "cp1748");
+    if (seedSlot !== undefined) {
+      if (checks.some((c) => c.baseSlot !== undefined)) return dumpRefusal(loop, "cp1750");
+      if (checks.some((c) => (c.width ?? 1) !== 1)) return dumpRefusal(loop, "cp1751");
+    }
     const term = loop.branch.term;
-    if (term === null || term.k !== "branch" || term.shape !== "while") return undefined;
+    if (term === null || term.k !== "branch" || term.shape !== "while") return dumpRefusal(loop, "cp1754");
     // The compound chain compares against the bound by slot or constant
     // only — the mixed window's fresh per-iteration length read is the
     // bare chain's shape (conservative refusal, never a wrong chain).
-    if (boundLen !== undefined && checks.some((c) => c.baseSlot !== undefined)) return undefined;
-    const spec: PreludeSpec = { condSlot: term.cond.slot, strict: rec.strict, seedConst, checks };
+    if (boundLen !== undefined && (checks.some((c) => c.baseSlot !== undefined) || seedSlot !== undefined)) return dumpRefusal(loop, "cp1758");
+    const spec: PreludeSpec = { condSlot: term.cond.slot, strict: rec.strict, seedConst: seedConst ?? 0, checks };
+    if (seedSlot !== undefined) spec.seedSlot = seedSlot;
+    if (twins.length > 0) spec.twins = twins;
     if (boundLen !== undefined) spec.boundLen = boundLen;
     return spec;
   };
@@ -1745,11 +1853,14 @@ function analyzeAndRewrite(
     }
     const idxForm = chaseIndex(site.index, 0);
     if (idxForm === undefined) {
-      // The linear form algebra cannot carry this index (the compound
-      // `base + counter` walk's symbolic stride) — the compound prelude
-      // route is the one proof left: the innermost loop's one-time chain
-      // prices the whole window at runtime, record for record with the
-      // checked spelling, and the per-element check renames away.
+      // The linear form algebra cannot carry this index. Two shapes ride
+      // here: the compound `base + counter` walk's symbolic stride — the
+      // compound prelude route prices the whole window at runtime, record
+      // for record with the checked spelling — and the TWIN-COUNTER bare
+      // window, where the index is a second +1 carrier the chain prices
+      // under the shared seed (the seed-slot cure's twin law). A bare
+      // index on the primary itself keeps the routes below (their spelled
+      // chains and their refusals are today's, byte for byte).
       const innermost = enclosing[0];
       if (innermost === undefined) return undefined;
       const spec = preludeSpecOf(innermost);
@@ -1757,10 +1868,39 @@ function analyzeAndRewrite(
       if (spec.boundLen !== undefined) return undefined;
       const rec = inductionOfLoop(innermost);
       if (rec === undefined) return undefined;
-      if (site.width !== 1) return undefined; // the compound chain prices scalar windows only
+      if (site.width !== 1) return undefined; // the priced chains spell scalar windows only
       const indParam = innermost.header.params[rec.index]!;
       const win = windowOf(site.index, innermost, indParam);
-      if (win === undefined || win === "bare") return undefined;
+      if (win === undefined || win === "bare") {
+        // The twin route: the index must be bare on one of the spec's twin
+        // counters, the receiver's check bare-shaped (no base, width 1 —
+        // the chains spell width-1 records). The twin law prices it: the
+        // counter is lockstep with the induction from the same seed, so
+        // the spec's chain — bare (seed 0), the equivalent-range constant,
+        // or the invariant seed — names the twin's records exactly as it
+        // names the primary's. A primary-bare index refuses here —
+        // today's routes own it.
+        const twinBare =
+          seedPreludesEnabled &&
+          spec.twins !== undefined &&
+          spec.twins.some((t) => windowOf(site.index, innermost, t) === "bare");
+        if (!twinBare) return undefined;
+        const recvRootT = rootValue(site.recv);
+        const checkT = spec.checks.find((c) => c.recvSlot === recvRootT.slot);
+        if (checkT === undefined || checkT.baseSlot !== undefined || (checkT.width ?? 1) !== 1) return undefined;
+        preludes.set(spec.condSlot, spec);
+        const rawT = site.instr.raw as Extract<IrInstr, { k: "call" }>;
+        if (rawT.func.includes("_unchecked")) return undefined;
+        const renamedT = renameUnchecked(rawT.func);
+        if (userFns.has(renamedT)) return undefined;
+        rawT.func = renamedT;
+        rawT.elided = true;
+        result.renamed++;
+        if (boundsEnvValue("RHO_BOUNDS_DUMP")) {
+          console.error(`[bounds-dump] twin-chain ${fn.name} site v${site.instr.id} checks=[${formatChecksDump(spec.checks)}] seed=${spec.seedSlot ?? spec.seedConst}`);
+        }
+        return renamedT;
+      }
       const recvRoot = rootValue(site.recv);
       const check = spec.checks.find((c) => c.recvSlot === recvRoot.slot);
       if (
@@ -2039,10 +2179,17 @@ function analyzeAndRewrite(
         const enterArg = c.loop.enterEdge.args[c.rec.index];
         if (enterArg === undefined) return undefined;
         const seed = rangeForm(enterArg);
-        if (seed === undefined) return undefined;
-        const seedLo = formNumeric(seed.lo);
-        const seedHi = formNumeric(seed.hi);
-        if (seedLo === undefined || seedHi !== seedLo) return undefined;
+        const seedLo = seed !== undefined ? formNumeric(seed.lo) : undefined;
+        const seedHi = seed !== undefined ? formNumeric(seed.hi) : undefined;
+        if (seedLo === undefined || seedHi !== seedLo) {
+          // The invariant seed: no numeric interval pins the enter value,
+          // the runtime chain prices the low end (the seed's three regimes
+          // — the negative seed's own first-access trap included), and
+          // this site rides that chain. Route A's symbolic gate still
+          // demands the numeric seed — the proof it owns refuses here.
+          if (prelude === undefined) return undefined;
+          continue;
+        }
         lo += seedLo * c.coef;
       } else {
         lo += descFloors[i]! * c.coef;
@@ -2424,8 +2571,23 @@ interface PreludeSpec {
    * spells the bare-counter chain (one compare, the first out-of-range
    * index is the length itself); a positive seed `s` spells the
    * two-compare chain that names `max(s, len)` as the first out-of-range
-   * index, exactly what the checked spelling traps on. */
+   * index, exactly what the checked spelling traps on. Undefined-meaning
+   * zero when `seedSlot` rides: the invariant-seed chain reads the seed's
+   * own row instead. */
   seedConst: number;
+  /** The invariant seed's row: a seed the loop tree cannot pin to one
+   * number, whose value one row holds at the splice point (its root
+   * defined outside the loop — a parameter, or a dominating def). The
+   * chain reads the row once and spells the checked spelling's
+   * three-regime decision — the negative seed's own first-access trap
+   * included — where the constant chains spell the constant regimes.
+   * Undefined for the constant seeds. */
+  seedSlot?: number;
+  /** The loop's twin counters: the carried values that step exactly +1 on
+   * every natural latch from the same seed the induction seeds from. A
+   * site whose bare index rides one renames under this spec's chain (the
+   * shared-seed law); undefined when the loop carries none. */
+  twins?: OirValue[];
   checks: PreludeCheck[];
   /** The mixed window's bound: the loop's own condition ties ANOTHER
    * receiver's length (`i < a.len()`, the tie's constant distance below
@@ -2597,7 +2759,8 @@ function insertPreludes(fn: IrFunc, specs: PreludeSpec[]): number {
               rowWrittenBefore(fn, instr, c.recvSlot) &&
               (c.baseSlot === undefined || rowWrittenBefore(fn, instr, c.baseSlot)),
           ) &&
-          (spec.boundLen === undefined || rowWrittenBefore(fn, instr, spec.boundLen.recvSlot));
+          (spec.boundLen === undefined || rowWrittenBefore(fn, instr, spec.boundLen.recvSlot)) &&
+          (spec.seedSlot === undefined || rowWrittenBefore(fn, instr, spec.seedSlot));
         if (gateOk) {
           const pre = spellPrelude(spec, fresh);
           list.splice(i, 0, ...pre);
@@ -3070,6 +3233,42 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
   if (spec.checks.length === 1) {
     const { tL, check } = lens[0]!;
     const tB = boundOf(check);
+    if (spec.seedSlot !== undefined) {
+      // The invariant-seed chain: the seed rides one row the splice point
+      // holds, so the chain reads it once and spells the checked
+      // spelling's three regimes — a NEGATIVE seed traps on the seed
+      // itself at the first access (the run gate decides); a seed past
+      // the length traps on the seed when the walk runs; an in-range seed
+      // traps on the length when the walk reaches it. Empty ranges
+      // (`bound <= max(seed, len)` in every regime) keep every arm
+      // silent — exactly the checked spelling's answer.
+      const zero = fresh("zero");
+      out.push({ k: "const", dst: zero, wasm: "i32", value: 0 });
+      const tS = fresh("seed");
+      out.push({ k: "loadLocal", dst: tS, src: spec.seedSlot, wasm: "i32" });
+      const tNeg = fresh("seedNeg");
+      out.push({ k: "binop", dst: tNeg, op: "lt", wasm: "i32", lhs: tS, rhs: zero });
+      const tRun = fresh("seedRun");
+      out.push({ k: "binop", dst: tRun, op: cmpOp, wasm: "i32", lhs: tS, rhs: tB });
+      const tLs = fresh("cmpLs");
+      out.push({ k: "binop", dst: tLs, op: "lt", wasm: "i32", lhs: tL, rhs: tS });
+      const tC2 = fresh("cmp");
+      out.push({ k: "binop", dst: tC2, op: cmpOp, wasm: "i32", lhs: tL, rhs: tB });
+      out.push({
+        k: "if",
+        cond: tNeg,
+        then: [{ k: "if", cond: tRun, then: trapArm(tS, tL, check), else: [] }],
+        else: [
+          {
+            k: "if",
+            cond: tLs,
+            then: [{ k: "if", cond: tRun, then: trapArm(tS, tL, check), else: [] }],
+            else: [{ k: "if", cond: tC2, then: trapArm(tL, tL, check), else: [] }],
+          },
+        ],
+      });
+      return out;
+    }
     if (spec.seedConst > 0) {
       // The equivalent range `s..bound` (or `s..=bound`): the checked
       // spelling's first out-of-range access is at `max(s, len)`, so the
@@ -3099,6 +3298,99 @@ function spellPrelude(spec: PreludeSpec, fresh: (name: string) => number): IrIns
     const tC = fresh("cmp");
     out.push({ k: "binop", dst: tC, op: cmpOp, wasm: "i32", lhs: tL, rhs: tB });
     out.push({ k: "if", cond: tC, then: trapArm(tL, tL, check), else: [] });
+    return out;
+  }
+  // Two receivers, invariant seed: every bare window rides a counter
+  // sharing the seed (the twin law), so the counters hold one value at
+  // every iteration and the checked spelling's first trap orders by the
+  // computed maxima — the negative seed traps on the seed at the
+  // body-first receiver's access; otherwise the smaller max traps first, a
+  // tie breaks to the body-first access; every record names its own
+  // receiver's length and span.
+  if (spec.seedSlot !== undefined) {
+    const a = lens[0]!;
+    const b = lens[1]!;
+    const tB = boundOf(a.check);
+    const zero = fresh("zero");
+    out.push({ k: "const", dst: zero, wasm: "i32", value: 0 });
+    const tS = fresh("seed");
+    out.push({ k: "loadLocal", dst: tS, src: spec.seedSlot, wasm: "i32" });
+    const tNeg = fresh("seedNeg");
+    out.push({ k: "binop", dst: tNeg, op: "lt", wasm: "i32", lhs: tS, rhs: zero });
+    const tRun = fresh("seedRun");
+    out.push({ k: "binop", dst: tRun, op: cmpOp, wasm: "i32", lhs: tS, rhs: tB });
+    const tLsA = fresh("lsA");
+    out.push({ k: "binop", dst: tLsA, op: "lt", wasm: "i32", lhs: a.tL, rhs: tS });
+    const tLsB = fresh("lsB");
+    out.push({ k: "binop", dst: tLsB, op: "lt", wasm: "i32", lhs: b.tL, rhs: tS });
+    const tCA = fresh("cmpA");
+    out.push({ k: "binop", dst: tCA, op: cmpOp, wasm: "i32", lhs: a.tL, rhs: tB });
+    const tCB = fresh("cmpB");
+    out.push({ k: "binop", dst: tCB, op: cmpOp, wasm: "i32", lhs: b.tL, rhs: tB });
+    // Per receiver: the max(seed, len) index and the regime's own fail —
+    // the selects the computed records ride.
+    const select = (tCond: number, tTrue: number, tFalse: number, name: string): number => {
+      const t = fresh(name);
+      out.push({ k: "declareLocal", local: t });
+      out.push({
+        k: "if",
+        cond: tCond,
+        then: [{ k: "storeLocal", dst: t, src: tTrue, wasm: "i32" }],
+        else: [{ k: "storeLocal", dst: t, src: tFalse, wasm: "i32" }],
+      });
+      return t;
+    };
+    const tIdxA = select(tLsA, tS, a.tL, "idxA");
+    const tIdxB = select(tLsB, tS, b.tL, "idxB");
+    const tRegimeA = select(tLsA, tRun, tCA, "regA");
+    const tRegimeB = select(tLsB, tRun, tCB, "regB");
+    const tFailA = select(tNeg, tRun, tRegimeA, "failA");
+    const tFailB = select(tNeg, tRun, tRegimeB, "failB");
+    const tAny = fresh("any");
+    out.push({ k: "binop", dst: tAny, op: "or", wasm: "i32", lhs: tFailA, rhs: tFailB });
+    const tDlt = fresh("lt");
+    const tDgt = fresh("gt");
+    out.push({ k: "binop", dst: tDlt, op: "lt", wasm: "i32", lhs: tIdxA, rhs: tIdxB });
+    out.push({ k: "binop", dst: tDgt, op: "gt", wasm: "i32", lhs: tIdxA, rhs: tIdxB });
+    const tieSpan = a.check.order <= b.check.order ? a.check.spanStart : b.check.spanStart;
+    const aFirst = a.check.order <= b.check.order;
+    const tIdxTie = aFirst ? tIdxA : tIdxB;
+    const tLenTie = aFirst ? a.tL : b.tL;
+    const tieCheck = { ...(aFirst ? a.check : b.check), spanStart: tieSpan };
+    out.push({
+      k: "if",
+      cond: tNeg,
+      then: [{ k: "if", cond: tRun, then: trapArm(tS, tLenTie, tieCheck), else: [] }],
+      else: [
+        {
+          k: "if",
+          cond: tAny,
+          then: [
+            {
+              k: "if",
+              cond: tFailA,
+              then: [
+                {
+                  k: "if",
+                  cond: tFailB,
+                  then: [
+                    {
+                      k: "if",
+                      cond: tDlt,
+                      then: trapArm(tIdxA, a.tL, a.check),
+                      else: [{ k: "if", cond: tDgt, then: trapArm(tIdxB, b.tL, b.check), else: trapArm(tIdxTie, tLenTie, tieCheck) }],
+                    },
+                  ],
+                  else: trapArm(tIdxA, a.tL, a.check),
+                },
+              ],
+              else: trapArm(tIdxB, b.tL, b.check),
+            },
+          ],
+          else: [],
+        },
+      ],
+    });
     return out;
   }
   // Two receivers: the decision chain the checked spelling's execution

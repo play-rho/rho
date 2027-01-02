@@ -114,6 +114,12 @@ interface PipelineConfig {
    * the checked side rides the same compiler.
    */
   boundsPreludeOpt: boolean;
+  /** The invariant-seed prelude's switch (default on): the seed-slot chain
+   * and the +1 twin counters — the parameter-seeded walk's cure
+   * (`for i in lo..hi` over one or two arrays, the sort's merge tails and
+   * copy-backs). The off value exists for the cure's A/B record, so the
+   * checked side rides the same compiler. */
+  boundsSeedOpt: boolean;
   /** The read-only user call's borrowed rewrite's switch (default on). */
   readOnlyCallOpt: boolean;
   /** The read-only heap parameters' borrowed rewrite's switch (default on). */
@@ -522,7 +528,7 @@ export const PIPELINE_PASSES: readonly PassDescriptor[] = [
     // second pipeline (the fallback retirement).
     included: (config) => levelRunsOptimizing(config),
     run: (ctx) => {
-      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsPreludeOpt);
+      const result = oirBoundsElision(ctx.module, ctx.analyses, ctx.config.boundsPreludeOpt, ctx.config.boundsSeedOpt);
       recordCensus(ctx.outputs, "oir-bounds", {
         oirFuncs: result.oirFuncs,
         bailedFuncs: result.bailedFuncs,
@@ -1081,6 +1087,17 @@ export interface PipelineOverrides {
    */
   boundsPreludeOpt?: boolean;
   /**
+   * The invariant-seed prelude (oir/bounds.ts route B's seed-slot chain and
+   * +1 twin counters): a loop whose counter seeds from one loop-invariant
+   * row (`for i in lo..hi`, the sort's merge tails) gains the one-time
+   * chain spelled against that row — the three regimes the checked
+   * spelling's own first trap names (the negative seed's own record
+   * included) — and its per-element checks rename away. The off value
+   * keeps the constant-seed chains alone — the cure's A/B record's checked
+   * side.
+   */
+  boundsSeedOpt?: boolean;
+  /**
    * The read-only user call's borrowed rewrite (oir/borrow.ts): the callee
    * whose first parameter the escape analysis proves never stored enters
    * `borrowedRecv`, every dup-shaped call site names the source local under
@@ -1156,6 +1173,7 @@ export function pipelineConfigOf(opts: PipelineOptions | undefined): PipelineCon
     borrowSandwichOpt: switches?.borrowSandwichOpt !== false,
     elementGetBorrowOpt: switches?.elementGetBorrowOpt !== false,
     boundsPreludeOpt: switches?.boundsPreludeOpt !== false,
+    boundsSeedOpt: switches?.boundsSeedOpt !== false,
     readOnlyCallOpt: switches?.readOnlyCallOpt !== false,
     readOnlyParamsOpt: switches?.readOnlyParamsOpt !== false,
     devirtInterOpt: switches?.devirtInterOpt !== false,

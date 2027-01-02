@@ -1,0 +1,105 @@
+{
+ "schema": "rho-numerics/2",
+ "record": "gapcures-diagnosis",
+ "date": "2027-01-02",
+ "tree": "lane-gapcures (master c32637460 + the invariant-seed prelude cure)",
+ "what": "the gap-catalog cut's final diagnosis on tree c32637460: the four gaps the contract's promise-miss filings hold (lab/numerics/gapfile.mjs cutGaps), each classified, measured and stated \u2014 the one compiler cure the cut held (param-bound-checks' seed face) landed and measured; the other three faces are stated with their numbers, the honest refusals named, the next slices spelled",
+ "method": "the census's own contract table read through the classifier's cutGaps; the IR evidence taken from the pipeline's post-inline/post-bounds dumps (RHO_PIPELINE_TRACE=2, RHO_BOUNDS_DUMP=1/2); the cure's A/B taken by lab/seedprelude-ab.mjs under the memory-bounded runner; the differential corpus slices taken by tools/diffmatrix.mjs --pilot/--filter (all GREEN)",
+ "runner": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 2400 -- node lab/seedprelude-ab.mjs",
+ "laws": {
+  "ratioForm": "only within-process, within-record ratios are claims; every absolute wall here is provisional under the load named beside it",
+  "differential": "stdout bytes, exit face, trap record words and live-objects-at-exit agree across every compared configuration; a divergence is a finding, never a rounding story"
+ },
+ "cut": {
+  "gapToPromiseMissFilings": {
+   "widened-below-bar": [
+    "kernels/conv.convolveF64-f64:acceleration:v8:n=4096 (2.0419 vs 2.5)",
+    "kernels/cmath.magnitudeC128-f64:acceleration:v8:n=4096 (2.4376 vs 2.5)",
+    "kernels/cmath.magnitudeC64-f32:acceleration:wasmtime:n=4096 (2.4948 vs 2.5)",
+    "lab/kernels.fft-f64:acceleration:v8:points=4096 (1.8532 vs 2.5)",
+    "lab/kernels.fft-f64:acceleration:v8:points=65536 (1.7327 vs 2.5)"
+   ],
+   "wrapper-chain": [
+    "kernels/conv.convolveF64-f64:acceleration:wasmtime:n=4096 (2.1697 vs 2.5)",
+    "kernels/cmath.macIntoC64-f32:memoryBound:wasmtime:n=4096 (1.5453 vs 1.5)",
+    "lab/kernels.fft-f64:acceleration:wasmtime:points=65536 (2.2229 vs 2.5)"
+   ],
+   "vectorizer-refusal": [
+    "kernels/cmath.macIntoC64-f32:memoryBound:wasmtime:n=4096 (1.5453 vs 1.5)"
+   ],
+   "param-bound-checks": [
+    "ndarray/numeric.sort-f64:parity:v8:n=4096 (5.5008 vs 1.1)"
+   ]
+  },
+  "gapsNotInTheCut": {
+   "field-path-access": "no contract rows filed (the landed field-path binder cure took the tax; the reference record carries the measurement)",
+   "mono-trait-call": "no contract rows filed (the landed trait-leaf flat inline cure took the tax)",
+   "host-boundary-copy": "no promise-row filings (the boundary record's own face, reported not held-on)"
+  }
+ },
+ "gaps": {
+  "param-bound-checks": {
+   "verdict": "curable-face cured; the row stays a promise-miss with its honest face stated",
+   "cure": "the invariant-seed prelude: the seed-slot chain (a seed one loop-invariant row holds at the splice point, the three trap regimes spelled) and the +1 twin counters (a second receiver's window priced under the shared seed). Lever: ProjectOptions.boundsSeedOpt. Law: the first-trapping-site record agrees word for word at every regime (the pins ride packages/compiler/test/oir-bounds.test.ts), the differential corpus slices read zero divergences",
+   "ab": {
+    "record": "lab/results/seedprelude-2027-01-02.json",
+    "copywinCheckedOverCured": {
+     "v8": 2.313,
+     "wasmtime": 2.553
+    },
+    "sortplainCheckedOverCured": {
+     "v8": 1.248,
+     "wasmtime": 1.14
+    },
+    "walkCheckedOverCured": {
+     "v8": 0.991,
+     "wasmtime": 1.007,
+     "note": "the vectorizer's own min-bound conjunct carries the single-receiver reduction walk in both states \u2014 the honest row that states where the bounds delta is not the cure's to take"
+    }
+   },
+   "rowResidual": "the sort row's dominant window \u2014 the compound merge loop's `while i < mid && j < hi` \u2014 is a condition-region join with a conditionally stepped counter (i steps only on taken branches, k always; their seeds genuinely diverge through it); the chain prices none of it and the checks stay. The parity bar additionally rides the JS arm's Float64Array.prototype.sort on the constant fill \u2014 V8's adaptive run detection answers O(n) where every rho arm spells the honest O(n log n) comparison merge (the census's own note: the constant fill measures the walk's skeleton). No bounds elision closes that gap",
+   "nextSlice": "a compound-CONDITION route with its own first-trap decision tree over two bounds and three counters, composed per access the route-A window gate composes caps today; the parity floor for a comparison sort against the host's adaptive sort needs a floor-row redesign (an honest fill or a re-classed row), not a compiler cure"
+  },
+  "wrapper-chain": {
+   "verdict": "no compiler gap remains \u2014 the filings ride the classifier's documented cross-engine plain fallback",
+   "evidence": [
+    "the post-inline IR shows main calling cmath.macCore64 directly (the macIntoC64 wrapper fully spliced: the binaryPair shape check inlined, the boxed Result folded, the drop chain riding main's own frame) \u2014 the only surviving callee is the big core call the body budget correctly keeps a call",
+    "the convolveF64 wrapper splices to two length reads, the zero check, two allocations with their fills, two slice-check groups and the convolveCore call \u2014 firScratch inlined; nothing the inliner declined remains",
+    "the fft row carries no library call at all (the kernels arm IS the program, the row's own note) \u2014 its wrapper-chain filing is the fallback predicate alone (kernels_wasmtime 2.898ms against plain_v8 1.515ms)",
+    "the same-process V8 arms read far below their plain twins: macIntoC64 1.2774ms vs 6.8577ms; magnitudeC128 2.7322ms vs 6.7081ms; convolveF64 1.2112ms vs 6.93ms \u2014 no wrapper overhead in any of them"
+   ],
+   "residual": "the wasmtime arms' acceleration/memoryBound misses (2.1697, 1.5453, 2.2229) are Cranelift's codegen cost for the hand-SIMD deinterleave seams (the i8x16 shuffle ladders) \u2014 the same faces read inside their bars on V8 (macIntoC64 memoryBound 0.8972, magnitudeC128 2.5357 holds on wasmtime, fft 4096 2.6115 holds on wasmtime)",
+   "nextSlice": "an engine-face note beside the wasmtime rows in the next census take; no compiler work"
+  },
+  "vectorizer-refusal": {
+   "verdict": "no refusal exists behind the filing \u2014 the predicate is mechanical",
+   "evidence": "the memoryBound predicate (kernels/scalar < 1.2 in time form) admits every speedup above 0.83x; the filed row's walk reads 3.47x widened on wasmtime and 2.30x on V8. The row's miss (1.5453 vs 1.5) is the wasmtime shuffle cost the wrapper-chain entry names; the V8 face holds at 0.8972",
+   "nextSlice": "a reviewed classifier change (a widened walk is not a refusal: the predicate should read the speedup below 1.2, not the time ratio), then the row's filing re-derives from the same readings"
+  },
+  "widened-below-bar": {
+   "verdict": "honest width \u2014 no compiler cure and none pretended",
+   "faces": {
+    "fft-f64": "the butterfly pair widening reads 1.8532x (4096) and 1.7327x (65536) on V8: wasm SIMD is 128 bits wide, two f64 lanes \u2014 the width the hand face spells. The f32 surface or a cross-lane cell pairing is a design change, not a lowering",
+    "magnitudeC128-f32..f64": "2.4376x on V8 against twins whose spelling cures moved parity inside the bar (the accelerated arm reads 0.41x its plain twin)",
+    "magnitudeC64-f32": "2.4948x on wasmtime (0.2% under the bar \u2014 engine-noise scale; the V8 face holds at 2.5779x)",
+    "convolveF64-f64": "2.0419x on V8 with the accelerated arm at 5.7x below its plain twin (1.2112ms vs 6.93ms) \u2014 the walk widened; the bar's remainder is the same two-lane width"
+   },
+   "nextSlice": "none on the compiler; the rows state their numbers (the catalog entries carry them beside the law)"
+  }
+ },
+ "cureLanding": {
+  "commits": "lane-gapcures: the seed-slot chain and the +1 twin counters (oir/bounds.ts), the boundsSeedOpt lever, the trap-parity pins, the calibrated ratio pins, the A/B harness and record, the spec's step-3 law and the CHANGELOG entry",
+  "tests": {
+   "oirBounds": "50 pass / 0 fail (43 prior + 7 new: the seed chain's regimes, the twin decision, the diverged refusal, the lever)",
+   "taxesParity": "14 tests: the two seed ratio pins pass on a re-validated quiet clock (RHO_WALLPINS verification take 2/2), skip cleanly under churn",
+   "compilerFastSuite": "8072 tests, 8044 pass, 2 fail \u2014 the two failures are gemm-wrapper-chain's pre-existing master reds (verified by stashing the cure: pure master reads the same 2 fails)"
+  },
+  "differential": {
+   "pilot": "15 programs x 6 configs \u2014 0 diverged, 133 comparisons agree",
+   "sort": "3 programs x 6 configs \u2014 0 diverged",
+   "ndarray": "36 programs x 6 configs \u2014 0 diverged, 360 comparisons agree",
+   "language": "40 programs x 6 configs \u2014 0 diverged, 360 comparisons agree (4 lib units excluded by name)"
+  }
+ },
+ "loadNote": "taken under the fleet's concurrent lane load (the census machine's 1-minute load read 1.66-72.04 across the takes) \u2014 the ratios are same-process and same-rounds, the walls provisional under their named loads"
+}
