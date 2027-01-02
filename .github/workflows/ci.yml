@@ -1,7 +1,7 @@
 # Build, type-check and test every package on every push and pull request.
 # `pnpm test` is the fast suite (no browser legs, no soak pins); the slow legs
-# ride `pnpm test:browser` / `pnpm test:soak`, and the release gate's `suite`
-# gate composes all three (docs/release-gates.md).
+# ride `pnpm test:browser` / `pnpm test:electron` / `pnpm test:soak`, and the
+# release gate's `suite` gate composes all four (docs/release-gates.md).
 #
 # Publishing is release.yml's job, on tag pushes; the website deploy is
 # pages.yml's job, on master pushes.
@@ -100,5 +100,8 @@ jobs:
       # the build.
       - run: node tools/claimcheck.mjs
 
-      # Runs every benchmark program and checks its result and heap.
-      - run: node lab/bench-run.mjs
+      # Runs every benchmark program and checks its result and heap — the
+      # bench-programs gate's own command, through the memory-bounded runner
+      # (the gate row's command in docs/release-gates.md): a memory breach or
+      # a hang is a named kill with the runner's report, never a bare OOM.
+      - run: python3 tools/memwatch.py run --timeout 3600 -- node lab/bench-run.mjs

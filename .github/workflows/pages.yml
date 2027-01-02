@@ -38,7 +38,7 @@ jobs:
       - run: pnpm build
 
       # Nothing is published that has not passed the site's own tests, which
-      # load both pages in a real browser.
+      # load the site's pages in a real browser.
       - run: node --test packages/site/test/*.test.mjs
 
       - uses: actions/configure-pages@v6
