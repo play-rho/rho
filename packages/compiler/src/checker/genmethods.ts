@@ -611,6 +611,25 @@ return class extends Base {
       const argType = this.checkExpr(arg, expectation);
       if (te !== undefined) {
         this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${method.name}'`, pinned, arg, binders);
+        // The concrete parameter's fixed-array width is the plain call's own
+        // law (calls.ts's unify): a resolved expectation names an exact
+        // length, and there is no widening between fixed-array widths, so a
+        // mismatched argument refuses exactly as a plain call's argument
+        // refuses. inferFromArg skips the length comparison when the
+        // parameter spells it as a const expression (a const slot never
+        // infers), so the pinned call's own comparison lives here — without
+        // it a width-mismatched fixed array accepted at a generic-method
+        // call lowers to invalid wasm (the group layouts disagree).
+        if (
+          expectation !== undefined &&
+          expectation.kind === "struct" &&
+          expectation.def.fixArray !== undefined &&
+          argType.kind === "struct" &&
+          argType.def.fixArray !== undefined &&
+          argType.def.fixArray.n !== expectation.def.fixArray.n
+        ) {
+          this.unify(argType, expectation, arg.span, `argument ${i + 1} of '${method.name}'`, arg);
+        }
       } else {
         this.checkExpr(arg, undefined);
       }
@@ -855,6 +874,25 @@ return class extends Base {
       const argType = this.checkExpr(arg, expectation);
       if (te !== undefined) {
         this.inferFromArg(te, argType, bindings, arg.span, `argument ${i + 1} of '${method.name}'`, pinned, arg, binders);
+        // The concrete parameter's fixed-array width is the plain call's own
+        // law (calls.ts's unify): a resolved expectation names an exact
+        // length, and there is no widening between fixed-array widths, so a
+        // mismatched argument refuses exactly as a plain call's argument
+        // refuses. inferFromArg skips the length comparison when the
+        // parameter spells it as a const expression (a const slot never
+        // infers), so the pinned call's own comparison lives here — without
+        // it a width-mismatched fixed array accepted at a generic-method
+        // call lowers to invalid wasm (the group layouts disagree).
+        if (
+          expectation !== undefined &&
+          expectation.kind === "struct" &&
+          expectation.def.fixArray !== undefined &&
+          argType.kind === "struct" &&
+          argType.def.fixArray !== undefined &&
+          argType.def.fixArray.n !== expectation.def.fixArray.n
+        ) {
+          this.unify(argType, expectation, arg.span, `argument ${i + 1} of '${method.name}'`, arg);
+        }
       } else {
         this.checkExpr(arg, undefined);
       }

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile } from "../src/index.js";
+import { compile, instantiateRho, TRAP_RECORD_ADDR } from "../src/index.js";
 import { oirFacts, __factsCorruption } from "../src/oir/facts.js";
 import type { FactsInterval } from "../src/oir/facts.js";
 import type { IrFunc, IrInstr, IrModule } from "../src/ir.js";
@@ -1042,5 +1042,344 @@ fn main() -> i32 {
       );
     });
     assert.deepEqual(regionAt("none"), [8, 8], "the hook's cleanup restores the true answer");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The through-write law's callback and cycle faces (lane-covwave6). The
+// summary's unknown-callee rule is load-bearing in both directions: a
+// callee the module can name rides its own summary (the closure thunk's
+// push flips the caller), a call whose target the call graph cannot name
+// (callIndirect) counts as a write outright, and the fixpoint's rounds
+// carry a through-write around a mutual-recursion cycle. The behavioral
+// pins hold the compiled programs to the checked spelling at every opt
+// level.
+// ---------------------------------------------------------------------------
+
+/** The closure body past the inliner's budget, so `w(a)` stays a real
+ * call to the closure thunk the module names. */
+const CLOSURE_PAD = Array.from({ length: 24 }, (_, k) => `  let p${k} = x.len() + ${k} - ${k};`).join("\n");
+
+const CLOSURE_WRITER = `fn withWriter(mut a: Array[i32]) -> i32 {
+  let w = fn(mut x: Array[i32]) -> unit {
+${CLOSURE_PAD}
+    x.push(7);
+  };
+  w(a);
+  return a.len();
+}
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(2, 1);
+  println(withWriter(a));
+  println(a.len());
+  0
+}`;
+
+/** The devirt-defeating shape: two padded closures joined on a condition
+ * defeat the direct-call resolution, so `w(a)` lowers as callIndirect —
+ * a target the call graph cannot name. */
+const UNKNOWN_CALLBACK = `fn withDyn(mut a: Array[i32], flag: bool) -> i32 {
+  let w1 = fn(mut x: Array[i32]) -> unit {
+${CLOSURE_PAD}
+    x.push(1);
+  };
+  let w2 = fn(mut x: Array[i32]) -> unit {
+${CLOSURE_PAD}
+    x.push(2);
+  };
+  let w = if flag { w1 } else { w2 };
+  w(a);
+  return a.len();
+}
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(2, 1);
+  println(withDyn(a, true));
+  println(withDyn(a, false));
+  println(a.len());
+  0
+}`;
+
+/** The callback that SHRINKS through its parameter: the loop whose length
+ * snapshot rides the callback-writing callee keeps the checked spelling,
+ * and the run traps at the first past-the-length read. */
+const POP_PAD = Array.from({ length: 24 }, (_, k) => `  let q${k} = x.len() + ${k} - ${k};`).join("\n");
+const POP1_PAD = Array.from({ length: 24 }, (_, k) => `  let r${k} = x.len() + ${k} - ${k};`).join("\n");
+
+const CALLBACK_WALK = `fn walk(a: Array[i32], alias: Array[i32], flag: bool) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  let n = a.len();
+  while i < n {
+    withDyn(alias, flag);
+    s += a.get(i);
+    i += 1;
+  }
+  return s;
+}
+fn withDyn(mut b: Array[i32], flag: bool) -> i32 {
+  let w1 = fn(mut x: Array[i32]) -> unit {
+${POP_PAD}
+    x.pop();
+  };
+  let w2 = fn(mut x: Array[i32]) -> unit {
+${POP1_PAD}
+    x.pop();
+  };
+  let w = if flag { w1 } else { w2 };
+  w(b);
+  return b.len();
+}
+fn main() -> i32 {
+  let mut a: Array[i32] = Array.new(4, 7);
+  println(walk(a, a, true));
+  println(a.len());
+  0
+}`;
+
+const ALIAS_STORE_SPAN = `struct Box { v: i32 }
+fn mk(v: i32) -> Box { return Box { v }; }
+fn main() -> i32 {
+  let b = mk(1);
+  let x = b.v;
+  let mut c = b;
+  c.v = 99;
+  let y = b.v + x;
+  println(y);
+  0
+}`;
+
+const READER_CYCLE = `struct Box { v: i32 }
+fn ping(a: Box, n: i32) -> i32 { if n <= 0 { return a.v; } return pong(a, n - 1); }
+fn pong(a: Box, n: i32) -> i32 { if n <= 0 { return a.v; } return ping(a, n - 1); }
+fn main() -> i32 {
+  let b = Box { v: 5 };
+  println(ping(b, 4) + pong(b, 2));
+  0
+}`;
+
+const WRITER_CYCLE = `struct Box { v: i32 }
+fn pingW(a: Box, n: i32) -> i32 { if n <= 0 { return 0; } return pongW(a, n - 1); }
+fn pongW(mut a: Box, n: i32) -> i32 { if n <= 0 { a.v = 99; return 0; } return pingW(a, n - 1); }
+fn main() -> i32 {
+  let mut b = Box { v: 5 };
+  print(pingW(b, 4));
+  print(b.v);
+  0
+}`;
+
+/** Compile, run main, and answer the run's shape: stdout, trap-or-return
+ * and the trap record's words (the across-opt-levels pins' oracle). */
+async function runAt(source: string, opts?: Parameters<typeof compile>[1]): Promise<{ ended: "returned" | "trap"; out: string; record: number[] | undefined }> {
+  const compiled = compile(source, opts);
+  assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+  let out = "";
+  let record: number[] | undefined;
+  let ended: "returned" | "trap" = "returned";
+  const instance = await instantiateRho(compiled.wasm!.slice(), (t) => {
+    out += t;
+  });
+  try {
+    (instance.exports["main"] as () => unknown)();
+  } catch {
+    ended = "trap";
+    const mem = instance.exports["memory"] as WebAssembly.Memory | undefined;
+    if (mem !== undefined) {
+      const dv = new DataView(mem.buffer);
+      record = [0, 4, 8, 12].map((o) => dv.getInt32(TRAP_RECORD_ADDR + o, true));
+    }
+  }
+  return { ended, out, record };
+}
+
+/** One function's call names through nesting, with the indirect flag. */
+function callKinds(fn: IrFunc): string[] {
+  const out: string[] = [];
+  const walk = (list: IrInstr[]): void => {
+    for (const instr of list) {
+      if (instr.k === "call") out.push(instr.func);
+      if (instr.k === "callIndirect") out.push("callIndirect");
+      if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "switch") {
+        for (const c of instr.cases) walk(c.body);
+        walk(instr.fallback);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
+      }
+    }
+  };
+  walk(fn.body);
+  return out;
+}
+
+describe("oir-facts: the through-write law's callback and cycle faces", () => {
+  it("paramWrites: a hand-off into a closure thunk rides the callee's own summary, and a cell-only reader stays never", () => {
+    const result = compile(CLOSURE_WRITER, { opt: "speed" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const withWriter = result.ir!.funcs.find((f) => f.name === "withWriter")!;
+    const thunk = result.ir!.funcs.find((f) => f.name.startsWith("closure$"))!;
+    assert.equal(
+      facts.paramWrites(thunk, 0),
+      "never",
+      "the thunk's env row (position 0) takes no through-write the body spells",
+    );
+    assert.equal(
+      facts.paramWrites(thunk, 1),
+      "maybe",
+      "the closure thunk pushes through its own array parameter: the write is the summary's witness",
+    );
+    assert.equal(
+      facts.paramWrites(withWriter, 0),
+      "maybe",
+      "the hand-off into the thunk refuses with it: the callee's own summary flips the caller",
+    );
+    // The cell-only exemption's other side: a callee whose every use of the
+    // parameter rides the element-access family keeps its "never".
+    const READER = `fn reader(a: Array[i32]) -> i32 {
+  let s0 = a.get(0) + a.len();
+  let s1 = s0 * 3 - a.get(1);
+  let s2 = s1 ^ (s0 + 7);
+  let s3 = s2 + s1 - s0;
+  let s4 = s3 ^ (s2 + 11);
+  s4 + a.len()
+}
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(4, 1);
+  print(reader(a));
+  0
+}`;
+    const readerResult = compile(READER, { opt: "speed" });
+    assert.equal(readerResult.ok, true, JSON.stringify(readerResult.diagnostics));
+    const readerFacts = oirFacts(readerResult.ir!);
+    const reader = readerResult.ir!.funcs.find((f) => f.name === "reader")!;
+    assert.equal(
+      readerFacts.paramWrites(reader, 0),
+      "never",
+      "the cell-only family (get/len) writes nothing through the parameter",
+    );
+  });
+
+  it("paramWrites: an unknown callback counts as a write — the devirt-defeating join rides callIndirect, identical behavior at every opt level", async () => {
+    const result = compile(UNKNOWN_CALLBACK, { opt: "speed" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const withDyn = result.ir!.funcs.find((f) => f.name === "withDyn")!;
+    assert.ok(
+      callKinds(withDyn).includes("callIndirect"),
+      "the if-join of two closures defeats the direct-call resolution: the call is indirect",
+    );
+    assert.equal(
+      oirFacts(result.ir!).paramWrites(withDyn, 0),
+      "maybe",
+      "no IrFunc callee and no declared facet: the summary answers the conservative write",
+    );
+    // The observable behavior: the summary's truth keeps every spelled
+    // value identical at every opt level (none, size, speed).
+    for (const level of ["none", "size", "speed"] as const) {
+      const { ended, out } = await runAt(UNKNOWN_CALLBACK, { opt: level });
+      assert.equal(ended, "returned", `${level}: the run completes`);
+      assert.equal(out, "3\n4\n4\n", `${level}: the pushes and the final length print identically`);
+    }
+  });
+
+  it("the loop over the callback-writing callee keeps the checked spelling: the same trap record at every opt level", async () => {
+    // The summary truth feeds the bounds pass's stability walk: a call
+    // whose target the call graph cannot name may shrink the receiver
+    // through its parameter, so the walk refuses the rename and every
+    // a.get(i) keeps its check. The run: alias IS a, each iteration pops
+    // first, so the lengths walk 4 -> 3 -> 2 -> 1 while i walks 0..3 —
+    // iteration 2 reads index 2 against length 1. Every opt level spells
+    // the same record.
+    const speed = compile(CALLBACK_WALK, { opt: "speed" });
+    assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+    const withDyn = speed.ir!.funcs.find((f) => f.name === "withDyn")!;
+    assert.equal(oirFacts(speed.ir!).paramWrites(withDyn, 0), "maybe", "the unknown callback counts as a write");
+    for (const level of ["none", "size", "speed"] as const) {
+      const { ended, record } = await runAt(CALLBACK_WALK, { opt: level });
+      assert.equal(ended, "trap", `${level}: the checked spelling traps instead of reading past`);
+      assert.ok(record !== undefined, `${level}: the record survives`);
+      assert.equal(record![0], 1, `${level}: the record's kind word is the dense-index trap`);
+      assert.equal(record![1], 2, `${level}: the record names the first out-of-range index`);
+      assert.equal(record![2], 1, `${level}: the record names the shrunk length the callback left`);
+    }
+  });
+
+  it("callFreeBetween: a store through a possibly-aliasing reference ends the region, and the clean span stays call-free", async () => {
+    // The query module compiles at opt none: the field loads and the store
+    // stay spelled (at speed the loadField pair the finder needs can fold
+    // into row traffic; the call-birth shape keeps it at every level).
+    const result = compile(ALIAS_STORE_SPAN, { opt: "none" });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const facts = oirFacts(result.ir!);
+    const main = result.ir!.funcs.find((f) => f.name === "main")!;
+    const form = facts.formOf(main)!;
+    // Two loads sandwiching the storeField through `c` (which may alias
+    // `b`): the region between them must answer false — the store is
+    // exactly the interrupt the call-free law exists for.
+    let found = false;
+    for (const b of form.blocks) {
+      for (let i = 0; i < b.instrs.length && !found; i++) {
+        const a = b.instrs[i]!;
+        if (a.raw.k !== "loadField") continue;
+        for (let j = i + 1; j < b.instrs.length && !found; j++) {
+          const z = b.instrs[j]!;
+          if (z.raw.k !== "loadField") continue;
+          let storeBetween = false;
+          for (let k = i + 1; k < j; k++) {
+            if (b.instrs[k]!.raw.k === "storeField" || b.instrs[k]!.raw.k === "call") storeBetween = true;
+          }
+          if (!storeBetween) continue;
+          const o1 = facts.oirOf(main, a.raw);
+          const o2 = facts.oirOf(main, z.raw);
+          assert.ok(o1 !== undefined && o2 !== undefined, "both loads sit in the substrate");
+          assert.equal(
+            facts.callFreeBetween(o1!, o2!),
+            false,
+            "the storeField through the possibly-aliasing reference ends the region",
+          );
+          found = true;
+        }
+      }
+    }
+    assert.ok(found, "a load/store/load sandwich was found in main");
+    // The behavior: the store is honored at every opt level — the second
+    // load reads the stored 99, the first reads the original 1.
+    for (const level of ["none", "size", "speed"] as const) {
+      const { ended, out } = await runAt(ALIAS_STORE_SPAN, { opt: level });
+      assert.equal(ended, "returned", `${level}: the run completes`);
+      assert.equal(out, "100\n", `${level}: the sandwiched loads answer 99 + 1 identically`);
+    }
+  });
+
+  it("the summary cycle converges fast: a mutual recursion with no through-write stays never, a through-write propagates around the cycle", async () => {
+    const readerResult = compile(READER_CYCLE, { opt: "speed" });
+    assert.equal(readerResult.ok, true, JSON.stringify(readerResult.diagnostics));
+    const readerFacts = oirFacts(readerResult.ir!);
+    for (const name of ["ping", "pong"]) {
+      const f = readerResult.ir!.funcs.find((fn) => fn.name === name)!;
+      assert.equal(readerFacts.paramWrites(f, 0), "never", `${name}: the cycle adds no through-write of its own`);
+    }
+    const writerResult = compile(WRITER_CYCLE, { opt: "speed" });
+    assert.equal(writerResult.ok, true, JSON.stringify(writerResult.diagnostics));
+    const writerFacts = oirFacts(writerResult.ir!);
+    for (const name of ["pingW", "pongW"]) {
+      const f = writerResult.ir!.funcs.find((fn) => fn.name === name)!;
+      assert.equal(
+        writerFacts.paramWrites(f, 0),
+        "maybe",
+        `${name}: the through-write propagates around the cycle to every member`,
+      );
+    }
+    // Both compiles converge in-process here: the fixpoint terminates (a
+    // true row can only flip false), so a cycle never hangs the checker.
+    // The reader cycle's run answers the reads it spells: ping and pong
+    // each walk down to the base case and read b.v — 5 + 5.
+    const { ended, out } = await runAt(READER_CYCLE, { opt: "speed" });
+    assert.equal(ended, "returned");
+    assert.equal(out, "10\n", "the reader cycle answers 5 + 5");
   });
 });

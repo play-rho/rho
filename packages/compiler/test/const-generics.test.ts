@@ -401,6 +401,247 @@ describe("const generics: the argument grammar", () => {
   });
 });
 
+describe("const generics: the monomorphized length edges", () => {
+  it("a const parameter's length underflow at the instance body refuses naming the folded value (E0213)", () => {
+    // The length expression folds per instance: at N = 1 the instance
+    // body's `[f64; N - 1]` folds to 0, at N = 0 to -1 — each instance's
+    // own fold refuses with the folded value named, not the expression.
+    expectError(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let s: [f64; N - 1] = [0.0; 1];
+         return xs[0] + s[0];
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return g[1]([1.0]); }`,
+      "the fixed-array length folds to 0 — a fixed array holds at least one element (E0213)",
+    );
+    expectError(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let s: [f64; N - 1] = [0.0; 1];
+         return xs[0] + s[0];
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return g[0]([1.0]); }`,
+      "the fixed-array length folds to -1 — a fixed array holds at least one element (E0213)",
+    );
+    expectCode(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let s: [f64; N - 1] = [0.0; 1];
+         return xs[0] + s[0];
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return g[1]([1.0]); }`,
+      "E0213",
+    );
+  });
+
+  it("a const parameter's length overflow at the instance body refuses naming the exact constant (E0213)", () => {
+    // N * N folds in exact integers at the instance: 65536 squared leaves
+    // the i32 domain, and the fold refuses before any layout answers.
+    expectError(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let s: [f64; N * N] = [0.0; 1];
+         return xs[0] + s[0];
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return g[65536]([1.0]); }`,
+      "the constant 4294967296 does not fit in i32 (-2147483648..2147483647) (E0213)",
+    );
+  });
+
+  it("the width cap prices the monomorphized length: a const-parameter array past the laid-out cap refuses (E0220)", () => {
+    // The cap judges the instance's own length: a value that fits i32 but
+    // crowds the frame refuses through the same E0220 voice a literal
+    // spelling answers.
+    expectError(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let s: [f64; N] = [0.0; 1];
+         return xs[0] + s[0];
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return g[100000]([1.0]); }`,
+      "'[f64; 100000]' is refused: a fixed array holds at most 8192 laid-out elements",
+    );
+    expectCode(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let s: [f64; N] = [0.0; 1];
+         return xs[0] + s[0];
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return g[100000]([1.0]); }`,
+      "E0220",
+    );
+  });
+
+  it("a const-0 parameter at a length slot refuses (E0213), and the heap Array carries the zero-length regime", async () => {
+    // The fixed-array law holds at the instance too: N = 0 folds to a
+    // zero length and refuses there. The heap Array is the zero-length
+    // carrier: Array.new(N, v) at N = 0 builds the empty array, walks
+    // nothing, and reads len 0 — the regime the fixed array refuses.
+    expectError(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 { return xs[0]; }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return g[0]([1.0]); }`,
+      "the fixed-array length folds to 0 — a fixed array holds at least one element (E0213)",
+    );
+    const { value, live } = await runMain(`
+      fn empty[const N: i32]() -> i32 {
+        let a = Array.new(N, 0.0);
+        let mut n = 0;
+        for v in a { n += 1; }
+        return if a.len() == 0 { 100 + n } else { 1 };
+      }
+      fn main() -> i32 { return empty[0]() + empty[3](); }
+    `);
+    // empty[0]: len 0, the loop walks nothing — 100 + 0; empty[3]: len 3,
+    // so the zero-length branch does not answer — 1.
+    assert.equal(value, 101);
+    assert.equal(live, 0);
+  });
+
+  it("a const parameter forwarded through two generic layers arrives exact", async () => {
+    // The forward rides both hops at matched widths: mid[N] calls deep[N],
+    // and the caller passes arrays of the widths it names — mid[6] reads
+    // all six of a's 1.0s, mid[4] all four of b's 2.0s (6 + 8 = 14). The
+    // scalar fold forwards the same way: mid[3] hands 10 to deep[6], whose
+    // K the body reads exact (20).
+    const { value, live } = await runMain(`
+      fn deep[const K: i32](xs: [f64; K]) -> f64 {
+        let mut s = 0.0;
+        for v in xs { s += v; }
+        return s;
+      }
+      fn mid[const N: i32](xs: [f64; N]) -> f64 { return deep[N](xs); }
+      fn main() -> i32 {
+        let a: [f64; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        let b: [f64; 4] = [2.0, 2.0, 2.0, 2.0];
+        return (mid[6](a) + mid[4](b)) as i32;
+      }
+    `);
+    assert.equal(value, 14);
+    assert.equal(live, 0);
+    const folded = await runMain(`
+      fn deep[const K: i32](k: i32) -> i32 { return k * 2; }
+      fn mid[const N: i32](v: i32) -> i32 { return deep[N * 2](v); }
+      fn main() -> i32 { return mid[3](10); }
+    `);
+    assert.equal(folded.value, 20);
+    assert.equal(folded.live, 0);
+  });
+
+  it("a fixed-array argument of the wrong width at a const-generic call refuses like a plain call (E0208)", () => {
+    // The width law a plain call lives by reaches the const-generic call:
+    // the pinned length names an exact width, and a fixed array of another
+    // width refuses with the plain call's own voice — no silent acceptance
+    // whose group layouts would disagree at the lowering.
+    expectError(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let mut s = 0.0;
+         for v in xs { s += v; }
+         return s;
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 {
+         let a: [f64; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+         return g[3](a);
+       }`,
+      "argument 1 of 'g': expected '[f64; 3]', found '[f64; 6]'",
+    );
+    expectCode(
+      `fn g[const N: i32](xs: [f64; N]) -> f64 {
+         let mut s = 0.0;
+         for v in xs { s += v; }
+         return s;
+       }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 {
+         let a: [f64; 6] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+         return g[3](a);
+       }`,
+      "E0208",
+    );
+    // The same law at the forwarded hop: mid's body forwards xs to deep at
+    // a folded length the inner call pins — a width mismatch there refuses
+    // at that call site too.
+    expectError(
+      `fn deep[const K: i32](xs: [f64; K]) -> f64 {
+         let mut s = 0.0;
+         for v in xs { s += v; }
+         return s;
+       }
+       fn mid[const N: i32](xs: [f64; N]) -> f64 { return deep[N * 2](xs); }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 {
+         let a: [f64; 3] = [1.0, 1.0, 1.0];
+         return mid[3](a);
+       }`,
+      "argument 1 of 'deep': expected '[f64; 6]', found '[f64; 3]'",
+    );
+  });
+});
+
+describe("const generics: the forwarding family law and the recursion guards", () => {
+  it("a const parameter of the wrong family at a forwarded slot refuses naming both families (E0213)", () => {
+    // The bound travels with its declared scalar family: an i32 const
+    // parameter forwarded into an i64 slot names both sides instead of
+    // widening silently.
+    expectError(
+      `fn inner[const M: i64](xs: [f64; M]) -> f64 { return xs[0]; }
+       fn outer[const N: i32](xs: [f64; N]) -> f64 { return inner[N](xs); }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return outer[3]([1.0, 2.0, 3.0]); }`,
+      "'N' is a i32 constant, but 'M' takes a i64 (E0213)",
+    );
+    expectCode(
+      `fn inner[const M: i64](xs: [f64; M]) -> f64 { return xs[0]; }
+       fn outer[const N: i32](xs: [f64; N]) -> f64 { return inner[N](xs); }
+       fn main() -> i32 { return 0; }
+       fn call() -> f64 { return outer[3]([1.0, 2.0, 3.0]); }`,
+      "E0213",
+    );
+  });
+
+  it("a same-value recursive instantiation converges: no depth diagnostic, no hang", () => {
+    // The mangled key carries the constant, so `f[N]()` inside `f[0]`'s
+    // body resolves to the instance already being checked — the call
+    // recursion is a runtime question, never an instantiation one. The
+    // type face converges the same way: `T[N]` inside `T[N]`'s own body
+    // hits the placeholder reserved for the instance and keeps it.
+    const fnRec = check(
+      `fn f[const N: i32]() -> i32 { return f[N](); }
+       fn main() -> i32 { return f[0](); }`,
+    );
+    assert.equal(fnRec.ok, true, JSON.stringify(fnRec.diagnostics));
+    assert.ok(
+      !fnRec.diagnostics.some((d) => d.code === "E0228"),
+      "the depth guard stays silent: the instance cache answers the recursive call",
+    );
+    const typeRec = check(
+      `struct T[const N: i32] { next: T[N], v: i32 }
+       fn main() -> i32 { return 0; }`,
+    );
+    assert.equal(typeRec.ok, true, JSON.stringify(typeRec.diagnostics));
+    assert.ok(
+      !typeRec.diagnostics.some((d) => d.code === "E0228"),
+      "the depth guard stays silent for the same-value type recursion too",
+    );
+  });
+
+  it("a type-level runaway through a const argument trips the depth guard naming the instance", () => {
+    // The type face of the runaway law: `Row[N + 1]` inside Row's own body
+    // instantiates Row[1], Row[2], ... — distinct instances, each deeper —
+    // and the guard refuses at the depth limit naming the instance the
+    // chain reached. The function face (`f[N + 1]`) is pinned above; this
+    // is the struct face the declaration's own fields walk.
+    expectError(
+      `struct Row[const N: i32] { next: Row[N + 1], v: i32 }
+       fn take(r: Row[0]) -> i32 { return r.v; }
+       fn main() -> i32 { return 0; }`,
+      "generic instantiation depth limit (64) exceeded while instantiating 'Row[64]'",
+    );
+  });
+});
+
 describe("const generics: one compiled body per N", () => {
   const SUM_FN = `
     fn sumTo[const N: i32](xs: [f64; N]) -> f64 {
