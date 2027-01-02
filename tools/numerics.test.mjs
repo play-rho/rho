@@ -1230,6 +1230,292 @@ describe("numerics: the declared widened copy baseline (copyAt)", () => {
   });
 });
 
+describe("numerics: the widened join refuses a missing reference (the declared row's negative faces)", () => {
+  // The join's law at its sharpest: a row declaring `copyAt` joins the
+  // copy measured at the DECLARED width — the same bytes the row moves —
+  // and the join reads that one key. The negative faces:
+  // - a widened reference the take did not measure (the copyReferences
+  //   entry missing) produces NO memoryBound reading — never a silent
+  //   same-size fallback, the mis-scoping the algtail record classified —
+  //   and the judge refuses the record at the coverage law (the promise
+  //   floor unmeasured) while the verdict path names the unmeasured
+  //   promise (the release gate reds on the tally's unmeasured count);
+  // - a same-size reference's presence does not satisfy the declared
+  //   row: the join takes the declared multiple's width or nothing.
+  const WIDEN_ROW = "kernels/cmath.macIntoC64-f32";
+
+  /** A healthy one-row census fixture whose row declares copyAt: 2 —
+   * the macInto shape (parity holding), the widened key deliberately
+   * absent from the copy references unless the caller names one. */
+  async function widenedFixture(copyReferences) {
+    const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
+    const record = {
+      schema: "rho-numerics/2",
+      record: "census",
+      baselines: { jsEngine: { version: "widened-join-pin" } },
+      rows: {
+        [WIDEN_ROW]: {
+          family: "elementwise",
+          module: "kernels/cmath",
+          op: "macIntoC64",
+          dtype: "f32",
+          class: "Accelerated",
+          bound: "memory",
+          floors: ["parity", "memoryBound"],
+          copyAt: 2,
+          sizes: {
+            "n=4096": {
+              sizeKey: "n=4096",
+              bulk: true,
+              leg: "both",
+              minMs: { kernels: 0.5, scalar: 2.0, plain: 1.0, js: 4.0 },
+              engines: {},
+            },
+          },
+        },
+      },
+      copyReferences,
+    };
+    const regen = deriveContract(record, new Map());
+    record.contract = regen.contract;
+    return record;
+  }
+
+  const noMemoryBoundReading = (record, why) => {
+    const joined = Object.keys(record.contract.table[WIDEN_ROW].floors).filter((k) => k.startsWith("memoryBound"));
+    assert.deepEqual(
+      joined,
+      [],
+      `${why}: the memoryBound floor must carry no reading (found ${JSON.stringify(joined)}) — the declared row joins the widened key or nothing, never a same-size fallback`,
+    );
+    // The row-level verdict stays green on the floors it did judge
+    // (parity holds) — the derivation itself raises no finding. That
+    // silence is exactly why the refusal lives at the coverage law: the
+    // judge never skips a declared promise floor, and the third test
+    // pins its red.
+    assert.equal(
+      record.contract.table[WIDEN_ROW].verdict,
+      "promise-holds",
+      `${why}: the row verdict rides the floors it judged — the missing reference's refusal is the coverage law's, not the verdict rule's`,
+    );
+  };
+
+  it("a row declaring copyAt whose widened reference the take did not measure produces no memoryBound reading — the judge refuses, never a silent join", async () => {
+    const record = await widenedFixture({});
+    noMemoryBoundReading(record, "the copyReferences map carries no widened key");
+    // The absence rides neither finding class — the refusal lives at the
+    // coverage law, pinned on the judge below.
+    assert.deepEqual(unfiledFindings(record), [], "the missing reference is no unfiled miss — the reading was never joined");
+    assert.deepEqual(brokenReadings(record), [], "the missing reference is no broken reading — every measured wall is healthy");
+  });
+
+  it("a same-size reference's presence does not satisfy the declared row — the join takes the declared width, never the same-size key", async () => {
+    // The narrow key is present and healthy; the widened key is not. The
+    // join reads the declared multiple's width alone: the narrow copy's
+    // wall (a third to a half of the row's bytes, the mis-scoping the
+    // algtail record classified structurally) must not ride in as the
+    // row's baseline.
+    const record = await widenedFixture({ "kernels/cmath@f32@n=4096": { v8: 0.25 } });
+    noMemoryBoundReading(record, "only the same-size key is measured");
+  });
+
+  it("the judge reds on a stored record carrying the missing widened reference; the verdict path names the unmeasured promise", { timeout: 120_000 }, async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const GATE = join(root, "lab", "numerics", "gate.mjs");
+    const dir = mkdtempSync(join(tmpdir(), "widen-join-pin-"));
+    try {
+      for (const [name, refs] of [
+        ["missing-census.json", {}],
+        ["narrow-only-census.json", { "kernels/cmath@f32@n=4096": { v8: 0.25 } }],
+      ]) {
+        const record = await widenedFixture(refs);
+        const path = join(dir, name);
+        writeFileSync(path, JSON.stringify(record));
+        // The judge: the coverage law's refusal, naming the row, the
+        // floor and the engine.
+        const judge = spawnSync(process.execPath, [GATE, "--record", path], { cwd: root, encoding: "utf8", timeout: 90_000 });
+        assert.equal(judge.status, 1, `the judge must red on the missing widened reference (${name}):\n${judge.stdout}\n${judge.stderr}`);
+        assert.match(judge.stderr, /GATE RED/, "the coverage refusal is the judge's failure");
+        assert.match(
+          judge.stderr,
+          /kernels\/cmath\.macIntoC64-f32: the promise floor memoryBound is unmeasured on v8/,
+          "the failure names the row, the floor and the engine",
+        );
+      }
+      // The verdict path: the tally is the truth — the unmeasured promise
+      // names itself in the output and the count (the release gate reds
+      // on an unmeasured count above zero).
+      const verdictPath = join(dir, "verdict-census.json");
+      writeFileSync(verdictPath, JSON.stringify(await widenedFixture({})));
+      const verdict = spawnSync(process.execPath, [GATE, "--verdict", verdictPath], { cwd: root, encoding: "utf8", timeout: 90_000 });
+      assert.equal(verdict.status, 0, `the verdict exits 0 when the record judged (the tally is the truth):\n${verdict.stderr}`);
+      assert.match(
+        verdict.stdout,
+        /promise-unmeasured kernels\/cmath\.macIntoC64-f32: the promise floor memoryBound carries no reading on v8/,
+        "the verdict names the unmeasured memoryBound promise",
+      );
+      const tally = /unmeasured=(\d+)/.exec(verdict.stdout);
+      assert.ok(tally && Number(tally[1]) >= 1, `the tally's unmeasured count carries the missing reference's face:\n${verdict.stdout.slice(-300)}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("numerics: the copyAt declaration's drift law (the stated arithmetic and the declared multiple agree)", () => {
+  // The declaration is stated twice — the row's `copyAt` field and the
+  // row's own note, which spells the pass's window arithmetic and the
+  // multiple it names. The two statements are one fact: a declaration
+  // edited without its stated arithmetic (copyAt: 2 on a row whose pass
+  // moves 3n bytes — the note still stating the true arithmetic, so the
+  // join measures the wrong bytes) is the drift class every generated
+  // number is held to, and it reds here, in both directions. The
+  // declared set itself is held: a new widened row lands with its stated
+  // arithmetic in the set; a retired one leaves it.
+  it("every copyAt declaration's note restates the same multiple with the same-bytes clause, and every stated declaration is the row's — in both directions", async () => {
+    const { ROWS } = await import(new URL("../lab/numerics/table.mjs", import.meta.url).href);
+    for (const row of ROWS) {
+      const stated = [...(row.note ?? "").matchAll(/copyAt:\s*(\d+)/g)].map((m) => Number(m[1]));
+      if (row.copyAt !== undefined) {
+        assert.ok(
+          (row.floors ?? []).includes("memoryBound"),
+          `${row.id}: the row declares copyAt: ${row.copyAt} but carries no memoryBound floor — the take measures the widened reference for memory-bound rows alone, so a declaration without the floor is dead surface whose join reads a missing key`,
+        );
+        assert.ok(
+          row.note !== undefined,
+          `${row.id}: the row declares copyAt: ${row.copyAt} with no note — the stated arithmetic is the declaration's own record`,
+        );
+        assert.deepEqual(
+          stated,
+          [row.copyAt],
+          `${row.id}: the note states copyAt ${JSON.stringify(stated)} but the row declares ${row.copyAt} — the stated arithmetic and the declared multiple are one fact, never two; change both together or the join measures the wrong bytes`,
+        );
+        assert.match(
+          row.note,
+          /the same bytes/,
+          `${row.id}: the note must tie the declared width to the memory-bound baseline's law (the memory copy of the same bytes)`,
+        );
+      } else {
+        assert.deepEqual(
+          stated,
+          [],
+          `${row.id}: the note states copyAt ${JSON.stringify(stated)} but the row declares no multiple — a stated declaration the row does not carry is the same drift`,
+        );
+      }
+    }
+    const declared = ROWS.filter((r) => r.copyAt !== undefined).map((r) => `${r.id}:${r.copyAt}`).sort();
+    assert.deepEqual(
+      declared,
+      [
+        "kernels/bytes.deinterleave3Into-byte:3",
+        "kernels/bytes.interleave3Into-byte:3",
+        "kernels/cmath.macIntoC128-f64:2",
+        "kernels/cmath.macIntoC64-f32:2",
+      ],
+      "the declared widened rows are the four same-bytes declarations (the RGB plane pair at 3, the two mac rows at 2) — a new declaration lands with its note's stated arithmetic named here, a retired one leaves the set",
+    );
+  });
+});
+
+describe("numerics: the merge form never drops a stored size (the shrinking take's refusal)", () => {
+  // The --rows merge form's shape law: the fresh take measures every size
+  // the stored row carries — a merge whose take would silently drop a
+  // stored sweep size is a narrower take than the record's own, and it
+  // fails before anything writes, naming the operator's lever (widen
+  // --sweep). Pinned end to end on the real command: a stored row
+  // carrying a sweep size the --sweep none take will not measure, the
+  // refusal's message, and the base record untouched after it.
+  it("a --rows take narrower than the stored shape set fails before writing, naming widen --sweep", { timeout: 180_000 }, async (t) => {
+    if (skipIfSaturated(t)) return;
+    const { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } = await import("node:fs");
+    const { spawnSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "merge-drop-pin-"));
+    try {
+      const outDir = join(dir, "out");
+      mkdirSync(outDir, { recursive: true });
+      const basePath = join(outDir, "numerics-census.json");
+      // The base carries the axpy row at its bulk size plus one sweep
+      // size; the --sweep none take measures the bulk alone, so the
+      // merge would drop n=8 — the exact shrinking take the law refuses.
+      const base = {
+        schema: "rho-numerics/2",
+        record: "census",
+        rows: {
+          "kernels/vectorf32.axpyInto-f32": {
+            family: "elementwise",
+            module: "kernels/vectorf32",
+            op: "axpyInto",
+            dtype: "f32",
+            class: "Accelerated",
+            bound: "memory",
+            floors: ["parity", "memoryBound"],
+            sizes: {
+              "n=4096": { sizeKey: "n=4096", bulk: true, leg: "both" },
+              "n=8": { sizeKey: "n=8", bulk: false, leg: "v8" },
+            },
+          },
+        },
+        contract: { table: {}, unfiledMisses: [], gapToRows: {} },
+      };
+      writeFileSync(basePath, JSON.stringify(base));
+      const before = readFileSync(basePath, "utf8");
+      const run = spawnSync(
+        process.execPath,
+        [
+          join(root, "lab/numerics/numerics-run.mjs"),
+          "--records", "census",
+          "--rows", "axpyInto-f32",
+          "--sweep", "none",
+          "--rounds", "1",
+          "--skip-wasmtime",
+          "--skip-rust",
+          "--out-dir", outDir,
+        ],
+        { cwd: root, encoding: "utf8", timeout: 160_000 },
+      );
+      assert.equal(run.status, 1, `the shrinking merge take must fail:\n${run.stdout.slice(-1200)}\n${run.stderr.slice(-1200)}`);
+      assert.match(
+        run.stderr,
+        /kernels\/vectorf32\.axpyInto-f32: the merge take measures n=4096 but the stored row carries n=8/,
+        "the refusal names the row, the measured set and the dropped size",
+      );
+      assert.match(run.stderr, /widen --sweep/, "the refusal names the operator's lever");
+      assert.match(run.stderr, /never loses a measured size/, "the refusal names the law");
+      assert.equal(readFileSync(basePath, "utf8"), before, "the refusal fires before anything writes — the base record is untouched");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("numerics: the boundary record's crossing law (the copy directions pay the crossing the view directions skip)", () => {
+  // The host-boundary-copy class's own basis: the copy arms' timed
+  // regions carry the crossing (the bulk set beside the module call, the
+  // copy-out beside the answer read) and the view arms' do not, so at
+  // the bulk face — where the crossing is real work far above the
+  // min-of-rounds noise — every copy arm reads strictly above its view
+  // arm. The 4096 small face is the crossing-is-the-whole-cost shape,
+  // but its walls are noise-dominated (the committed record's own
+  // out-copy sits under out-view there); the law's face is the bulk one.
+  it("the record carries the bulk and the small faces, and the bulk face's copy arms read above their view arms", () => {
+    const record = JSON.parse(readFileSync(join(root, "lab", "results", "numerics-boundary.json"), "utf8"));
+    const sizes = Object.values(record.boundary?.sizes ?? {});
+    const bulk = sizes.find((e) => e.size >= (1 << 20));
+    const small = sizes.find((e) => e.size === 4096);
+    assert.ok(bulk, "the boundary record carries no bulk face — the crossing must be measured where it is above noise");
+    assert.ok(small, "the boundary record carries no 4096 small face — the shape where the crossing is the whole cost");
+    for (const [copy, view] of [["in-copy", "in-view"], ["out-copy", "out-view"]]) {
+      assert.ok(
+        bulk.arms[copy] > bulk.arms[view],
+        `the bulk face's ${copy} reads ${bulk.arms[copy]} against ${view}'s ${bulk.arms[view]} — the copy direction pays the crossing the view direction skips, and a copy arm at or under its view arm is the boundary law broken (the crossing cured away, or a broken measurement): re-take the boundary record`,
+      );
+    }
+  });
+});
+
 describe("numerics: the wall law (a reading that is not a positive finite number is a broken reading, never a data point)", () => {
   // The clock seam's lesson, held at the record's own doors: the
   // committed census's wasmtime legs once carried negative scalar walls
