@@ -1381,7 +1381,18 @@ return class extends Base {
         // whole-variant replace, a value struct's rides the group ABI
         // field-wise in and out.
       }
-      const primaryMangled = `${tName}__${method.name}`;
+      // The key claim runs first: rho's naming laws are lints, so two legal
+      // (type, method) spellings can concat to one natural key (`A.f__g` and
+      // `A__f.g` both spell `A__f__g`). `claimFnKey` gives this identity its
+      // own key — the natural one, or a `$N` mint when a foreign method got
+      // there first — so the one-name guards below read only true same-type
+      // duplicates and a foreign collision never refuses a legal method or
+      // adopts a foreign body. Same-name members of one type share the
+      // identity and keep the shared key the carves ride.
+      const primaryMangled = this.claimFnKey(
+        `${tName}\u0000${method.name}`,
+        `${tName}__${method.name}`,
+      );
       // The binary operator traits' mangled key carries the impl's `Rhs`
       // binding when the header spelled it (`V__mul$f64`) — two impls of one
       // trait for one type never collide. The un-named spelling keeps the
@@ -2278,7 +2289,11 @@ return class extends Base {
     }
     this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
 
-    const mangled = `${tName}__from__${sName}`;
+    // The bridge's key claims through the same ownership law every method
+    // key rides: a user method spelled `from__S` and the `From[S]` bridge
+    // both naturally spell `T__from__S`, and the naming lints never make
+    // either illegal — the second identity mints its own key.
+    const mangled = this.claimFnKey(`${tName}\u0000from\u0000${sName}`, `${tName}__from__${sName}`);
     if (this.functions.has(mangled) || this.fromImpls.has(`${tName}\u0000${sName}`)) {
       this.error(
         `duplicate From impl: 'From[${sName}] for ${tName}' is already defined — one conversion per pair`,

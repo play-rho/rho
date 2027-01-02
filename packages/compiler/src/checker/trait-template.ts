@@ -196,9 +196,15 @@ export function traitMethodSlotOf(
 ): TraitMethodSlot | undefined {
   // The methods table keys on the display spelling (its readers answer
   // through typeName, which spells module-qualified names with dots); the
-  // mangled method name stays on the raw internal name.
+  // mangled method name stays on the raw internal name, claimed through the
+  // ownership law — the same identity the inherent materialization uses, so
+  // an inherent and a trait-slot member of one (instance, name) keep the
+  // shared key the adoption carve reads.
   const key = displayTypeName(instance.def.name);
-  const primaryMangled = `${instance.def.name}__${methodName}`;
+  const primaryMangled = chk.claimFnKey(
+    `${instance.def.name}\u0000${methodName}`,
+    `${instance.def.name}__${methodName}`,
+  );
   const mangled =
     isBinaryOperatorTrait(traitName) && rhsExplicit === true && rhs !== undefined
       ? overloadMangledName(primaryMangled, [{ type: rhs }])

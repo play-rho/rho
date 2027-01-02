@@ -429,9 +429,13 @@ return class extends Base {
 
     // The methods table keys on the display spelling (its readers answer
     // through typeName, which spells module-qualified names with dots); the
-    // mangled method name stays on the raw internal name.
+    // mangled method name stays on the raw internal name, claimed through
+    // the ownership law every materialization path rides.
     const key = displayTypeName(instance.def.name);
-    const mangled = `${instance.def.name}__${methodName}`;
+    const mangled = this.claimFnKey(
+      `${instance.def.name}\u0000${methodName}`,
+      `${instance.def.name}__${methodName}`,
+    );
     const existing = this.materializedMethod(mangled, key, methodName, method.nameSpan);
     if (existing !== undefined) return existing;
 
