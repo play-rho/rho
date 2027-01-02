@@ -104,11 +104,11 @@ structured-SSA substrate the cures are built on is item 184's.
   inline and read-only-parameter machinery on item 184's callee summaries,
   not a fifth copy of the summary. A loop bounded by a value the analysis
   cannot tie to a length gains a one-time prelude (`n <= x.len()`) that
-  proves every access in range, in place of the per-element check, the
-  first-trapping-site law preserved — a range fact on the loop tree. A cure
-  that would add a shape recognizer to a legacy pass is refused: the cure
-  waits for item 184's analysis it reads, and item 184's slices 1 and 2 are
-  the first of its slices to land. Each cure lands with its own A/B record
+   proves every access in range, in place of the per-element check, the
+   first-trapping-site law preserved — a range fact on the loop tree. A cure
+   that would add another shape recognizer beside the substrate's facts is
+   refused: the cure reads the facts layer's queries (item 184's slices 1
+   and 2 landed them). Each cure lands with its own A/B record
   under `lab/results/` and the reference run's shape as a pinned test.
 - **What a pass may assume.** Aliasing is never absent (the landed storage model): no pass
   assumes that two parameters, two handles or a handle and a slice name
@@ -149,10 +149,9 @@ structured-SSA substrate the cures are built on is item 184's.
   strided, transposed and small-integer paths.** Its remarks report every
   refusal reason and the reason text is part of the record.
 - **Differential tests** over the corpus at `--opt none`, `size` and
-  `speed`, SIMD on and off, the pipeline at its default and at `"oir"`:
-  every pass preserves trap parity, RC balance, deterministic output and
-  exact float/NaN behavior. A per-pass owner/status table is published in
-  the internal pipeline reference.
+  `speed`, SIMD on and off: every pass preserves trap parity, RC balance,
+  deterministic output and exact float/NaN behavior. A per-pass
+  owner/status table is published in the internal pipeline reference.
 
 **Acceptance.** The three shapes of the reference run time within the
 calibrated noise of their direct spellings on V8 and wasmtime, pinned by
