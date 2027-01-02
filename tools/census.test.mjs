@@ -90,6 +90,7 @@ const LAWFUL_LANE_WORDS = new Set([
   "lane-mappable",
   "lane-width",
   "lane-window",
+  "lane-slot",
   "lane-sequence",
   "lane-immediate",
   "lane-index",
