@@ -511,17 +511,16 @@ async function withCorruption<T>(hook: () => void, body: () => Promise<T> | T): 
 }
 
 describe("oir-bounds: the window proofs through the real pipeline", () => {
-  it("the counting loop's checks rename to the unchecked twins under the oir engine", async () => {
-    const clean = compile(COUNTING, { opt: "size" });
-    assert.equal(clean.ok, true, JSON.stringify(clean.diagnostics));
-    const oir = compile(COUNTING, { opt: "size" });
-    assert.equal(oir.ok, true, JSON.stringify(oir.diagnostics));
-    const main = oir.ir!.funcs.find((f) => f.name === "main")!;
+  it("the counting loop's checks rename to the unchecked twins through the real pipeline", async () => {
+    const module = compile(COUNTING, { opt: "size" });
+    assert.equal(module.ok, true, JSON.stringify(module.diagnostics));
+    const main = module.ir!.funcs.find((f) => f.name === "main")!;
     assert.equal(countCalls(main, "rho_array_get_unchecked"), 1, "the get renamed");
     assert.equal(countCalls(main, "rho_array_get"), 0, "no checked site stays in the loop");
-    // Both engines answer identically.
-    const a = await runModule(clean.wasm!);
-    const b = await runModule(oir.wasm!);
+    // The one pipeline's module answers identically across runs (the
+    // deterministic-output law) and leaks nothing.
+    const a = await runModule(module.wasm!);
+    const b = await runModule(module.wasm!);
     assert.equal(a.out, b.out);
     assert.equal(a.status, b.status);
     assert.equal(b.live, 0);

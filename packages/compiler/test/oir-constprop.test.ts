@@ -606,7 +606,7 @@ fn main() -> i32 {
 // owner's 2026-12-28 decision): every function converts — no function
 // declines for a loop — and the bail tally the pipeline reports names
 // only the remaining function-level shapes, reason by reason. The
-// census corpus drives the REAL compile under the OIR engine and holds
+// census corpus drives the REAL compile through the pipeline and holds
 // the reported tally to these laws; a bail reason outside the pinned
 // remaining set fails the pin, so a new decline cannot hide inside an
 // aggregate count.
@@ -782,7 +782,7 @@ fn main() -> i32 {
 ];
 
 describe("oir-constprop: the conversion census", () => {
-  /** The pipeline's own tally: the real compile under the OIR engine, the
+  /** The pipeline's own tally: the real compile's conversion split, the
    * constProp counters the result rides. */
   function tallyOf(entry: CensusEntry) {
     const result = compile(entry.source, {
@@ -793,7 +793,7 @@ describe("oir-constprop: the conversion census", () => {
     const cp = result.constProp;
     assert.ok(cp !== undefined, `${entry.label}: the pipeline recorded its constprop counters`);
     assert.ok(cp.oirFuncs !== undefined && cp.bailedFuncs !== undefined && cp.bailReasons !== undefined,
-      `${entry.label}: the OIR engine's split and bail tally are present`);
+      `${entry.label}: the step's conversion split and bail tally are present`);
     return cp;
   }
 
@@ -848,7 +848,7 @@ describe("oir-constprop: the conversion census", () => {
     // tests/examples suites, the SIMD kernels — rides the differential
     // gate (tools/oir-parity.mjs's census-red verdicts over the whole
     // corpus at every opt level and SIMD axis; its fast leg's census test
-    // compiles the whole corpus under the OIR engine in-suite).
+    // compiles the whole corpus through the pipeline in-suite).
     const kernelDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../lab/kernels");
     const kernels = ["codec", "f64mix", "fft", "fir", "fnv", "limiter", "luma", "mandel", "nndot", "resize"];
     for (const kernel of kernels) {
@@ -1019,7 +1019,7 @@ fn main() -> i32 {
 describe("oir-constprop: a constant-zero divisor through the fold step", () => {
   // The fold table is deliberately the conservative subset: division,
   // remainder and the shifts are not in it, so a division keeps its
-  // instruction and its check under the oir engine — the trap law. This
+  // instruction and its check under the fold step — the trap law. This
   // leg holds both halves of that law: the rewrite leaves the checked
   // division standing (its span — the check's site record — untouched),
   // and the compiled program traps identically under both engines.
