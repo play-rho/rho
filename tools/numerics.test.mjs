@@ -802,8 +802,15 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
   // an unfiled miss, a hand-edited class, and the unclassifiable delta.
   const GATE = join(root, "lab", "numerics", "gate.mjs");
   const CENSUS = join(root, "lab", "results", "numerics-census.json");
-  const MISSED_ROW = "kernels/cmath.macIntoC64-f32";
-  const MISSED_KEY = "memoryBound:wasmtime:n=4096";
+  // The fixture row: a promise floor that MISSES in the committed record,
+  // with its filing. The 2027-01-02 join correction took the cmath mac
+  // rows' memoryBound faces to holds (the rows declare copyAt: 2 — the
+  // same-bytes widened reference — and the wasmtime miss the earlier
+  // same-size join named flipped to holds), so the fixture rides the
+  // convolution row's wasmtime acceleration floor, whose honest miss the
+  // wrapper-chain class files.
+  const MISSED_ROW = "kernels/conv.convolveF64-f64";
+  const MISSED_KEY = "acceleration:wasmtime:n=4096";
 
   it("an unfiled promise miss reds the verdict path and the take's exit law (pin: the finding is named, never passed)", { timeout: 120_000 }, async () => {
     const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
@@ -851,10 +858,10 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // The committed mapping re-derives: the guard is green on the truth.
     assert.deepEqual(gapDrift(record), [], "the committed mapping re-derives from its own deltas");
     // The plant: swap the recorded classes for one the deltas do not
-    // name. The recorded face (the memory-bound arm 1.5707x against its
-    // 1.5 copy multiple on the wasmtime leg, a genuinely widened walk
-    // the reviewed predicate no longer files as a refusal) files
-    // wrapper-chain — the wasmtime arm over the V8 plain fallback;
+    // name. The recorded face (the accelerated arm's 2.13x speedup over
+    // its SIMD-off twin on the wasmtime leg — a genuinely widened walk,
+    // so the refusal predicate does not fire — still reading above the
+    // 1.1 wrapper bar against the V8 plain fallback) files wrapper-chain;
     // host-boundary-copy's law is the boundary record's crossing, which
     // this row never rides.
     const entry = record.contract.table[MISSED_ROW].floors[MISSED_KEY];
@@ -933,9 +940,14 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // field-path rows to holds (the reference record still measures the
     // tax; no census promise miss files the class), the reviewed
     // classifier change (a widened walk is not a refusal) re-filed the
-    // memoryBound miss under wrapper-chain, and the sort row's honest
-    // parity baseline (the hand-written merge sort) took its
-    // param-bound-checks filing out of the cut — so the cut reads two.
+    // memoryBound miss under wrapper-chain, the sort row's honest parity
+    // baseline (the hand-written merge sort) took its param-bound-checks
+    // filing out of the cut, and the 2027-01-02 join correction took the
+    // macInto rows' memoryBound filings out (the rows declare copyAt: 2 —
+    // the same-bytes widened reference — so the wasmtime miss the
+    // same-size join named flipped to holds; wrapper-chain keeps its
+    // catalog entry through the convolution and fft rows' wasmtime
+    // filings) — so the cut reads two.
     assert.deepEqual(
       cut.map((c) => c.gap).sort(),
       ["widened-below-bar", "wrapper-chain"],
