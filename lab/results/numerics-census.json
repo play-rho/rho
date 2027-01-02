@@ -2438,24 +2438,24 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 3.736,
-                "scalar": 28.223,
-                "rust": 1.33
+                "kernels": 4.07,
+                "scalar": 29.389,
+                "rust": 1.427
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 3.78125,
-                    "scalar": 28.223125,
-                    "rust": 1.33
+                    "kernels": 4.070084,
+                    "scalar": 29.881,
+                    "rust": 1.427
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 28.437375,
-                    "rust": 1.414,
-                    "kernels": 3.736
+                    "scalar": 29.389292,
+                    "rust": 1.431,
+                    "kernels": 4.076959
                   },
                   "counted": true
                 }
@@ -2465,40 +2465,40 @@
           "reps": 8,
           "checksum": "ck=4544075399168",
           "minMs": {
-            "kernels": 0.1646,
-            "scalar": 0.7622,
-            "plain": 0.4171,
-            "js": 20.9773
+            "kernels": 0.1696,
+            "scalar": 0.7835,
+            "plain": 0.4311,
+            "js": 1.6972
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.8498749999998836,
-                "plain": 0.4227499999979045,
-                "js": 21.160791000002064,
-                "kernels": 0.2361669999991136
+                "scalar": 0.8775409999998374,
+                "plain": 0.436916999999994,
+                "js": 2.0198749999999563,
+                "kernels": 0.2502919999999449
               },
-              "cal": 0.972,
+              "cal": 1.006,
               "counted": true
             },
             {
               "ms": {
-                "plain": 0.41708400000061374,
-                "js": 21.31300000000192,
-                "kernels": 0.1645829999979469,
-                "scalar": 0.7622499999997672
+                "plain": 0.4522910000000593,
+                "js": 1.697208000000046,
+                "kernels": 0.16962499999999636,
+                "scalar": 0.7850840000000971
               },
-              "cal": 0.913,
+              "cal": 0.994,
               "counted": true
             },
             {
               "ms": {
-                "js": 20.97729099999924,
-                "kernels": 0.17329199999949196,
-                "scalar": 0.7641250000015134,
-                "plain": 0.42404200000237324
+                "js": 1.7239580000000387,
+                "kernels": 0.18729199999984303,
+                "scalar": 0.7835419999998976,
+                "plain": 0.43108299999994415
               },
-              "cal": 0.923,
+              "cal": 0.999,
               "counted": true
             }
           ],
@@ -2506,22 +2506,22 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 0.972,
+              "ratio": 1.006,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.913,
+              "ratio": 0.994,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.923,
+              "ratio": 0.999,
               "verdict": "healthy",
               "counted": true
             }
           ],
-          "rustV8MinMs": 0.809,
+          "rustV8MinMs": 0.84,
           "rustExport": "matmul_f32_timed",
           "repsWasmtime": 240
         },
@@ -2539,24 +2539,24 @@
             "wasmtime": {
               "reps": 30,
               "minMs": {
-                "kernels": 3.928,
-                "scalar": 29.766,
-                "rust": 4.139
+                "kernels": 4.258,
+                "scalar": 30.778,
+                "rust": 4.427
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 4.094791,
-                    "scalar": 29.788833,
-                    "rust": 4.139
+                    "kernels": 4.260125,
+                    "scalar": 33.604291,
+                    "rust": 4.427
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 29.765667,
-                    "rust": 4.344,
-                    "kernels": 3.92775
+                    "scalar": 30.778334,
+                    "rust": 4.524,
+                    "kernels": 4.25775
                   },
                   "counted": true
                 }
@@ -2566,40 +2566,40 @@
           "reps": 3,
           "checksum": "ck=18313740550144",
           "minMs": {
-            "kernels": 0.4485,
-            "scalar": 2.2069,
-            "plain": 1.1154,
-            "js": 62.3991
+            "kernels": 0.4555,
+            "scalar": 2.2689,
+            "plain": 1.1695,
+            "js": 5.0961
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 2.2068749999998545,
-                "plain": 1.1153750000012224,
-                "js": 62.492042000001675,
-                "kernels": 0.46258300000044983
+                "scalar": 2.3241250000000946,
+                "plain": 1.171125000000302,
+                "js": 5.162374999999884,
+                "kernels": 0.4578750000000582
               },
-              "cal": 1.011,
+              "cal": 1.051,
               "counted": true
             },
             {
               "ms": {
-                "plain": 1.131041999997251,
-                "js": 62.399083000000246,
-                "kernels": 0.4523330000010901,
-                "scalar": 2.230583000000479
+                "plain": 1.1695420000000922,
+                "js": 5.096125000000029,
+                "kernels": 0.4555409999998119,
+                "scalar": 2.2688750000002074
               },
-              "cal": 0.916,
+              "cal": 1.045,
               "counted": true
             },
             {
               "ms": {
-                "js": 62.438208999999915,
-                "kernels": 0.44845799999893643,
-                "scalar": 2.255875000002561,
-                "plain": 1.1298749999987194
+                "js": 5.930624999999964,
+                "kernels": 0.4766669999999067,
+                "scalar": 2.3096669999999904,
+                "plain": 1.3013340000002245
               },
-              "cal": 0.912,
+              "cal": 1.05,
               "counted": true
             }
           ],
@@ -2607,22 +2607,22 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 1.011,
+              "ratio": 1.051,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.916,
+              "ratio": 1.045,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.912,
+              "ratio": 1.05,
               "verdict": "healthy",
               "counted": true
             }
           ],
-          "rustV8MinMs": 2.383,
+          "rustV8MinMs": 2.42,
           "rustExport": "matmul_f32_timed",
           "repsWasmtime": 30
         },
@@ -2641,40 +2641,40 @@
           "reps": 8,
           "checksum": "ck=10650176716800",
           "minMs": {
-            "kernels": 0.3743,
-            "scalar": 1.7428,
-            "plain": 0.8961,
-            "js": 48.5515
+            "kernels": 0.3824,
+            "scalar": 1.8089,
+            "plain": 0.9382,
+            "js": 4.0467
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 1.7661670000015874,
-                "plain": 0.9249999999992724,
-                "js": 50.084249999999884,
-                "kernels": 0.37433299999975134
+                "scalar": 1.8380419999998594,
+                "plain": 0.9436250000003383,
+                "js": 4.046708999999737,
+                "kernels": 0.38237500000013824
               },
-              "cal": 1.016,
+              "cal": 1.044,
               "counted": true
             },
             {
               "ms": {
-                "plain": 0.8968750000021828,
-                "js": 48.551541000000725,
-                "kernels": 0.3882080000003043,
-                "scalar": 1.767707999999402
+                "plain": 0.9641249999999673,
+                "js": 4.729833999999755,
+                "kernels": 0.38970900000003894,
+                "scalar": 1.8223329999996167
               },
-              "cal": 0.913,
+              "cal": 1.05,
               "counted": true
             },
             {
               "ms": {
-                "js": 50.97429199999897,
-                "kernels": 0.39354199999797856,
-                "scalar": 1.7427500000012515,
-                "plain": 0.8961249999993015
+                "js": 4.1128749999998035,
+                "kernels": 0.38837499999999636,
+                "scalar": 1.8089169999998376,
+                "plain": 0.9381669999997939
               },
-              "cal": 0.92,
+              "cal": 1.041,
               "counted": true
             }
           ],
@@ -2682,22 +2682,22 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 1.016,
+              "ratio": 1.044,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.913,
+              "ratio": 1.05,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.92,
+              "ratio": 1.041,
               "verdict": "healthy",
               "counted": true
             }
           ],
-          "rustV8MinMs": 1.867,
+          "rustV8MinMs": 1.923,
           "rustExport": "matmul_f32_timed"
         },
         "m=33,k=17,n=9": {
@@ -2715,40 +2715,40 @@
           "reps": 8,
           "checksum": "ck=324701650944",
           "minMs": {
-            "kernels": 0.03,
-            "scalar": 0.029,
-            "plain": 0.0203,
-            "js": 0.4483
+            "kernels": 0.0351,
+            "scalar": 0.0355,
+            "plain": 0.0257,
+            "js": 0.0465
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.04404200000135461,
-                "plain": 0.022499999999126885,
-                "js": 0.454874999999447,
-                "kernels": 0.05462500000066939
+                "scalar": 0.04912500000000364,
+                "plain": 0.025666999999884865,
+                "js": 0.04974999999967622,
+                "kernels": 0.05562499999996362
               },
-              "cal": 0.939,
+              "cal": 1.03,
               "counted": true
             },
             {
               "ms": {
-                "plain": 0.023417000000335975,
-                "js": 0.4483330000002752,
-                "kernels": 0.030000000002473826,
-                "scalar": 0.030375000002095476
+                "plain": 0.03812499999958163,
+                "js": 0.046542000000044936,
+                "kernels": 0.03508400000009715,
+                "scalar": 0.03545800000028976
               },
-              "cal": 0.892,
+              "cal": 1.032,
               "counted": true
             },
             {
               "ms": {
-                "js": 0.45483299999978044,
-                "kernels": 0.03108300000167219,
-                "scalar": 0.02899999999863212,
-                "plain": 0.02029200000106357
+                "js": 0.054042000000208645,
+                "kernels": 0.05274999999983265,
+                "scalar": 0.03616699999975026,
+                "plain": 0.026250000000345608
               },
-              "cal": 0.92,
+              "cal": 1.044,
               "counted": true
             }
           ],
@@ -2756,22 +2756,22 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 0.939,
+              "ratio": 1.03,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.892,
+              "ratio": 1.032,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.92,
+              "ratio": 1.044,
               "verdict": "healthy",
               "counted": true
             }
           ],
-          "rustV8MinMs": 0.019,
+          "rustV8MinMs": 0.021,
           "rustExport": "matmul_f32_timed"
         },
         "m=8,k=8,n=8": {
@@ -2788,40 +2788,40 @@
           "reps": 8,
           "checksum": "ck=69390565376",
           "minMs": {
-            "kernels": 0.0102,
-            "scalar": 0.015,
-            "plain": 0.004,
-            "js": 0.0429
+            "kernels": 0.0178,
+            "scalar": 0.0218,
+            "plain": 0.0068,
+            "js": 0.0088
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.033833000001322944,
-                "plain": 0.03912499999933061,
-                "js": 0.05683300000237068,
-                "kernels": 0.018583000000944594
+                "scalar": 0.04170799999974406,
+                "plain": 0.03595800000039162,
+                "js": 0.009042000000590633,
+                "kernels": 0.01804199999969569
               },
-              "cal": 1.009,
+              "cal": 1.037,
               "counted": true
             },
             {
               "ms": {
-                "plain": 0.007166999999753898,
-                "js": 0.04620799999975134,
-                "kernels": 0.010500000000320142,
-                "scalar": 0.015040999998745974
+                "plain": 0.023374999999759893,
+                "js": 0.011124999999992724,
+                "kernels": 0.017832999999882304,
+                "scalar": 0.021790999999211635
               },
-              "cal": 0.911,
+              "cal": 1.042,
               "counted": true
             },
             {
               "ms": {
-                "js": 0.04287500000282307,
-                "kernels": 0.010209000000031665,
-                "scalar": 0.02487499999915599,
-                "plain": 0.003958999997848878
+                "js": 0.008832999999867752,
+                "kernels": 0.025708999999551452,
+                "scalar": 0.03558400000019901,
+                "plain": 0.006792000000132248
               },
-              "cal": 0.899,
+              "cal": 1.028,
               "counted": true
             }
           ],
@@ -2829,22 +2829,22 @@
           "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 1.009,
+              "ratio": 1.037,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.911,
+              "ratio": 1.042,
               "verdict": "healthy",
               "counted": true
             },
             {
-              "ratio": 0.899,
+              "ratio": 1.028,
               "verdict": "healthy",
               "counted": true
             }
           ],
-          "rustV8MinMs": 0.002,
+          "rustV8MinMs": 0.003,
           "rustExport": "matmul_f32_timed"
         }
       }
@@ -18995,21 +18995,21 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 6.963,
-                "scalar": 39.898
+                "kernels": 7.471,
+                "scalar": 40.952
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 7.043958,
-                    "scalar": 39.898
+                    "kernels": 7.470667,
+                    "scalar": 40.952375
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 39.914708,
-                    "kernels": 6.96275
+                    "scalar": 41.083,
+                    "kernels": 7.501583
                   },
                   "counted": true
                 }
@@ -19019,195 +19019,60 @@
           "reps": 8,
           "checksum": "ck=84934656",
           "minMs": {
-            "kernels": 0.3017,
-            "scalar": 0.9515,
-            "plain": 0.6581,
-            "js": 1.2086
+            "kernels": 0.3441,
+            "scalar": 0.9817,
+            "plain": 0.6865,
+            "js": 1.2742
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.974083999870345,
-                "plain": 0.6780840000137687,
-                "js": 18.310291999951005,
-                "kernels": 0.4938340000808239
+                "scalar": 1.0246250000000146,
+                "plain": 0.694166000000223,
+                "js": 18.865834000000177,
+                "kernels": 0.5330420000000231
               },
-              "cal": 19.724,
-              "counted": false
+              "cal": 1.039,
+              "counted": true
             },
             {
               "ms": {
-                "plain": 0.6805000000167638,
-                "js": 1.298416999867186,
-                "kernels": 0.4149170001037419,
-                "scalar": 0.9636670001782477
+                "plain": 0.7330000000001746,
+                "js": 1.4308750000000146,
+                "kernels": 0.408582999999453,
+                "scalar": 0.9817080000002534
               },
-              "cal": 19.562,
-              "counted": false
+              "cal": 1.03,
+              "counted": true
             },
             {
               "ms": {
-                "js": 1.2086249999701977,
-                "kernels": 0.3225000000093132,
-                "scalar": 0.9531670000869781,
-                "plain": 0.6580839999951422
+                "js": 1.2742090000001554,
+                "kernels": 0.34408300000086456,
+                "scalar": 1.0346669999998994,
+                "plain": 0.6865420000003724
               },
-              "cal": 19.567,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.3277499999385327,
-                "scalar": 0.9558749999850988,
-                "plain": 0.6769169999752194,
-                "js": 1.2840410000644624
-              },
-              "cal": 19.677,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 0.9841249999590218,
-                "plain": 0.670208000112325,
-                "js": 1.2815000000409782,
-                "kernels": 0.3071250000502914
-              },
-              "cal": 19.696,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.6776669998653233,
-                "js": 1.285916999913752,
-                "kernels": 0.3065410000272095,
-                "scalar": 0.98070800001733
-              },
-              "cal": 19.732,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 1.288666999898851,
-                "kernels": 0.31370799988508224,
-                "scalar": 0.9914169998373836,
-                "plain": 0.6644580001011491
-              },
-              "cal": 19.769,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.30287500005215406,
-                "scalar": 0.9664999998640269,
-                "plain": 0.6692079999484122,
-                "js": 1.2862499998882413
-              },
-              "cal": 19.717,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 0.9786249999888241,
-                "plain": 0.6679160001222044,
-                "js": 1.2897080001421273,
-                "kernels": 0.3017499998677522
-              },
-              "cal": 19.732,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.6653330000117421,
-                "js": 1.2873750000726432,
-                "kernels": 0.3102920001838356,
-                "scalar": 0.97683300008066
-              },
-              "cal": 19.744,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 1.2749999999068677,
-                "kernels": 0.3158749998547137,
-                "scalar": 0.9545409998390824,
-                "plain": 0.6669590000528842
-              },
-              "cal": 19.595,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.30695799994282424,
-                "scalar": 0.9514589998871088,
-                "plain": 0.6597080000210553,
-                "js": 1.2798330001533031
-              },
-              "cal": 19.593,
-              "counted": false
+              "cal": 1.03,
+              "counted": true
             }
           ],
-          "healthyRounds": 0,
-          "attempts": 12,
+          "healthyRounds": 3,
+          "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 19.724,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.039,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.562,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.567,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.677,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.696,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.732,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.769,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.717,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.732,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.744,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.595,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.593,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
             }
           ],
           "repsWasmtime": 240
@@ -19243,21 +19108,21 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 5.767,
-                "scalar": 37.349
+                "kernels": 6.092,
+                "scalar": 38.189
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 5.892625,
-                    "scalar": 37.5025
+                    "kernels": 6.211334,
+                    "scalar": 38.189041
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 37.348708,
-                    "kernels": 5.766917
+                    "scalar": 38.239583,
+                    "kernels": 6.091666
                   },
                   "counted": true
                 }
@@ -19267,195 +19132,60 @@
           "reps": 8,
           "checksum": "ck=69337088",
           "minMs": {
-            "kernels": 0.2371,
-            "scalar": 0.8588,
-            "plain": 0.6183,
-            "js": 2.1505
+            "kernels": 0.3148,
+            "scalar": 0.8643,
+            "plain": 0.6504,
+            "js": 2.1947
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.8729169999714941,
-                "plain": 0.6247499999590218,
-                "js": 23.638957999879494,
-                "kernels": 0.5192499998956919
+                "scalar": 0.8943330000001879,
+                "plain": 0.6529169999994338,
+                "js": 19.76774999999907,
+                "kernels": 0.34283400000094844
               },
-              "cal": 19.683,
-              "counted": false
+              "cal": 1.03,
+              "counted": true
             },
             {
               "ms": {
-                "plain": 0.6463750000111759,
-                "js": 2.1522910001222044,
-                "kernels": 0.3127910001203418,
-                "scalar": 0.8635829999111593
+                "plain": 0.6836670000011509,
+                "js": 2.4105840000011085,
+                "kernels": 0.31483299999854353,
+                "scalar": 0.8643329999995331
               },
-              "cal": 19.755,
-              "counted": false
+              "cal": 1.046,
+              "counted": true
             },
             {
               "ms": {
-                "js": 2.1547499999869615,
-                "kernels": 0.3443750001024455,
-                "scalar": 0.872874999884516,
-                "plain": 0.6497500000987202
+                "js": 2.194666999999754,
+                "kernels": 0.3453750000007858,
+                "scalar": 0.8952920000010636,
+                "plain": 0.6504170000007434
               },
-              "cal": 19.8,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.3283339999616146,
-                "scalar": 0.8614590000361204,
-                "plain": 0.6183339999988675,
-                "js": 2.4313750001601875
-              },
-              "cal": 19.76,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 0.8622500000055879,
-                "plain": 0.6506250000093132,
-                "js": 2.18854200001806,
-                "kernels": 0.31999999983236194
-              },
-              "cal": 19.762,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.6463750000111759,
-                "js": 2.401458000065759,
-                "kernels": 0.3200829999987036,
-                "scalar": 0.8633749999571592
-              },
-              "cal": 19.634,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 2.1504580001346767,
-                "kernels": 0.2607080000452697,
-                "scalar": 0.905375000089407,
-                "plain": 0.6447920000646263
-              },
-              "cal": 19.639,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.267750000115484,
-                "scalar": 0.8736660000868142,
-                "plain": 0.6425409999210387,
-                "js": 2.418707999866456
-              },
-              "cal": 19.632,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 0.8664170000702143,
-                "plain": 0.6187919999938458,
-                "js": 2.1959999999962747,
-                "kernels": 0.24166700011119246
-              },
-              "cal": 19.686,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.6455840000417084,
-                "js": 2.38779200008139,
-                "kernels": 0.24516700021922588,
-                "scalar": 0.8598329999949783
-              },
-              "cal": 19.623,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 2.4029999999329448,
-                "kernels": 0.250709000043571,
-                "scalar": 0.8605830001179129,
-                "plain": 0.620375000173226
-              },
-              "cal": 19.674,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.23712499998509884,
-                "scalar": 0.8588340000715107,
-                "plain": 0.6374999999534339,
-                "js": 2.424083000048995
-              },
-              "cal": 19.772,
-              "counted": false
+              "cal": 1.035,
+              "counted": true
             }
           ],
-          "healthyRounds": 0,
-          "attempts": 12,
+          "healthyRounds": 3,
+          "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 19.683,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.03,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.755,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.046,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.8,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.76,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.762,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.634,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.639,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.632,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.686,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.623,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.674,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.772,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.035,
+              "verdict": "healthy",
+              "counted": true
             }
           ],
           "repsWasmtime": 240
@@ -19491,21 +19221,21 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 6.597,
-                "scalar": 41.753
+                "kernels": 6.901,
+                "scalar": 43.036
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 6.731208,
-                    "scalar": 41.868917
+                    "kernels": 6.901083,
+                    "scalar": 43.036208
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 41.75325,
-                    "kernels": 6.597375
+                    "scalar": 43.179291,
+                    "kernels": 6.911458
                   },
                   "counted": true
                 }
@@ -19515,195 +19245,60 @@
           "reps": 8,
           "checksum": "ck=401408",
           "minMs": {
-            "kernels": 0.2763,
-            "scalar": 0.9782,
-            "plain": 0.6557,
-            "js": 2.1448
+            "kernels": 0.3184,
+            "scalar": 1.0124,
+            "plain": 0.6999,
+            "js": 2.1226
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.9957910000812262,
-                "plain": 0.6908330000005662,
-                "js": 2.199500000104308,
-                "kernels": 0.43391699995845556
+                "scalar": 1.0123750000002474,
+                "plain": 0.6998749999984284,
+                "js": 2.1225830000003043,
+                "kernels": 0.42908299999908195
               },
-              "cal": 19.637,
-              "counted": false
+              "cal": 1.021,
+              "counted": true
             },
             {
               "ms": {
-                "plain": 0.6951669999398291,
-                "js": 2.4196250000968575,
-                "kernels": 0.4127499999012798,
-                "scalar": 0.9911660000216216
+                "plain": 0.7296249999999418,
+                "js": 2.286000000000058,
+                "kernels": 0.4142919999994774,
+                "scalar": 1.0322080000005371
               },
-              "cal": 19.658,
-              "counted": false
+              "cal": 1.032,
+              "counted": true
             },
             {
               "ms": {
-                "js": 2.176749999867752,
-                "kernels": 0.31129200011491776,
-                "scalar": 0.9899999999906868,
-                "plain": 0.6913330000825226
+                "js": 2.149375000000873,
+                "kernels": 0.31841699999858974,
+                "scalar": 1.0374159999992116,
+                "plain": 0.716707999999926
               },
-              "cal": 19.681,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.31945900013670325,
-                "scalar": 0.99191699991934,
-                "plain": 0.7007499998435378,
-                "js": 2.197042000014335
-              },
-              "cal": 19.692,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 0.9982499999459833,
-                "plain": 0.7064169999212027,
-                "js": 2.173166000051424,
-                "kernels": 0.30008299998007715
-              },
-              "cal": 19.632,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.6891250000335276,
-                "js": 2.1762920001056045,
-                "kernels": 0.29783399985171854,
-                "scalar": 0.9926670000422746
-              },
-              "cal": 19.704,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 2.4276669998653233,
-                "kernels": 0.32233399990946054,
-                "scalar": 0.9956250002142042,
-                "plain": 0.7065419999416918
-              },
-              "cal": 19.66,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.3120839998591691,
-                "scalar": 0.9781669999938458,
-                "plain": 0.6684580000583082,
-                "js": 2.35412499983795
-              },
-              "cal": 19.798,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 1.0136250001378357,
-                "plain": 0.7055420000106096,
-                "js": 2.1887499999720603,
-                "kernels": 0.2967499999795109
-              },
-              "cal": 19.813,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.7065000000875443,
-                "js": 2.4337499998509884,
-                "kernels": 0.2975409999489784,
-                "scalar": 0.9859170001000166
-              },
-              "cal": 19.662,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 2.1447920000646263,
-                "kernels": 0.29224999994039536,
-                "scalar": 0.979166999924928,
-                "plain": 0.6556659999769181
-              },
-              "cal": 19.599,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.27629199996590614,
-                "scalar": 0.9880829998292029,
-                "plain": 0.6782089998014271,
-                "js": 2.213875000132248
-              },
-              "cal": 19.569,
-              "counted": false
+              "cal": 1.025,
+              "counted": true
             }
           ],
-          "healthyRounds": 0,
-          "attempts": 12,
+          "healthyRounds": 3,
+          "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 19.637,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.021,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.658,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.032,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.681,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.692,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.632,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.704,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.66,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.798,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.813,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.662,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.599,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.569,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.025,
+              "verdict": "healthy",
+              "counted": true
             }
           ],
           "repsWasmtime": 240
@@ -19739,21 +19334,21 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 6.646,
-                "scalar": 41.162
+                "kernels": 6.977,
+                "scalar": 42.128
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 6.710292,
-                    "scalar": 41.161625
+                    "kernels": 6.97725,
+                    "scalar": 42.127958
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 41.170375,
-                    "kernels": 6.645667
+                    "scalar": 42.99775,
+                    "kernels": 7.003625
                   },
                   "counted": true
                 }
@@ -19763,195 +19358,60 @@
           "reps": 8,
           "checksum": "ck=331776",
           "minMs": {
-            "kernels": 0.2866,
-            "scalar": 0.9464,
-            "plain": 0.6459,
-            "js": 2.1477
+            "kernels": 0.3309,
+            "scalar": 0.9943,
+            "plain": 0.6903,
+            "js": 2.1228
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 0.9891250000800937,
-                "plain": 0.6824580000247806,
-                "js": 2.1964589999988675,
-                "kernels": 0.44708299986086786
+                "scalar": 1.0155830000003334,
+                "plain": 0.6902909999989788,
+                "js": 2.1227920000001177,
+                "kernels": 0.48041600000033213
               },
-              "cal": 19.691,
-              "counted": false
+              "cal": 1.04,
+              "counted": true
             },
             {
               "ms": {
-                "plain": 0.6872079998720437,
-                "js": 2.182625000132248,
-                "kernels": 0.41783399996347725,
-                "scalar": 1.003957999870181
+                "plain": 0.7081249999991996,
+                "js": 2.124458999998751,
+                "kernels": 0.40504199999850243,
+                "scalar": 0.9942909999990661
               },
-              "cal": 19.773,
-              "counted": false
+              "cal": 1.035,
+              "counted": true
             },
             {
               "ms": {
-                "js": 2.179666999960318,
-                "kernels": 0.31337499991059303,
-                "scalar": 1.0074579999782145,
-                "plain": 0.6847079999279231
+                "js": 2.16137499999968,
+                "kernels": 0.33087499999965075,
+                "scalar": 1.0365830000009737,
+                "plain": 0.7238340000003518
               },
-              "cal": 19.796,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.3042919998988509,
-                "scalar": 0.9818340002093464,
-                "plain": 0.6943749999627471,
-                "js": 2.1889579999260604
-              },
-              "cal": 19.753,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 1.0008339998312294,
-                "plain": 0.7003330001607537,
-                "js": 2.1803330001421273,
-                "kernels": 0.29812500020489097
-              },
-              "cal": 19.819,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.6730830001179129,
-                "js": 2.1712499998975545,
-                "kernels": 0.3121249999385327,
-                "scalar": 0.9900839999318123
-              },
-              "cal": 19.599,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 2.147707999916747,
-                "kernels": 0.3225420000962913,
-                "scalar": 0.985249999910593,
-                "plain": 0.6720829999540001
-              },
-              "cal": 19.653,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.30229200003668666,
-                "scalar": 0.9464169999118894,
-                "plain": 0.6458749999292195,
-                "js": 2.1497090000193566
-              },
-              "cal": 19.58,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 1.0179580000694841,
-                "plain": 0.6787089998833835,
-                "js": 2.1879999998491257,
-                "kernels": 0.2923329998739064
-              },
-              "cal": 19.651,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.6811669999733567,
-                "js": 2.1720830001868308,
-                "kernels": 0.30004099989309907,
-                "scalar": 1.005291000008583
-              },
-              "cal": 19.659,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 2.5500419999007136,
-                "kernels": 0.31970800017006695,
-                "scalar": 1.0534580000676215,
-                "plain": 0.7297080000862479
-              },
-              "cal": 19.923,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.2866250001825392,
-                "scalar": 0.9790000000502914,
-                "plain": 0.6615829998627305,
-                "js": 2.1631660000421107
-              },
-              "cal": 19.746,
-              "counted": false
+              "cal": 1.028,
+              "counted": true
             }
           ],
-          "healthyRounds": 0,
-          "attempts": 12,
+          "healthyRounds": 3,
+          "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 19.691,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.04,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.773,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.035,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.796,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.753,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.819,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.599,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.653,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.58,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.651,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.659,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.923,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.746,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.028,
+              "verdict": "healthy",
+              "counted": true
             }
           ],
           "repsWasmtime": 240
@@ -19986,21 +19446,21 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 7.203,
-                "scalar": 37.628
+                "kernels": 3.562,
+                "scalar": 40.715
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 7.202833,
-                    "scalar": 39.020917
+                    "kernels": 3.616959,
+                    "scalar": 42.560375
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 37.627958,
-                    "kernels": 7.249833
+                    "scalar": 40.714792,
+                    "kernels": 3.562
                   },
                   "counted": true
                 }
@@ -20010,195 +19470,60 @@
           "reps": 8,
           "checksum": "ck=262144",
           "minMs": {
-            "kernels": 0.2089,
-            "scalar": 0.9697,
-            "plain": 0.7992,
-            "js": 4.1435
+            "kernels": 0.1488,
+            "scalar": 1.0539,
+            "plain": 0.8289,
+            "js": 2.8075
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 1.03879199991934,
-                "plain": 0.8054579999297857,
-                "js": 4.143500000005588,
-                "kernels": 0.21591700008139014
+                "scalar": 1.1318329999994603,
+                "plain": 0.8289169999989099,
+                "js": 2.8075000000026193,
+                "kernels": 0.1529999999984284
               },
-              "cal": 19.645,
-              "counted": false
+              "cal": 1.037,
+              "counted": true
             },
             {
               "ms": {
-                "plain": 0.8212079999502748,
-                "js": 28.1592079999391,
-                "kernels": 0.22237500012852252,
-                "scalar": 1.0286250000353903
+                "plain": 0.8514159999976982,
+                "js": 28.846624999998312,
+                "kernels": 0.16924999999901047,
+                "scalar": 1.053875000001426
               },
-              "cal": 19.702,
-              "counted": false
+              "cal": 1.031,
+              "counted": true
             },
             {
               "ms": {
-                "js": 28.119292000075802,
-                "kernels": 0.22475000005215406,
-                "scalar": 1.0315000000409782,
-                "plain": 0.8056250000372529
+                "js": 24.309042000000773,
+                "kernels": 0.14875000000029104,
+                "scalar": 1.059332999997423,
+                "plain": 0.830999999998312
               },
-              "cal": 19.621,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.23158399993553758,
-                "scalar": 1.0589580000378191,
-                "plain": 0.8083750000223517,
-                "js": 27.90966699994169
-              },
-              "cal": 19.547,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 1.0307499999180436,
-                "plain": 0.805750000057742,
-                "js": 27.994500000029802,
-                "kernels": 0.2307920001912862
-              },
-              "cal": 19.632,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.8136250001844019,
-                "js": 27.315750000067055,
-                "kernels": 0.21504199993796647,
-                "scalar": 1.028249999973923
-              },
-              "cal": 19.556,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 28.07929200003855,
-                "kernels": 0.224707999965176,
-                "scalar": 1.0288339999970049,
-                "plain": 0.8055000000167638
-              },
-              "cal": 19.626,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.20891700009815395,
-                "scalar": 0.9697499999310821,
-                "plain": 0.799165999982506,
-                "js": 27.570874999975786
-              },
-              "cal": 19.662,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 1.044666999951005,
-                "plain": 0.8068329999223351,
-                "js": 28.154458000091836,
-                "kernels": 0.214917000150308
-              },
-              "cal": 19.704,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 0.818375000031665,
-                "js": 27.106583999935538,
-                "kernels": 0.214125000173226,
-                "scalar": 1.0423749999608845
-              },
-              "cal": 19.546,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 28.177707999944687,
-                "kernels": 0.222582999849692,
-                "scalar": 1.0228750000242144,
-                "plain": 0.8089999998919666
-              },
-              "cal": 19.609,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.2188750000204891,
-                "scalar": 1.0195000001695007,
-                "plain": 0.8082500000018626,
-                "js": 27.570749999955297
-              },
-              "cal": 19.516,
-              "counted": false
+              "cal": 1.039,
+              "counted": true
             }
           ],
-          "healthyRounds": 0,
-          "attempts": 12,
+          "healthyRounds": 3,
+          "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 19.645,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.037,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.702,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.031,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.621,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.547,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.632,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.556,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.626,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.662,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.704,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.546,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.609,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.516,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.039,
+              "verdict": "healthy",
+              "counted": true
             }
           ],
           "repsWasmtime": 240
@@ -20233,21 +19558,21 @@
             "wasmtime": {
               "reps": 240,
               "minMs": {
-                "kernels": 7.129,
-                "scalar": 44.136
+                "kernels": 3.83,
+                "scalar": 44.98
               },
               "rounds": [
                 {
                   "ms": {
-                    "kernels": 7.255417,
-                    "scalar": 44.284458
+                    "kernels": 3.836625,
+                    "scalar": 44.979959
                   },
                   "counted": true
                 },
                 {
                   "ms": {
-                    "scalar": 44.13575,
-                    "kernels": 7.128709
+                    "scalar": 45.132875,
+                    "kernels": 3.830375
                   },
                   "counted": true
                 }
@@ -20257,195 +19582,60 @@
           "reps": 8,
           "checksum": "ck=798720",
           "minMs": {
-            "kernels": 0.2107,
-            "scalar": 1.0591,
-            "plain": 2.7007,
-            "js": 24.0459
+            "kernels": 0.1559,
+            "scalar": 1.1361,
+            "plain": 2.8269,
+            "js": 24.2069
           },
           "rounds": [
             {
               "ms": {
-                "scalar": 1.148791000014171,
-                "plain": 2.8166669998317957,
-                "js": 24.383625000016764,
-                "kernels": 0.22370900004170835
+                "scalar": 1.1676660000011907,
+                "plain": 2.826916000001802,
+                "js": 24.270958999997674,
+                "kernels": 0.16641700000036508
               },
-              "cal": 19.499,
-              "counted": false
+              "cal": 1.033,
+              "counted": true
             },
             {
               "ms": {
-                "plain": 2.817958999890834,
-                "js": 24.804917000001296,
-                "kernels": 0.23591699986718595,
-                "scalar": 1.137707999907434
+                "plain": 2.8725410000006377,
+                "js": 24.76508399999875,
+                "kernels": 0.15737500000250293,
+                "scalar": 1.2117919999982405
               },
-              "cal": 19.616,
-              "counted": false
+              "cal": 1.043,
+              "counted": true
             },
             {
               "ms": {
-                "js": 24.712667000014335,
-                "kernels": 0.23520899983122945,
-                "scalar": 1.1359999999403954,
-                "plain": 2.824999999953434
+                "js": 24.20691699999952,
+                "kernels": 0.15591700000004494,
+                "scalar": 1.1360830000012356,
+                "plain": 2.8787499999998545
               },
-              "cal": 19.656,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.2234999998472631,
-                "scalar": 1.1258330000564456,
-                "plain": 2.786125000100583,
-                "js": 24.519333999836817
-              },
-              "cal": 19.575,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 1.1669999998994172,
-                "plain": 2.8151660000439733,
-                "js": 24.678542000008747,
-                "kernels": 0.22637500008568168
-              },
-              "cal": 19.603,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 2.7995409998111427,
-                "js": 24.647707999916747,
-                "kernels": 0.22241599997505546,
-                "scalar": 1.1372919999994338
-              },
-              "cal": 19.855,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 24.481374999973923,
-                "kernels": 0.23570800013840199,
-                "scalar": 1.145166999893263,
-                "plain": 2.818625000072643
-              },
-              "cal": 19.844,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.22337500005960464,
-                "scalar": 1.1373340000864118,
-                "plain": 2.763416000176221,
-                "js": 24.04591599991545
-              },
-              "cal": 19.527,
-              "counted": false
-            },
-            {
-              "ms": {
-                "scalar": 1.1371660002041608,
-                "plain": 2.797541999956593,
-                "js": 24.43762500002049,
-                "kernels": 0.2107079999987036
-              },
-              "cal": 19.709,
-              "counted": false
-            },
-            {
-              "ms": {
-                "plain": 2.7375410001259297,
-                "js": 24.422374999849126,
-                "kernels": 0.23491699993610382,
-                "scalar": 1.1424169999081641
-              },
-              "cal": 19.537,
-              "counted": false
-            },
-            {
-              "ms": {
-                "js": 24.23583300015889,
-                "kernels": 0.22512500011362135,
-                "scalar": 1.0591249999124557,
-                "plain": 2.700708000222221
-              },
-              "cal": 19.688,
-              "counted": false
-            },
-            {
-              "ms": {
-                "kernels": 0.25333300000056624,
-                "scalar": 1.1312080000061542,
-                "plain": 2.79266699985601,
-                "js": 24.06604199996218
-              },
-              "cal": 19.623,
-              "counted": false
+              "cal": 1.048,
+              "counted": true
             }
           ],
-          "healthyRounds": 0,
-          "attempts": 12,
+          "healthyRounds": 3,
+          "attempts": 3,
           "calibrationRatios": [
             {
-              "ratio": 19.499,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.033,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.616,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.043,
+              "verdict": "healthy",
+              "counted": true
             },
             {
-              "ratio": 19.656,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.575,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.603,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.855,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.844,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.527,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.709,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.537,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.688,
-              "verdict": "poisoned",
-              "counted": false
-            },
-            {
-              "ratio": 19.623,
-              "verdict": "poisoned",
-              "counted": false
+              "ratio": 1.048,
+              "verdict": "healthy",
+              "counted": true
             }
           ],
           "repsWasmtime": 240
@@ -64929,7 +64119,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.0363,
+            "ratio": 0.4616,
             "verdict": "holds"
           },
           "acceleration:v8:m=64,k=64,n=64": {
@@ -64938,7 +64128,7 @@
             "floor": "acceleration",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 4.6306,
+            "ratio": 4.6197,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -64948,7 +64138,7 @@
             "floor": "rustBand",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.2035,
+            "ratio": 0.2019,
             "verdict": "holds"
           },
           "acceleration:wasmtime:m=64,k=64,n=64": {
@@ -64957,7 +64147,7 @@
             "floor": "acceleration",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 7.5543,
+            "ratio": 7.2209,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -64967,7 +64157,7 @@
             "floor": "smallArray",
             "engine": "v8",
             "sizeKey": "m=8,k=8,n=8",
-            "ratio": 2.55,
+            "ratio": 2.6176,
             "verdict": "miss",
             "gaps": [
               "wrapper-chain"
@@ -67077,7 +66267,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.7873,
+            "ratio": 0.7704,
             "verdict": "holds"
           },
           "acceleration:v8:m=64,k=64,n=64": {
@@ -67086,7 +66276,7 @@
             "floor": "acceleration",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 3.1538,
+            "ratio": 2.8529,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67096,7 +66286,7 @@
             "floor": "mixedFraction",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.8329,
+            "ratio": 2.0289,
             "verdict": "miss"
           },
           "acceleration:wasmtime:m=64,k=64,n=64": {
@@ -67105,7 +66295,7 @@
             "floor": "acceleration",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 5.73,
+            "ratio": 5.4815,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67115,7 +66305,7 @@
             "floor": "mixedFraction",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.8638,
+            "ratio": 1.8356,
             "verdict": "miss",
             "gaps": [
               "wrapper-chain"
@@ -67137,7 +66327,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.3993,
+            "ratio": 0.3938,
             "verdict": "holds"
           },
           "acceleration:v8:m=64,k=64,n=64": {
@@ -67146,7 +66336,7 @@
             "floor": "acceleration",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 3.6221,
+            "ratio": 2.7456,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67156,7 +66346,7 @@
             "floor": "mixedFraction",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.4405,
+            "ratio": 1.8561,
             "verdict": "miss"
           },
           "acceleration:wasmtime:m=64,k=64,n=64": {
@@ -67165,7 +66355,7 @@
             "floor": "acceleration",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 6.4763,
+            "ratio": 6.2687,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67175,7 +66365,7 @@
             "floor": "mixedFraction",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.5436,
+            "ratio": 1.4968,
             "verdict": "miss",
             "gaps": [
               "wrapper-chain"
@@ -67197,7 +66387,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.4561,
+            "ratio": 0.477,
             "verdict": "holds"
           },
           "acceleration:v8:m=64,k=64,n=64": {
@@ -67206,7 +66396,7 @@
             "floor": "acceleration",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 3.5404,
+            "ratio": 3.1796,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67216,7 +66406,7 @@
             "floor": "mixedFraction",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.6786,
+            "ratio": 1.8774,
             "verdict": "miss"
           },
           "acceleration:wasmtime:m=64,k=64,n=64": {
@@ -67225,7 +66415,7 @@
             "floor": "acceleration",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 6.3291,
+            "ratio": 6.2362,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67235,7 +66425,7 @@
             "floor": "mixedFraction",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.7658,
+            "ratio": 1.6956,
             "verdict": "miss",
             "gaps": [
               "wrapper-chain"
@@ -67257,7 +66447,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.4407,
+            "ratio": 0.4684,
             "verdict": "holds"
           },
           "acceleration:v8:m=64,k=64,n=64": {
@@ -67266,7 +66456,7 @@
             "floor": "acceleration",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 3.3022,
+            "ratio": 3.0048,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67276,7 +66466,7 @@
             "floor": "mixedFraction",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.7412,
+            "ratio": 1.9511,
             "verdict": "miss"
           },
           "acceleration:wasmtime:m=64,k=64,n=64": {
@@ -67285,7 +66475,7 @@
             "floor": "acceleration",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 6.1935,
+            "ratio": 6.0381,
             "verdict": "holds",
             "higherIsBetter": true
           },
@@ -67295,7 +66485,7 @@
             "floor": "mixedFraction",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.7789,
+            "ratio": 1.7143,
             "verdict": "miss",
             "gaps": [
               "wrapper-chain"
@@ -67317,7 +66507,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.234,
+            "ratio": 0.3754,
             "verdict": "holds"
           },
           "mixedFraction:v8:m=64,k=64,n=64": {
@@ -67326,7 +66516,7 @@
             "floor": "mixedFraction",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.2691,
+            "ratio": 0.8774,
             "verdict": "miss"
           },
           "mixedFraction:wasmtime:m=64,k=64,n=64": {
@@ -67335,7 +66525,7 @@
             "floor": "mixedFraction",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.928,
+            "ratio": 0.8752,
             "verdict": "miss",
             "gaps": [
               "wrapper-chain"
@@ -67357,7 +66547,7 @@
             "floor": "parity",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 0.044,
+            "ratio": 0.0469,
             "verdict": "holds"
           },
           "mixedFraction:v8:m=64,k=64,n=64": {
@@ -67366,7 +66556,7 @@
             "floor": "mixedFraction",
             "engine": "v8",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.2801,
+            "ratio": 0.9192,
             "verdict": "miss"
           },
           "mixedFraction:wasmtime:m=64,k=64,n=64": {
@@ -67375,7 +66565,7 @@
             "floor": "mixedFraction",
             "engine": "wasmtime",
             "sizeKey": "m=64,k=64,n=64",
-            "ratio": 1.9082,
+            "ratio": 0.941,
             "verdict": "miss",
             "gaps": [
               "wrapper-chain"

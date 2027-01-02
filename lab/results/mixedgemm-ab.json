@@ -1,259 +1,381 @@
 {
-  "schema": "rho-numerics-ab/1",
-  "record": "mixedgemm-ab",
-  "date": "2026-12-30T14:32:10.321Z",
-  "machine": {
-    "node": "v26.15.0",
-    "platform": "darwin arm64",
-    "cpus": 12,
-    "cpu": "Apple M4 Pro"
-  },
-  "loadAverageAtTake": {
-    "before": "5.54 5.68 5.78",
-    "after": "7.13 8.74 7.43"
-  },
-  "supersedes": [],
-  "method": "lane-mixedgemm's A/B: the numerics harness's own mixed-row drivers (lab/numerics/table-mixed.mjs) taken twice through lab/numerics/numerics-run.mjs over the same bulk shape m=64,k=64,n=64 — BEFORE at the per-cell decode-chain walk, AFTER at the decode-once walk — the library call under the default build (kernels), the SAME driver under features:[] (scalar), the in-driver plain twin, and the JS TypedArray arm riding the same V8 rounds; the wasmtime leg clocked in-module per round. One checksum line per arm, byte-identical across every arm, build and engine (the exactness law); live objects read 0 after every V8 run. Filtered takes: --only kernels/mixed,kernels/gemm --skip-rust --skip-consumers --skip-boundary; the full records ride beside this one as mixedgemm-before.json and mixedgemm-after.json, and the census rows these readings answer to are spliced into lab/results/numerics-census.json (the lane's rows only).",
-  "cure": {
-    "summary": "kernels/mixed's float GEMM walk re-spelled: the narrow operands decode ONCE into compact f32 scratch (the conversions unit's lane kernels at the contiguous quads, the scalar codec at the strided and tail cells), the multiply rides the f32 gemm core's own walk (the four-row register tile and column blocks under the default build, the plain per-row walk under features=[]), and every output cell stores back once through the row's own law. The per-cell walk it replaces re-decoded one a cell and four b cells through the scalar codecs at every p for every row — up to one decode ladder per multiply — and the ladders dominated the work. Every cell keeps its own p-ascending f32 chain over the decoded values, so the answers are the generic kernel's bits under every build and engine (the checksums below are one integer per row).",
-    "files": [
-      "packages/rho-libs/kernels/src/mixed.rho"
-    ],
-    "tests": [
-      "tests/kernels/mixed.test.rho",
-      "tests/kernels/surface.test.rho"
-    ]
-  },
-  "rows": {
-    "kernels/mixed.gemmF16-f16": {
-      "dtype": "f16",
-      "floors": {
-        "parity": 1.1,
-        "acceleration": 2.5,
-        "mixedFraction": 0.75
-      },
-      "before": {
-        "v8": {
-          "kernels": 3.2118,
-          "scalar": 2.7605,
-          "plain": 0.6491,
-          "js": 1.2731
-        },
-        "wasmtime": {
-          "kernels": 111.848,
-          "scalar": 179.215
-        },
-        "checksum": "ck=84934656",
-        "ratios": {
-          "accelerationV8": 0.8595,
-          "parityV8": 2.1683,
-          "mixedFractionV8": 0.0558,
-          "accelerationWasmtime": 1.6023
-        }
-      },
-      "after": {
-        "v8": {
-          "kernels": 0.3448,
-          "scalar": 1.0732,
-          "plain": 0.6839,
-          "js": 1.2771
-        },
-        "wasmtime": {
-          "kernels": 8.84,
-          "scalar": 50.145
-        },
-        "checksum": "ck=84934656",
-        "ratios": {
-          "accelerationV8": 3.1125,
-          "parityV8": 0.8403,
-          "mixedFractionV8": 0.5858,
-          "accelerationWasmtime": 5.6725
-        }
-      },
-      "promiseVerdictAfter": {
-        "parityV8": "holds",
-        "accelerationV8": "holds",
-        "accelerationWasmtime": "holds"
-      },
-      "mixedFractionAfter": {
-        "value": 0.5858,
-        "bar": 0.75,
-        "verdict": "stated-miss (reported band, not a promise floor)"
-      }
+ "schema": "rho-numerics-ab/1",
+ "record": "mixedgemm-ab",
+ "date": "2027-01-02",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "loadAverageAtTake": "5.37 8.56 9.44",
+ "supersedes": [
+  "lab/results/mixedgemm-ab.json (the 2026-12-30 decode-once A/B — its after face is this band's before; the file this record writes replaces it and its per-take full records mixedgemm-before.json / mixedgemm-after.json stay beside)"
+ ],
+ "method": "the A/B reads the same-shape f32 gemm kernel (kernels/gemm.matmulIntoF32) measured BESIDE every row in the same take: BEFORE = the census at tree 69b9e0556 (the readings this lane's commit 417f317bd answers to), AFTER = the --rows merge take over the named rows (mixed.gemm needles + the f32 baseline) on the cure's tree; the V8 leg interleaves all arms in one process with the per-round calibration kernel poisoning bursty rounds, the wasmtime leg rotates clocked spawns; one timed run = one main() call = the fixed fill + reps passes + one checksum line, byte-identical across every arm, build and engine (the exactness law); the fraction is the row's wall over the f32 kernel's own in the same take",
+ "cure": "the signed small-integer rows' contiguous dot walk (mixed.rho gemmSmallDot over the SmallInt generics): the B pack builds by the byte-shuffle record network beside the scalar pair remainder, A rides a sixteen-byte-padded copy so every k quad engages the dots, and the dot steps widen to eight column pairs (one widening A load and two duplication shuffles per two quads feed sixteen dots); the record layout and the dot lane consumption are the shipped walk's own, so the outputs are the scalar tile's integers exactly (tests/kernels/mixed.test.rho pins the naive reference bit for bit); the float rows are UNCHANGED code — their walls are the contract's own (this record's walls field)",
+ "walls": {
+  "floatRows": "f16, bf16, f8e4m3, f8e5m2: the declared 0.5-0.75x fractions are unreachable under the accumulate-then-store contract on this instruction set. The binding contracts: (1) the accumulation is the p-ascending f32 chain over the DECODED values with one rounding per product and per add (numeric-surface section 16's accumulate-then-store; the all-pattern pins hold the walk to the naive decode-chain reference bit for bit), so a relaxed-simd fma — the only native widening the ISA offers — would change the pinned bits and is not legal; (2) every decode and encode is a kernels/convert call (the mixed unit's own law) — the f16/f8 lane ladders price ~18 and ~10 vector ops a quad and the walk owes one per input cell plus one per output cell; (3) the slice element windows admit no wide store for the narrow float storages, so the store narrows through four scalar stores a quad. The phase probes put the floor at decode ~9 us + multiply-and-store ~16-25 us against an f32 kernel at ~17-19 us per pass at the bulk shape — a fraction floor near 1.2-1.5x; the ladder's broadcast-A variants (bcast, bcastJ2, bcastK2) measured 2-4 percent and were not seated",
+  "integerRows": "i8, i16: the declared 0.5x/0.6x fractions are still above the seated readings (0.85/0.87 and 0.98/0.96 at the merge take). The remaining room: the dot's multiply-add rate is instruction-bound (the ladder's 4-quad-chunk i8 variant read 0.72 of the f32 kernel on V8 — the seated two-quad chunk trades a little of that back for a width-uniform walk), and the pack plus padded-A phases price ~2 us of the pass; a shape whose k and n grow amortizes both further"
+ },
+ "ladder": {
+  "record": "lab/results/mixedgemm-ladder-2027-01-02.json",
+  "what": "per dtype, per engine: the shipped walk, the cure variants and the f32 baseline in one calibrated interleaved grid (the seat arms drive the real library calls; the probe shapes isolate the multiply, the decode and the pack phases)"
+ },
+ "rows": {
+  "f16": {
+   "declared": 0.75,
+   "before": {
+    "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+    "v8": {
+     "kernelsPerPassUs": 37.71,
+     "f32PerPassUs": 20.57,
+     "fraction": 1.8329,
+     "checksum": "ck=84934656",
+     "rounds": 12,
+     "calibrationRatiosSample": [
+      19.724,
+      19.562,
+      19.567
+     ]
     },
-    "kernels/mixed.gemmBf16-bf16": {
-      "dtype": "bf16",
-      "floors": {
-        "parity": 1.1,
-        "acceleration": 2.5,
-        "mixedFraction": 0.75
-      },
-      "before": {
-        "v8": {
-          "kernels": 2.1167,
-          "scalar": 1.3215,
-          "plain": 0.6002,
-          "js": 2.1592
-        },
-        "wasmtime": {
-          "kernels": 80.465,
-          "scalar": 47.705
-        },
-        "checksum": "ck=69337088",
-        "ratios": {
-          "accelerationV8": 0.6243,
-          "parityV8": 0.612,
-          "mixedFractionV8": 0.0846,
-          "accelerationWasmtime": 0.5929
-        }
-      },
-      "after": {
-        "v8": {
-          "kernels": 0.4027,
-          "scalar": 1.0155,
-          "plain": 0.7095,
-          "js": 2.5954
-        },
-        "wasmtime": {
-          "kernels": 8.234,
-          "scalar": 50.6
-        },
-        "checksum": "ck=69337088",
-        "ratios": {
-          "accelerationV8": 2.5217,
-          "parityV8": 0.3913,
-          "mixedFractionV8": 0.5016,
-          "accelerationWasmtime": 6.1453
-        }
-      },
-      "promiseVerdictAfter": {
-        "parityV8": "holds",
-        "accelerationV8": "holds",
-        "accelerationWasmtime": "holds"
-      },
-      "mixedFractionAfter": {
-        "value": 0.5016,
-        "bar": 0.75,
-        "verdict": "stated-miss (reported band, not a promise floor)"
-      }
-    },
-    "kernels/mixed.gemmF8e4m3-f8e4m3": {
-      "dtype": "f8e4m3",
-      "floors": {
-        "parity": 1.1,
-        "acceleration": 2.5,
-        "mixedFraction": 0.6
-      },
-      "before": {
-        "v8": {
-          "kernels": 2.7056,
-          "scalar": 3.037,
-          "plain": 0.6794,
-          "js": 2.2678
-        },
-        "wasmtime": {
-          "kernels": 104.837,
-          "scalar": 139.32
-        },
-        "checksum": "ck=401408",
-        "ratios": {
-          "accelerationV8": 1.1225,
-          "parityV8": 1.3392,
-          "mixedFractionV8": 0.0662,
-          "accelerationWasmtime": 1.3289
-        }
-      },
-      "after": {
-        "v8": {
-          "kernels": 0.3495,
-          "scalar": 1.1629,
-          "plain": 0.7192,
-          "js": 2.4391
-        },
-        "wasmtime": {
-          "kernels": 9.561,
-          "scalar": 53.208
-        },
-        "checksum": "ck=401408",
-        "ratios": {
-          "accelerationV8": 3.3273,
-          "parityV8": 0.4768,
-          "mixedFractionV8": 0.578,
-          "accelerationWasmtime": 5.5651
-        }
-      },
-      "promiseVerdictAfter": {
-        "parityV8": "holds",
-        "accelerationV8": "holds",
-        "accelerationWasmtime": "holds"
-      },
-      "mixedFractionAfter": {
-        "value": 0.578,
-        "bar": 0.6,
-        "verdict": "stated-miss (reported band, not a promise floor)"
-      }
-    },
-    "kernels/mixed.gemmF8e5m2-f8e5m2": {
-      "dtype": "f8e5m2",
-      "floors": {
-        "parity": 1.1,
-        "acceleration": 2.5,
-        "mixedFraction": 0.6
-      },
-      "before": {
-        "v8": {
-          "kernels": 2.744,
-          "scalar": 2.6659,
-          "plain": 0.6686,
-          "js": 2.1348
-        },
-        "wasmtime": {
-          "kernels": 104.314,
-          "scalar": 135.699
-        },
-        "checksum": "ck=331776",
-        "ratios": {
-          "accelerationV8": 0.9715,
-          "parityV8": 1.2488,
-          "mixedFractionV8": 0.0653,
-          "accelerationWasmtime": 1.3009
-        }
-      },
-      "after": {
-        "v8": {
-          "kernels": 0.3827,
-          "scalar": 1.1907,
-          "plain": 0.8265,
-          "js": 2.4843
-        },
-        "wasmtime": {
-          "kernels": 9.57,
-          "scalar": 52.258
-        },
-        "checksum": "ck=331776",
-        "ratios": {
-          "accelerationV8": 3.1113,
-          "parityV8": 0.4793,
-          "mixedFractionV8": 0.5278,
-          "accelerationWasmtime": 5.4606
-        }
-      },
-      "promiseVerdictAfter": {
-        "parityV8": "holds",
-        "accelerationV8": "holds",
-        "accelerationWasmtime": "holds"
-      },
-      "mixedFractionAfter": {
-        "value": 0.5278,
-        "bar": 0.6,
-        "verdict": "stated-miss (reported band, not a promise floor)"
-      }
+    "wasmtime": {
+     "kernelsPerPassUs": 29.01,
+     "f32PerPassUs": 15.57,
+     "fraction": 1.8638,
+     "checksum": "ck=84934656",
+     "rounds": 2
     }
+   },
+   "after": {
+    "tree": "417f317bdff91e328840e1e3506afe72334b4daa",
+    "v8": {
+     "kernelsPerPassUs": 43.01,
+     "f32PerPassUs": 21.2,
+     "fraction": 2.0289,
+     "checksum": "ck=84934656",
+     "rounds": 3,
+     "calibrationRatiosSample": [
+      1.039,
+      1.03,
+      1.03
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 31.13,
+     "f32PerPassUs": 16.96,
+     "fraction": 1.8356,
+     "checksum": "ck=84934656",
+     "rounds": 2
+    }
+   },
+   "contractMixedFractionFloors": {
+    "mixedFraction:v8:m=64,k=64,n=64": {
+     "value": 0.75,
+     "ratio": 2.0289,
+     "verdict": "miss"
+    },
+    "mixedFraction:wasmtime:m=64,k=64,n=64": {
+     "value": 0.75,
+     "ratio": 1.8356,
+     "verdict": "miss"
+    }
+   }
   },
-  "notes": [
-    "the acceleration and parity floors are the promise floors (numeric-surface section 18); both hold on every row after the cure, on both engines (the wasmtime leg carries no JS arm, so parity is a V8-row floor by the README's own law)",
-    "mixedFraction is a reported band, not a promise floor (schema.mjs: promise false): the decode+encode bookends are the narrow formats' own work — the f32 kernel moves no cell through a codec, the mixed kernel moves every operand cell once in and every output cell once out — so the fraction's ceiling sits at f32core/(f32core + decode + encode); the stated misses carry their measured numbers",
-    "the gemmI8-i16 rows hold untouched; their walk (gemmSmallInto) rides this lane's changes not at all",
-    "the convolution wrappers of kernels/mixed ride the row-generic convolve kernels — unchanged"
-  ]
+  "bf16": {
+   "declared": 0.75,
+   "before": {
+    "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+    "v8": {
+     "kernelsPerPassUs": 29.64,
+     "f32PerPassUs": 20.57,
+     "fraction": 1.4405,
+     "checksum": "ck=69337088",
+     "rounds": 12,
+     "calibrationRatiosSample": [
+      19.683,
+      19.755,
+      19.8
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 24.03,
+     "f32PerPassUs": 15.57,
+     "fraction": 1.5436,
+     "checksum": "ck=69337088",
+     "rounds": 2
+    }
+   },
+   "after": {
+    "tree": "417f317bdff91e328840e1e3506afe72334b4daa",
+    "v8": {
+     "kernelsPerPassUs": 39.35,
+     "f32PerPassUs": 21.2,
+     "fraction": 1.8561,
+     "checksum": "ck=69337088",
+     "rounds": 3,
+     "calibrationRatiosSample": [
+      1.03,
+      1.046,
+      1.035
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 25.38,
+     "f32PerPassUs": 16.96,
+     "fraction": 1.4968,
+     "checksum": "ck=69337088",
+     "rounds": 2
+    }
+   },
+   "contractMixedFractionFloors": {
+    "mixedFraction:v8:m=64,k=64,n=64": {
+     "value": 0.75,
+     "ratio": 1.8561,
+     "verdict": "miss"
+    },
+    "mixedFraction:wasmtime:m=64,k=64,n=64": {
+     "value": 0.75,
+     "ratio": 1.4968,
+     "verdict": "miss"
+    }
+   }
+  },
+  "f8e4m3": {
+   "declared": 0.6,
+   "before": {
+    "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+    "v8": {
+     "kernelsPerPassUs": 34.54,
+     "f32PerPassUs": 20.57,
+     "fraction": 1.6786,
+     "checksum": "ck=401408",
+     "rounds": 12,
+     "calibrationRatiosSample": [
+      19.637,
+      19.658,
+      19.681
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 27.49,
+     "f32PerPassUs": 15.57,
+     "fraction": 1.7658,
+     "checksum": "ck=401408",
+     "rounds": 2
+    }
+   },
+   "after": {
+    "tree": "417f317bdff91e328840e1e3506afe72334b4daa",
+    "v8": {
+     "kernelsPerPassUs": 39.8,
+     "f32PerPassUs": 21.2,
+     "fraction": 1.8774,
+     "checksum": "ck=401408",
+     "rounds": 3,
+     "calibrationRatiosSample": [
+      1.021,
+      1.032,
+      1.025
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 28.75,
+     "f32PerPassUs": 16.96,
+     "fraction": 1.6956,
+     "checksum": "ck=401408",
+     "rounds": 2
+    }
+   },
+   "contractMixedFractionFloors": {
+    "mixedFraction:v8:m=64,k=64,n=64": {
+     "value": 0.6,
+     "ratio": 1.8774,
+     "verdict": "miss"
+    },
+    "mixedFraction:wasmtime:m=64,k=64,n=64": {
+     "value": 0.6,
+     "ratio": 1.6956,
+     "verdict": "miss"
+    }
+   }
+  },
+  "f8e5m2": {
+   "declared": 0.6,
+   "before": {
+    "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+    "v8": {
+     "kernelsPerPassUs": 35.83,
+     "f32PerPassUs": 20.57,
+     "fraction": 1.7412,
+     "checksum": "ck=331776",
+     "rounds": 12,
+     "calibrationRatiosSample": [
+      19.691,
+      19.773,
+      19.796
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 27.69,
+     "f32PerPassUs": 15.57,
+     "fraction": 1.7789,
+     "checksum": "ck=331776",
+     "rounds": 2
+    }
+   },
+   "after": {
+    "tree": "417f317bdff91e328840e1e3506afe72334b4daa",
+    "v8": {
+     "kernelsPerPassUs": 41.36,
+     "f32PerPassUs": 21.2,
+     "fraction": 1.9511,
+     "checksum": "ck=331776",
+     "rounds": 3,
+     "calibrationRatiosSample": [
+      1.04,
+      1.035,
+      1.028
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 29.07,
+     "f32PerPassUs": 16.96,
+     "fraction": 1.7143,
+     "checksum": "ck=331776",
+     "rounds": 2
+    }
+   },
+   "contractMixedFractionFloors": {
+    "mixedFraction:v8:m=64,k=64,n=64": {
+     "value": 0.6,
+     "ratio": 1.9511,
+     "verdict": "miss"
+    },
+    "mixedFraction:wasmtime:m=64,k=64,n=64": {
+     "value": 0.6,
+     "ratio": 1.7143,
+     "verdict": "miss"
+    }
+   }
+  },
+  "i8": {
+   "declared": 0.5,
+   "before": {
+    "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+    "v8": {
+     "kernelsPerPassUs": 26.11,
+     "f32PerPassUs": 20.57,
+     "fraction": 1.2691,
+     "checksum": "ck=262144",
+     "rounds": 12,
+     "calibrationRatiosSample": [
+      19.645,
+      19.702,
+      19.621
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 30.01,
+     "f32PerPassUs": 15.57,
+     "fraction": 1.928,
+     "checksum": "ck=262144",
+     "rounds": 2
+    }
+   },
+   "after": {
+    "tree": "417f317bdff91e328840e1e3506afe72334b4daa",
+    "v8": {
+     "kernelsPerPassUs": 18.6,
+     "f32PerPassUs": 21.2,
+     "fraction": 0.8774,
+     "checksum": "ck=262144",
+     "rounds": 3,
+     "calibrationRatiosSample": [
+      1.037,
+      1.031,
+      1.039
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 14.84,
+     "f32PerPassUs": 16.96,
+     "fraction": 0.8752,
+     "checksum": "ck=262144",
+     "rounds": 2
+    }
+   },
+   "contractMixedFractionFloors": {
+    "mixedFraction:v8:m=64,k=64,n=64": {
+     "value": 0.5,
+     "ratio": 0.8774,
+     "verdict": "miss"
+    },
+    "mixedFraction:wasmtime:m=64,k=64,n=64": {
+     "value": 0.5,
+     "ratio": 0.8752,
+     "verdict": "miss"
+    }
+   }
+  },
+  "i16": {
+   "declared": 0.6,
+   "before": {
+    "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+    "v8": {
+     "kernelsPerPassUs": 26.34,
+     "f32PerPassUs": 20.57,
+     "fraction": 1.2801,
+     "checksum": "ck=798720",
+     "rounds": 12,
+     "calibrationRatiosSample": [
+      19.499,
+      19.616,
+      19.656
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 29.7,
+     "f32PerPassUs": 15.57,
+     "fraction": 1.9082,
+     "checksum": "ck=798720",
+     "rounds": 2
+    }
+   },
+   "after": {
+    "tree": "417f317bdff91e328840e1e3506afe72334b4daa",
+    "v8": {
+     "kernelsPerPassUs": 19.49,
+     "f32PerPassUs": 21.2,
+     "fraction": 0.9192,
+     "checksum": "ck=798720",
+     "rounds": 3,
+     "calibrationRatiosSample": [
+      1.033,
+      1.043,
+      1.048
+     ]
+    },
+    "wasmtime": {
+     "kernelsPerPassUs": 15.96,
+     "f32PerPassUs": 16.96,
+     "fraction": 0.941,
+     "checksum": "ck=798720",
+     "rounds": 2
+    }
+   },
+   "contractMixedFractionFloors": {
+    "mixedFraction:v8:m=64,k=64,n=64": {
+     "value": 0.6,
+     "ratio": 0.9192,
+     "verdict": "miss"
+    },
+    "mixedFraction:wasmtime:m=64,k=64,n=64": {
+     "value": 0.6,
+     "ratio": 0.941,
+     "verdict": "miss"
+    }
+   }
+  }
+ }
 }

@@ -1990,13 +1990,21 @@ fn gemmSmallDotDispatch[T: smallint.SmallInt](
 // The contiguous dot-product walk of the signed small rows. B packs
 // column-major into the interleaved layout one dot product reads — per
 // column pair and k quad sixteen bytes holding [b[k0..3][j] widened,
-// b[k0..3][j+1] widened] as eight i16 lanes — and A reads eight bytes at
-// a time through the row's widening load, its four cells duplicated
-// across the eight lanes the dot's adjacent pairs consume. Every dot
-// lane sums four exact i16 products in i32 (the instruction's own
-// width), the accumulators ride the i32 lanes the scalar chain's
-// wrapping adds ride, and wrapping addition commutes — the answers are
-// the scalar tile's integers exactly, cell for cell.
+// b[k0..3][j+1] widened] as eight i16 lanes — built by the byte-shuffle
+// record network (per row quad and eight-column group, four loads and
+// three shuffles a record; the pair remainder past the full groups the
+// scalar pair builder). A rides a sixteen-byte-padded copy of the window
+// (the widening lane load reads eight bytes whatever the row's own
+// width, so the pad keeps every load inside the scratch on a buffer
+// sized exactly to the matrix), and each dot step covers eight column
+// pairs with the A quad loaded once per two quads — one widening load
+// and two duplication shuffles feed sixteen dots. Every dot lane sums
+// four exact i16 products in i32 (the instruction's own width), the
+// accumulators ride the i32 lanes the scalar chain's wrapping adds ride,
+// and wrapping addition commutes — the answers are the scalar tile's
+// integers exactly, cell for cell. The `k % 4` cells continue each
+// column's chain through the scalar codec, the odd last pair and the odd
+// last column (n odd) the plain scalar chains.
 #[cfg(simd)]
 fn gemmSmallDot[T: smallint.SmallInt](
   mut out: Slice[byte],
@@ -2012,108 +2020,308 @@ fn gemmSmallDot[T: smallint.SmallInt](
   let w = T.BYTES;
   let kVec = k / 4 * 4;
   let quadsAll = kVec / 4;
+  let kDot = quadsAll * 4;
   let nPairs = n / 2;
-  // The last quad stays in the scalar tail: the widening lane load reads
-  // eight bytes (two i8 quads' worth, one i16 quad plus its neighbor's
-  // half) whatever the row's own width, so a walk through the last quad
-  // could touch past `m * lda` cells on a buffer sized exactly to the
-  // matrix — the unchecked hatch's documented proof keeps every access
-  // in bounds instead.
-  let quads = if quadsAll > 0 { quadsAll - 1 } else { 0 };
-  let kDot = quads * 4;
+  let groups = n / 8;
+  let steps = nPairs / 8 * 8;
   // The pack: per column pair and k quad, the eight widened lanes
   // [b[k0][j], b[k1][j], b[k2][j], b[k3][j], b[k0][j+1], ..., b[k3][j+1]]
-  // — the pair's two columns' four k cells interleaved by half. The
-  // stores ride the packed row's little-endian pair the SmallInt law
-  // spells; the pack covers every quad (the dot walks all but the last).
-  let mut pack: Array[byte] = Array.new(nPairs * quadsAll * 16, 0byte);
-  let mut pw: Slice[byte] = pack[0..nPairs * quadsAll * 16];
+  // — the pair's two columns' four k cells interleaved by half. The full
+  // eight-column groups ride the shuffle network (four row loads, three
+  // shuffles and one sixteen-byte store a record), the pair remainder
+  // past the groups the scalar pair builder the previous walk spelled.
+  let packCells = nPairs * quadsAll * 16;
+  let pack: Array[byte] = Array.new(packCells, 0byte);
+  let mut pw: Slice[byte] = pack[0..packCells];
+  let mut q = 0;
+  while q < quadsAll {
+    let rowB = q * 4 * ldb;
+    let mut g = 0;
+    while g < groups {
+      let jBase = g * 8;
+      let w0 = T.loadWide(b, (rowB + jBase) * w).bits().asI8x16();
+      let w1 = T.loadWide(b, ((q * 4 + 1) * ldb + jBase) * w).bits().asI8x16();
+      let w2 = T.loadWide(b, ((q * 4 + 2) * ldb + jBase) * w).bits().asI8x16();
+      let w3 = T.loadWide(b, ((q * 4 + 3) * ldb + jBase) * w).bits().asI8x16();
+      let h0 = w0.shuffle(w1, 0, 1, 16, 17, 0, 0, 0, 0, 2, 3, 18, 19, 0, 0, 0, 0);
+      let h0b = w2.shuffle(w3, 0, 1, 16, 17, 0, 0, 0, 0, 2, 3, 18, 19, 0, 0, 0, 0);
+      let r0 = h0.shuffle(h0b, 0, 1, 2, 3, 16, 17, 18, 19, 8, 9, 10, 11, 24, 25, 26, 27);
+      let h1 = w0.shuffle(w1, 4, 5, 20, 21, 0, 0, 0, 0, 6, 7, 22, 23, 0, 0, 0, 0);
+      let h1b = w2.shuffle(w3, 4, 5, 20, 21, 0, 0, 0, 0, 6, 7, 22, 23, 0, 0, 0, 0);
+      let r1 = h1.shuffle(h1b, 0, 1, 2, 3, 16, 17, 18, 19, 8, 9, 10, 11, 24, 25, 26, 27);
+      let h2 = w0.shuffle(w1, 8, 9, 24, 25, 0, 0, 0, 0, 10, 11, 26, 27, 0, 0, 0, 0);
+      let h2b = w2.shuffle(w3, 8, 9, 24, 25, 0, 0, 0, 0, 10, 11, 26, 27, 0, 0, 0, 0);
+      let r2 = h2.shuffle(h2b, 0, 1, 2, 3, 16, 17, 18, 19, 8, 9, 10, 11, 24, 25, 26, 27);
+      let h3 = w0.shuffle(w1, 12, 13, 28, 29, 0, 0, 0, 0, 14, 15, 30, 31, 0, 0, 0, 0);
+      let h3b = w2.shuffle(w3, 12, 13, 28, 29, 0, 0, 0, 0, 14, 15, 30, 31, 0, 0, 0, 0);
+      let r3 = h3.shuffle(h3b, 0, 1, 2, 3, 16, 17, 18, 19, 8, 9, 10, 11, 24, 25, 26, 27);
+      pw.storeI8x16Unchecked((g * 4 * quadsAll + q) * 16, r0);
+      pw.storeI8x16Unchecked(((g * 4 + 1) * quadsAll + q) * 16, r1);
+      pw.storeI8x16Unchecked(((g * 4 + 2) * quadsAll + q) * 16, r2);
+      pw.storeI8x16Unchecked(((g * 4 + 3) * quadsAll + q) * 16, r3);
+      g += 1;
+    }
+    q += 1;
+  }
   let mut p = 0;
   while p < kVec {
-    let q = p >> 2;
+    let qq = p >> 2;
     let lane = (p & 3) << 1;
     let rowBase = p * ldb;
-    let mut t = 0;
+    let mut t = groups * 4;
     while t < nPairs {
-      let base = (t * quadsAll + q) * 16;
+      let base = (t * quadsAll + qq) * 16;
       pw.storeI16(base + lane, T.loadSmall(b, rowBase + t * 2) as i16);
       pw.storeI16(base + lane + 8, T.loadSmall(b, rowBase + t * 2 + 1) as i16);
       t += 1;
     }
     p += 1;
   }
-  // The multiply: per row and column pair, one accumulator vector — the
-  // dot pairs ADJACENT i16 lanes (lane r sums the products of lanes
-  // 2r and 2r + 1), so with the duplicated A lanes and the pair's
-  // interleaved B lanes lanes 0 and 1 carry j0's two k pairs and lanes
-  // 2 and 3 j1's — each column's sum closes lane pair plus lane pair.
-  // The `k % 4` cells and the held-back quad continue each column's
-  // chain through the scalar codec, the odd last column (n odd) the
-  // plain scalar chain.
+  // A's padded copy: the whole window one pass over sixteen-byte windows,
+  // the last sixteen bytes zero-filled so the chunked lane loads never
+  // leave the scratch.
+  let bytesA = m * k * w;
+  let padCells = bytesA + 16;
+  let padA: Array[byte] = Array.new(padCells, 0byte);
+  let mut apw: Slice[byte] = padA[0..padCells];
+  let mut cb = 0;
+  while cb + 16 <= bytesA {
+    apw.storeI8x16Unchecked(cb, a.loadI8x16Unchecked(cb));
+    cb += 16;
+  }
+  while cb < bytesA {
+    apw.storeU8Unchecked(cb, a.loadU8Unchecked(cb));
+    cb += 1;
+  }
+  // The multiply: eight column pairs a step, the A quads loaded one
+  // widening load per two quads (the chunk's two duplication shuffles
+  // feed sixteen dots), the pair remainders the four-pair, two-pair and
+  // one-pair steps, the odd last column the plain scalar chain.
+  let chunks = quadsAll / 2;
   let mut i = 0;
   while i < m {
     let aRow = i * lda;
     let oRow = i * ldc;
-    // Two column pairs per step: one widening A load and one duplicated
-    // A vector serve both pairs' dots, and the two accumulator chains
-    // (per pair) are independent — the engine's scheduler overlaps the
-    // dot+add latencies the one-pair step serialized.
     let mut t = 0;
+    while t < steps {
+      let mut accA = I32x4.splat(0);
+      let mut accB = I32x4.splat(0);
+      let mut accC = I32x4.splat(0);
+      let mut accD = I32x4.splat(0);
+      let mut accE = I32x4.splat(0);
+      let mut accF = I32x4.splat(0);
+      let mut accG = I32x4.splat(0);
+      let mut accH = I32x4.splat(0);
+      let mut c = 0;
+      while c < chunks {
+        let a8 = T.loadWide(apw, (aRow + c * 8) * w);
+        let ab = a8.bits().asI8x16();
+        let d0 = ab.shuffle(ab, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        let d1 = ab.shuffle(ab, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15).bits().asI16x8();
+        accA = accA + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked((t * quadsAll + c * 2) * 16));
+        accB = accB + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 1) * quadsAll + c * 2) * 16));
+        accC = accC + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 2) * quadsAll + c * 2) * 16));
+        accD = accD + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 3) * quadsAll + c * 2) * 16));
+        accE = accE + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 4) * quadsAll + c * 2) * 16));
+        accF = accF + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 5) * quadsAll + c * 2) * 16));
+        accG = accG + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 6) * quadsAll + c * 2) * 16));
+        accH = accH + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 7) * quadsAll + c * 2) * 16));
+        accA = accA + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked((t * quadsAll + c * 2 + 1) * 16));
+        accB = accB + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 1) * quadsAll + c * 2 + 1) * 16));
+        accC = accC + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 2) * quadsAll + c * 2 + 1) * 16));
+        accD = accD + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 3) * quadsAll + c * 2 + 1) * 16));
+        accE = accE + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 4) * quadsAll + c * 2 + 1) * 16));
+        accF = accF + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 5) * quadsAll + c * 2 + 1) * 16));
+        accG = accG + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 6) * quadsAll + c * 2 + 1) * 16));
+        accH = accH + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 7) * quadsAll + c * 2 + 1) * 16));
+        c += 1;
+      }
+      let mut q = chunks * 2;
+      while q < quadsAll {
+        let a8 = T.loadWide(apw, (aRow + q * 4) * w);
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t * quadsAll + q) * 16));
+        accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 1) * quadsAll + q) * 16));
+        accC = accC + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 2) * quadsAll + q) * 16));
+        accD = accD + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 3) * quadsAll + q) * 16));
+        accE = accE + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 4) * quadsAll + q) * 16));
+        accF = accF + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 5) * quadsAll + q) * 16));
+        accG = accG + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 6) * quadsAll + q) * 16));
+        accH = accH + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 7) * quadsAll + q) * 16));
+        q += 1;
+      }
+      let mut c0 = accA.lane(0) + accA.lane(1);
+      let mut c1 = accA.lane(2) + accA.lane(3);
+      let mut c2 = accB.lane(0) + accB.lane(1);
+      let mut c3 = accB.lane(2) + accB.lane(3);
+      let mut c4 = accC.lane(0) + accC.lane(1);
+      let mut c5 = accC.lane(2) + accC.lane(3);
+      let mut c6 = accD.lane(0) + accD.lane(1);
+      let mut c7 = accD.lane(2) + accD.lane(3);
+      let mut c8 = accE.lane(0) + accE.lane(1);
+      let mut c9 = accE.lane(2) + accE.lane(3);
+      let mut c10 = accF.lane(0) + accF.lane(1);
+      let mut c11 = accF.lane(2) + accF.lane(3);
+      let mut c12 = accG.lane(0) + accG.lane(1);
+      let mut c13 = accG.lane(2) + accG.lane(3);
+      let mut c14 = accH.lane(0) + accH.lane(1);
+      let mut c15 = accH.lane(2) + accH.lane(3);
+      let mut p = kDot;
+      while p < k {
+        let av = T.loadSmall(apw, aRow + p);
+        c0 = c0 + av * T.loadSmall(b, p * ldb + t * 2);
+        c1 = c1 + av * T.loadSmall(b, p * ldb + t * 2 + 1);
+        c2 = c2 + av * T.loadSmall(b, p * ldb + t * 2 + 2);
+        c3 = c3 + av * T.loadSmall(b, p * ldb + t * 2 + 3);
+        c4 = c4 + av * T.loadSmall(b, p * ldb + t * 2 + 4);
+        c5 = c5 + av * T.loadSmall(b, p * ldb + t * 2 + 5);
+        c6 = c6 + av * T.loadSmall(b, p * ldb + t * 2 + 6);
+        c7 = c7 + av * T.loadSmall(b, p * ldb + t * 2 + 7);
+        c8 = c8 + av * T.loadSmall(b, p * ldb + t * 2 + 8);
+        c9 = c9 + av * T.loadSmall(b, p * ldb + t * 2 + 9);
+        c10 = c10 + av * T.loadSmall(b, p * ldb + t * 2 + 10);
+        c11 = c11 + av * T.loadSmall(b, p * ldb + t * 2 + 11);
+        c12 = c12 + av * T.loadSmall(b, p * ldb + t * 2 + 12);
+        c13 = c13 + av * T.loadSmall(b, p * ldb + t * 2 + 13);
+        c14 = c14 + av * T.loadSmall(b, p * ldb + t * 2 + 14);
+        c15 = c15 + av * T.loadSmall(b, p * ldb + t * 2 + 15);
+        p += 1;
+      }
+      T.storeSmall(out, oRow + t * 2, c0);
+      T.storeSmall(out, oRow + t * 2 + 1, c1);
+      T.storeSmall(out, oRow + t * 2 + 2, c2);
+      T.storeSmall(out, oRow + t * 2 + 3, c3);
+      T.storeSmall(out, oRow + t * 2 + 4, c4);
+      T.storeSmall(out, oRow + t * 2 + 5, c5);
+      T.storeSmall(out, oRow + t * 2 + 6, c6);
+      T.storeSmall(out, oRow + t * 2 + 7, c7);
+      T.storeSmall(out, oRow + t * 2 + 8, c8);
+      T.storeSmall(out, oRow + t * 2 + 9, c9);
+      T.storeSmall(out, oRow + t * 2 + 10, c10);
+      T.storeSmall(out, oRow + t * 2 + 11, c11);
+      T.storeSmall(out, oRow + t * 2 + 12, c12);
+      T.storeSmall(out, oRow + t * 2 + 13, c13);
+      T.storeSmall(out, oRow + t * 2 + 14, c14);
+      T.storeSmall(out, oRow + t * 2 + 15, c15);
+      t += 8;
+    }
+    let mut t4 = steps;
+    let steps4 = nPairs / 4 * 4;
+    while t4 < steps4 {
+      let mut accA = I32x4.splat(0);
+      let mut accB = I32x4.splat(0);
+      let mut accC = I32x4.splat(0);
+      let mut accD = I32x4.splat(0);
+      let mut c = 0;
+      while c < chunks {
+        let a8 = T.loadWide(apw, (aRow + c * 8) * w);
+        let ab = a8.bits().asI8x16();
+        let d0 = ab.shuffle(ab, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        let d1 = ab.shuffle(ab, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15).bits().asI16x8();
+        accA = accA + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked((t4 * quadsAll + c * 2) * 16));
+        accB = accB + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + c * 2) * 16));
+        accC = accC + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + c * 2) * 16));
+        accD = accD + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 3) * quadsAll + c * 2) * 16));
+        accA = accA + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked((t4 * quadsAll + c * 2 + 1) * 16));
+        accB = accB + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + c * 2 + 1) * 16));
+        accC = accC + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + c * 2 + 1) * 16));
+        accD = accD + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 3) * quadsAll + c * 2 + 1) * 16));
+        c += 1;
+      }
+      let mut q = chunks * 2;
+      while q < quadsAll {
+        let a8 = T.loadWide(apw, (aRow + q * 4) * w);
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t4 * quadsAll + q) * 16));
+        accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + q) * 16));
+        accC = accC + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + q) * 16));
+        accD = accD + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t4 + 3) * quadsAll + q) * 16));
+        q += 1;
+      }
+      let mut c0 = accA.lane(0) + accA.lane(1);
+      let mut c1 = accA.lane(2) + accA.lane(3);
+      let mut c2 = accB.lane(0) + accB.lane(1);
+      let mut c3 = accB.lane(2) + accB.lane(3);
+      let mut c4 = accC.lane(0) + accC.lane(1);
+      let mut c5 = accC.lane(2) + accC.lane(3);
+      let mut c6 = accD.lane(0) + accD.lane(1);
+      let mut c7 = accD.lane(2) + accD.lane(3);
+      let mut p = kDot;
+      while p < k {
+        let av = T.loadSmall(apw, aRow + p);
+        c0 = c0 + av * T.loadSmall(b, p * ldb + t4 * 2);
+        c1 = c1 + av * T.loadSmall(b, p * ldb + t4 * 2 + 1);
+        c2 = c2 + av * T.loadSmall(b, p * ldb + t4 * 2 + 2);
+        c3 = c3 + av * T.loadSmall(b, p * ldb + t4 * 2 + 3);
+        c4 = c4 + av * T.loadSmall(b, p * ldb + t4 * 2 + 4);
+        c5 = c5 + av * T.loadSmall(b, p * ldb + t4 * 2 + 5);
+        c6 = c6 + av * T.loadSmall(b, p * ldb + t4 * 2 + 6);
+        c7 = c7 + av * T.loadSmall(b, p * ldb + t4 * 2 + 7);
+        p += 1;
+      }
+      T.storeSmall(out, oRow + t4 * 2, c0);
+      T.storeSmall(out, oRow + t4 * 2 + 1, c1);
+      T.storeSmall(out, oRow + t4 * 2 + 2, c2);
+      T.storeSmall(out, oRow + t4 * 2 + 3, c3);
+      T.storeSmall(out, oRow + t4 * 2 + 4, c4);
+      T.storeSmall(out, oRow + t4 * 2 + 5, c5);
+      T.storeSmall(out, oRow + t4 * 2 + 6, c6);
+      T.storeSmall(out, oRow + t4 * 2 + 7, c7);
+      t4 += 4;
+    }
+    let mut t2 = steps4;
     let nPairs2 = nPairs / 2 * 2;
-    while t < nPairs2 {
+    while t2 < nPairs2 {
       let mut accA = I32x4.splat(0);
       let mut accB = I32x4.splat(0);
       let mut q = 0;
-      while q < quads {
-        let a8 = T.loadWide(a, (aRow + q * 4) * w);
-        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
-        );
-        accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t * quadsAll + q) * 16));
-        accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 1) * quadsAll + q) * 16));
+      while q < quadsAll {
+        let a8 = T.loadWide(apw, (aRow + q * 4) * w);
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t2 * quadsAll + q) * 16));
+        accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t2 + 1) * quadsAll + q) * 16));
         q += 1;
       }
-      let mut acc0 = accA.lane(0) + accA.lane(1);
-      let mut acc1 = accA.lane(2) + accA.lane(3);
-      let mut acc2 = accB.lane(0) + accB.lane(1);
-      let mut acc3 = accB.lane(2) + accB.lane(3);
+      let mut c0 = accA.lane(0) + accA.lane(1);
+      let mut c1 = accA.lane(2) + accA.lane(3);
+      let mut c2 = accB.lane(0) + accB.lane(1);
+      let mut c3 = accB.lane(2) + accB.lane(3);
       let mut p = kDot;
       while p < k {
-        let av = T.loadSmall(a, aRow + p);
-        acc0 = acc0 + av * T.loadSmall(b, p * ldb + t * 2);
-        acc1 = acc1 + av * T.loadSmall(b, p * ldb + t * 2 + 1);
-        acc2 = acc2 + av * T.loadSmall(b, p * ldb + t * 2 + 2);
-        acc3 = acc3 + av * T.loadSmall(b, p * ldb + t * 2 + 3);
+        let av = T.loadSmall(apw, aRow + p);
+        c0 = c0 + av * T.loadSmall(b, p * ldb + t2 * 2);
+        c1 = c1 + av * T.loadSmall(b, p * ldb + t2 * 2 + 1);
+        c2 = c2 + av * T.loadSmall(b, p * ldb + t2 * 2 + 2);
+        c3 = c3 + av * T.loadSmall(b, p * ldb + t2 * 2 + 3);
         p += 1;
       }
-      T.storeSmall(out, oRow + t * 2, acc0);
-      T.storeSmall(out, oRow + t * 2 + 1, acc1);
-      T.storeSmall(out, oRow + t * 2 + 2, acc2);
-      T.storeSmall(out, oRow + t * 2 + 3, acc3);
-      t += 2;
+      T.storeSmall(out, oRow + t2 * 2, c0);
+      T.storeSmall(out, oRow + t2 * 2 + 1, c1);
+      T.storeSmall(out, oRow + t2 * 2 + 2, c2);
+      T.storeSmall(out, oRow + t2 * 2 + 3, c3);
+      t2 += 2;
     }
-    // The odd last pair (nPairs odd): the one-pair step.
     if nPairs2 < nPairs {
-      let t = nPairs2;
+      let tp = nPairs2;
       let mut accV = I32x4.splat(0);
       let mut q = 0;
-      while q < quads {
-        let a8 = T.loadWide(a, (aRow + q * 4) * w);
-        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
-        );
-        accV = accV + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t * quadsAll + q) * 16));
+      while q < quadsAll {
+        let a8 = T.loadWide(apw, (aRow + q * 4) * w);
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        accV = accV + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((tp * quadsAll + q) * 16));
         q += 1;
       }
-      let mut acc0 = accV.lane(0) + accV.lane(1);
-      let mut acc1 = accV.lane(2) + accV.lane(3);
+      let mut c0 = accV.lane(0) + accV.lane(1);
+      let mut c1 = accV.lane(2) + accV.lane(3);
       let mut p = kDot;
       while p < k {
-        let av = T.loadSmall(a, aRow + p);
-        acc0 = acc0 + av * T.loadSmall(b, p * ldb + t * 2);
-        acc1 = acc1 + av * T.loadSmall(b, p * ldb + t * 2 + 1);
+        let av = T.loadSmall(apw, aRow + p);
+        c0 = c0 + av * T.loadSmall(b, p * ldb + tp * 2);
+        c1 = c1 + av * T.loadSmall(b, p * ldb + tp * 2 + 1);
         p += 1;
       }
-      T.storeSmall(out, oRow + t * 2, acc0);
-      T.storeSmall(out, oRow + t * 2 + 1, acc1);
+      T.storeSmall(out, oRow + tp * 2, c0);
+      T.storeSmall(out, oRow + tp * 2 + 1, c1);
     }
     if nPairs * 2 < n {
       let mut acc = 0;
@@ -2169,7 +2377,7 @@ fn gemmSmall[T: smallint.SmallInt](
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the contiguous signed walk rides the `i32x4.dot_i16x8_s` dot product over a packed interleaved copy of B (per column pair and k quad, one widening lane load of A and one dot per two columns' four k cells), the `k % 4` cells and the held-back last quad the scalar chain, every answer the scalar tile's wrapping integers exactly; the strided and transposed layouts and the unsigned rows keep the scalar four-column register block (the flags fold into per-operand strides, one `a` load serves four columns, every cell its own p-ascending `i32` chain with the format's widening loads and truncating stores); a `features = []` build answers with that scalar walk alone.
+/// - **Accelerated** — the contiguous signed walk rides the `i32x4.dot_i16x8_s` dot product over a packed interleaved copy of B built by the byte-shuffle record network (per row quad and eight-column group, four widening loads and three shuffles a record; the pair remainder past the full groups the scalar pair builder), eight column pairs a dot step with A riding a sixteen-byte-padded copy of the window (one widening load and two duplication shuffles feed sixteen dots, every k quad engaged), the `k % 4` cells the scalar chain, every answer the scalar tile's wrapping integers exactly; the strided and transposed layouts and the unsigned rows keep the scalar four-column register block (the flags fold into per-operand strides, one `a` load serves four columns, every cell its own p-ascending `i32` chain with the format's widening loads and truncating stores); a `features = []` build answers with that scalar walk alone.
 ///
 /// # Params
 ///
@@ -2387,7 +2595,7 @@ pub fn conv2dSameI8(
 ///
 /// # Performance
 ///
-/// - **Accelerated** — the contiguous signed walk rides the `i32x4.dot_i16x8_s` dot product over a packed interleaved copy of B (per column pair and k quad, one widening lane load of A and one dot per two columns' four k cells), the `k % 4` cells and the held-back last quad the scalar chain, every answer the scalar tile's wrapping integers exactly; the strided and transposed layouts and the unsigned rows keep the scalar four-column register block (the flags fold into per-operand strides, one `a` load serves four columns, every cell its own p-ascending `i32` chain with the format's widening loads and truncating stores); a `features = []` build answers with that scalar walk alone.
+/// - **Accelerated** — the contiguous signed walk rides the `i32x4.dot_i16x8_s` dot product over a packed interleaved copy of B built by the byte-shuffle record network (per row quad and eight-column group, four widening loads and three shuffles a record; the pair remainder past the full groups the scalar pair builder), eight column pairs a dot step with A riding a sixteen-byte-padded copy of the window (one widening load and two duplication shuffles feed sixteen dots, every k quad engaged), the `k % 4` cells the scalar chain, every answer the scalar tile's wrapping integers exactly; the strided and transposed layouts and the unsigned rows keep the scalar four-column register block (the flags fold into per-operand strides, one `a` load serves four columns, every cell its own p-ascending `i32` chain with the format's widening loads and truncating stores); a `features = []` build answers with that scalar walk alone.
 ///
 /// # Params
 ///
