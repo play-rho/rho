@@ -321,7 +321,7 @@ describe("release gate: the numerical gate's planted breach", () => {
   // inside the band.
   const GATE = join(ROOT, "lab", "numerics", "gate.mjs");
   const RECORD = join(ROOT, "lab", "results", "numerics-census.json");
-  const PLANT = "ndarray/numeric.addInto-f32";
+  const PLANT = "lab/kernels.fft-f64";
 
   it("the verdict's --plant turns the named row's verdict to miss and the gate's verify returns the failure", { timeout: 120_000 }, () => {
     assert.ok(existsSync(RECORD), "the committed census record exists (the verdict path reads it)");
@@ -350,7 +350,7 @@ describe("release gate: the numerical gate's planted breach", () => {
     const problem = verifyNumericalVerdict(run.stdout);
     assert.ok(problem !== undefined, "the gate's verify returns the failure on the planted record");
     assert.match(problem, /promise row\(s\) missed a promise floor/, "the failure states the cut law");
-    assert.match(problem, /ndarray\/numeric\.addInto-f32/, "the failure names the planted row");
+    assert.match(problem, /lab\/kernels\.fft-f64/, "the failure names the planted row");
     assert.match(problem, /\(planted\)/, "the planted row names itself in the failure");
     // Planted lines enumerate FIRST: the breach the gate exists to catch
     // is never buried under the record's standing misses.
