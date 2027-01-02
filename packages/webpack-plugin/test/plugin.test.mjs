@@ -27,6 +27,9 @@
  *    emitted map's offset table.
  * 9. A mode-mapped profile that conflicts with `[build]` is a module build
  *    failure carrying the profiles law's own words.
+ * 10. The `link` option is accepted and carried: a real build answers the
+ *     documented spelling with no refusal, one letter off is refused by
+ *     name with the known set.
  */
 
 import { describe, it } from "node:test";
@@ -391,6 +394,36 @@ describe("@play-rho/webpack-plugin", () => {
       }, false);
       assert.ok(json.errors.length > 0, "the build carries the option refusal");
       assert.match(json.errors.map((e) => e.message).join("\n"), /unknown rho loader option 'exterms'/);
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the link option is accepted and carried: a real build answers the documented spelling with no refusal, one letter off is refused by name", async () => {
+    // The `[link]` override spelling is accepted today and consumed by
+    // nothing — the option rides the known-key law's own list, carried for
+    // the separate-wasm linking the manifest's `[link]` table grows into
+    // (the same carried face the esbuild plugin pins). Acceptance is not
+    // absence: one letter off is the unknown-key refusal, the known set
+    // naming the carried spelling.
+    rhoWebpackPlugin({ link: { separate: ["wasm-legacy"] } });
+    assert.throws(
+      () => rhoWebpackPlugin({ linke: { separate: ["wasm-legacy"] } }),
+      /unknown rhoWebpackPlugin option 'linke' — known keys: externs, dts, config, mode, debug, features, link, define, strict, sourcemap/,
+      "the misspelling is refused by name, the known set spelled in full",
+    );
+    const out = outDir("link-carried");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+      const outfile = join(out, "app.mjs");
+      const json = await webpackBuild(join(dir, "app.mjs"), out, { link: { separate: ["wasm-legacy"] } });
+      assert.deepEqual(json.errors, [], `the build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
+      const run = runBundle(outfile);
+      assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, "", "the carried option changed nothing the program prints");
     } finally {
       rmSync(out, { recursive: true, force: true, maxRetries: 5 });
     }

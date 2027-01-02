@@ -1470,6 +1470,21 @@ describe("workspace symbols", () => {
         all.length,
         "a missing query matches everything",
       );
+
+      // The query is free text from the editor's symbol picker: the matcher
+      // lowercases both sides, so a mixed-case spelling answers the same
+      // names the lowercase query does, and the exported matcher's own law
+      // holds on both faces — case-blind subsequence, order kept.
+      const upper = h.request("workspace/symbol", { query: "MK" }) as WorkspaceSymbolInfo[];
+      assert.deepEqual(
+        upper.map((s) => s.name),
+        mk.map((s) => s.name),
+        "the query's case never changes the answer",
+      );
+      assert.ok(symbolQueryMatches("TO", "total"), "case-blind subsequence matches");
+      assert.ok(symbolQueryMatches("", "whatever"), "the empty query matches on the matcher itself");
+      assert.ok(!symbolQueryMatches("AT", "total"), "the subsequence order is kept (a must precede t)");
+      assert.ok(!symbolQueryMatches("LT", "total"), "an order the name cannot spell is no match");
       void uri;
     } finally {
       rmSync(dir, { recursive: true, force: true });
