@@ -1,0 +1,46 @@
+{
+  "question": "Does stash@{0} (afd79192b6ef8e8c5bc8d410d5db266918da55a3, the enumQualifiesInline same-first-slot cure from the retired lane-qualpins) land on its own, or does it stay an incomplete activation?",
+  "cure": "packages/compiler/src/types.ts enumQualifiesInline: the heap-payload refusal flips from `heapSlot >= 0` (one heap-declaring variant boxes the enum) to `heapSlot >= 0 && heapSlot !== s` (every variant may declare the SAME first slot; the guard mask carries one bit per declaring variant). The one-hunk qualifier flip only — no post-insert machinery rides it.",
+  "machine": "darwin 25.2.0 arm64, Apple M4 Pro (12-core, 24 GiB), Node v26.15.0, measured 2027-01-02, quiet machine, every command under tools/memwatch.py run",
+  "shas": {
+    "before_base": "master 69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+    "before_types_blob": "2bca320574eb88d21a201b3fcbb50168a9f4074c",
+    "after_types_blob": "5f569c6e2b26c28778f3c983176a4c8fec831a1f",
+    "stash": "afd79192b6ef8e8c5bc8d410d5db266918da55a3 (stash@{0}, WIP on lane-qualpins)"
+  },
+  "ab": {
+    "flagship_decision": {
+      "before": { "compileOk": true, "rcVerifyOk": true, "enumN_inline": "boxed", "guardedGroupArrays": 0, "variantSlotHeap": [false, true, true] },
+      "after": { "compileOk": true, "rcVerifyOk": true, "enumN_inline": "inline (guarded)", "guardedGroupArrays": 1, "variantSlotHeap": [false, true, true] }
+    },
+    "flagship_runtime": {
+      "before": { "mainValue": "4096", "medianWallMs": 0.156, "minWallMs": 0.119, "maxWallMs": 0.903, "liveObjectsAfter": 0 },
+      "after": { "mainValue": "4096", "medianWallMs": 0.078, "minWallMs": 0.074, "maxWallMs": 0.35, "liveObjectsAfter": 0 },
+      "note": "main() = weigh(build(10)) over the guarded-enum-qualification.test.ts FLAGSHIP source; median of 9 after 3 warm-ups, in-process, WebAssembly.instantiate"
+    },
+    "std_json_corpus_probe": {
+      "source": "json-synthesis.test.ts's first probe verbatim (struct Sensor round trip through toJson/parseAs, compiled as a project over packages/std/src)",
+      "before": { "compileOk": true, "rcVerifyOk": true, "diagnosticCodes": [] },
+      "after": {
+        "compileOk": false,
+        "rcVerifyOk": false,
+        "diagnosticCodes": ["E9000"],
+        "diagnosticSites": ["json.Json__findMember", "json.dedupMembersInPlace"],
+        "messages": "internal RC balance error: drop of never-initialized slot / slot consumed after being consumed (use after move)"
+      }
+    }
+  },
+  "fast_leg_face": {
+    "command": "pnpm --filter @play-rho/compiler test:fast (memwatch 12288/24576, 145 s, peak 7586.1 MiB process / 12991.6 MiB tree)",
+    "result": "RED",
+    "red_files": [
+      "guarded-enum-qualification.test.ts — the flagship-boxes pin (the audit's designed sentinel: 'which is the pin's job'); the activated face is the sweep's expected move",
+      "guarded-enum-ratio.test.ts — the arm-layouts pin, same designed sentinel",
+      "json-synthesis.test.ts — TEN subtests red, every one on E9000 internal RC balance errors inside std/json's Json__findMember / dedupMembersInPlace: the corpus probe REFUSES TO COMPILE",
+      "runtime-demand.test.ts — hook-mode OOM legs red on the same E9000 sites"
+    ],
+    "judgement": "Two of the four files are the face pins a deliberate re-record would carry. json-synthesis and runtime-demand are NOT face moves — they pin compile success and are refused at the balance verifier. Re-recording them would pin 'a program importing std/json does not compile'."
+  },
+  "verdict": "DROP",
+  "verdict_reason": "The win is real (the flagship json-tree stamps guarded inline, mints its guarded group array shape, runs 2.0x faster at identical value and leak law) — but the activation is incomplete exactly as master's in-code record says: the post-insert RC machinery does not carry the multi-declaring-variant guard, so std/json's Json__findMember and dedupMembersInPlace refuse at the balance verifier (E9000) and every program importing std/json stops compiling. The cure's own one-hunk flip cannot land while its consequence is a compile failure over the corpus; the machinery cure must ride the same commit (master's comment names the state: 'until the activation lands complete')."
+}
