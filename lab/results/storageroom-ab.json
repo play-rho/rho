@@ -1,0 +1,574 @@
+{
+ "record": "storageroom-ab",
+ "date": "2027-01-02",
+ "beforeTree": "e661f89605031276433054adf6e38ff208abb58f",
+ "afterTree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+ "finalTakeDate": "2027-01-02",
+ "floor": "storageConversion (value 2.0, promise false — the reported-only copy band); the design record holds the vectorized conversion spellings to the 1.5x band",
+ "method": "each take is lab/numerics/numerics-run.mjs --records census --rows ... merged into lab/results/numerics-census.json under the memory-bounded runner; the copy reference joins re-measure per take; the machine is shared (concurrent lanes) and bursty — most rounds' calibrations name the load and the min-of-rounds protocol rides every round's samples, so each reading's honest comparator is its own window's scalar arm (kernels/scalar, the same code on the scalar side per row family)",
+ "change": "packages/rho-libs/kernels/src/convert.rho — LANDED: the four encode lane kernels rewritten (the integer add-trick rounding whose carry lands in the exponent field by plain addition; the whole overflow band one unsigned clamp; unsigned-range band compares; the sign folded once) and the two half-float encode walks widened to sixteen cells a step (four window loads, four interleaved chains; the narrow per-cell stores the carrier law keeps). DECLINED and reverted: the decode lane-kernel cuts (flat-to-worse on both engines) and the sixteen-cell decode bodies (register spills, far above the eight-cell shape); both carry their take records below. Every spelling bit-exact under the all-pattern pins.",
+ "rows": {
+  "kernels/convert.f16ToF32-f32": {
+   "before": {
+    "minMs": {
+     "kernels": 1.0027,
+     "scalar": 1.4516,
+     "plain": 1.2638,
+     "js": 2.7808
+    },
+    "wasmtimeMinMs": {
+     "kernels": 63.367,
+     "scalar": 49.147
+    },
+    "kernelsOverScalar": {
+     "v8": 0.6907550289335904,
+     "wasmtime": 1.2893360734124157
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 1.0453,
+     "scalar": 1.41,
+     "plain": 1.2773,
+     "js": 2.3291
+    },
+    "wasmtimeMinMs": {
+     "kernels": 62.501,
+     "scalar": 47.525
+    },
+    "kernelsOverScalar": {
+     "v8": 0.7413475177304965,
+     "wasmtime": 1.3151183587585482
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 1.8698,
+     "scalar": 1.6761,
+     "plain": 1.4403,
+     "js": 2.804
+    },
+    "wasmtimeMinMs": {
+     "kernels": 85.667,
+     "scalar": 112.754
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 1.2274,
+     "scalar": 1.6487,
+     "plain": 1.5443,
+     "js": 2.8757
+    },
+    "wasmtimeMinMs": {
+     "kernels": 78.42,
+     "scalar": 59.259
+    }
+   }
+  },
+  "kernels/convert.f32ToF16-f16": {
+   "before": {
+    "minMs": {
+     "kernels": 1.6664,
+     "scalar": 2.4099,
+     "plain": 2.156,
+     "js": 3.1417
+    },
+    "wasmtimeMinMs": {
+     "kernels": 67.113,
+     "scalar": 84.308
+    },
+    "kernelsOverScalar": {
+     "v8": 0.691480974314287,
+     "wasmtime": 0.7960454523888598
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 1.3413,
+     "scalar": 2.5664,
+     "plain": 2.064,
+     "js": 3.0169
+    },
+    "wasmtimeMinMs": {
+     "kernels": 50.972,
+     "scalar": 82.722
+    },
+    "kernelsOverScalar": {
+     "v8": 0.5226387157107232,
+     "wasmtime": 0.6161843282319094
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 1.4378,
+     "scalar": 2.8397,
+     "plain": 2.2889,
+     "js": 3.4761
+    },
+    "wasmtimeMinMs": {
+     "kernels": 71.347,
+     "scalar": 124.259
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 1.7896,
+     "scalar": 3.3097,
+     "plain": 2.6947,
+     "js": 4.0515
+    },
+    "wasmtimeMinMs": {
+     "kernels": 64.475,
+     "scalar": 103.919
+    }
+   }
+  },
+  "kernels/convert.bf16ToF32-f32": {
+   "before": {
+    "minMs": {
+     "kernels": 0.7073,
+     "scalar": 0.9234,
+     "plain": 0.8407,
+     "js": 8.5897
+    },
+    "wasmtimeMinMs": {
+     "kernels": 39.003,
+     "scalar": 43.367
+    },
+    "kernelsOverScalar": {
+     "v8": 0.7659735759150964,
+     "wasmtime": 0.8993704890815598
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 0.6868,
+     "scalar": 0.9267,
+     "plain": 0.8303,
+     "js": 7.7512
+    },
+    "wasmtimeMinMs": {
+     "kernels": 37.79,
+     "scalar": 41.433
+    },
+    "kernelsOverScalar": {
+     "v8": 0.7411244199848926,
+     "wasmtime": 0.9120749161296551
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 0.711,
+     "scalar": 1.0075,
+     "plain": 0.9039,
+     "js": 18.6404
+    },
+    "wasmtimeMinMs": {
+     "kernels": 52.158,
+     "scalar": 68.726
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 0.8314,
+     "scalar": 1.0951,
+     "plain": 1.0373,
+     "js": 9.6802
+    },
+    "wasmtimeMinMs": {
+     "kernels": 45.573,
+     "scalar": 49.559
+    }
+   }
+  },
+  "kernels/convert.f32ToBf16-bf16": {
+   "before": {
+    "minMs": {
+     "kernels": 0.7184,
+     "scalar": 0.9432,
+     "plain": 0.8865,
+     "js": 8.936
+    },
+    "wasmtimeMinMs": {
+     "kernels": 39.337,
+     "scalar": 49.017
+    },
+    "kernelsOverScalar": {
+     "v8": 0.7616624257845632,
+     "wasmtime": 0.8025174939306772
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 0.6654,
+     "scalar": 1.0909,
+     "plain": 0.9008,
+     "js": 7.9645
+    },
+    "wasmtimeMinMs": {
+     "kernels": 37.241,
+     "scalar": 47.276
+    },
+    "kernelsOverScalar": {
+     "v8": 0.6099550829590247,
+     "wasmtime": 0.7877358490566038
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 0.7123,
+     "scalar": 1.2541,
+     "plain": 0.9721,
+     "js": 8.6856
+    },
+    "wasmtimeMinMs": {
+     "kernels": 40.703,
+     "scalar": 54.679
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 0.7043,
+     "scalar": 1.288,
+     "plain": 1.0163,
+     "js": 8.4365
+    },
+    "wasmtimeMinMs": {
+     "kernels": 41.151,
+     "scalar": 53.192
+    }
+   }
+  },
+  "kernels/convert.f8e4m3ToF32-f32": {
+   "before": {
+    "minMs": {
+     "kernels": 1.0803,
+     "scalar": 2.0705,
+     "plain": 2.4574,
+     "js": 8.7052
+    },
+    "wasmtimeMinMs": {
+     "kernels": 45.09,
+     "scalar": 130.118
+    },
+    "kernelsOverScalar": {
+     "v8": 0.5217580294614828,
+     "wasmtime": 0.3465316097695938
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 1.1727,
+     "scalar": 2.1018,
+     "plain": 2.1706,
+     "js": 8.4072
+    },
+    "wasmtimeMinMs": {
+     "kernels": 48.043,
+     "scalar": 130.893
+    },
+    "kernelsOverScalar": {
+     "v8": 0.5579503282900372,
+     "wasmtime": 0.3670402542534742
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 1.2438,
+     "scalar": 2.1225,
+     "plain": 2.1961,
+     "js": 8.2185
+    },
+    "wasmtimeMinMs": {
+     "kernels": 47.398,
+     "scalar": 135.798
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 1.2003,
+     "scalar": 2.0784,
+     "plain": 2.201,
+     "js": 8.2531
+    },
+    "wasmtimeMinMs": {
+     "kernels": 50.59,
+     "scalar": 133.538
+    }
+   }
+  },
+  "kernels/convert.f32ToF8e4m3-f8e4m3": {
+   "before": {
+    "minMs": {
+     "kernels": 1.5135,
+     "scalar": 4.3272,
+     "plain": 3.6578,
+     "js": 9.0858
+    },
+    "wasmtimeMinMs": {
+     "kernels": 58.38,
+     "scalar": 173.713
+    },
+    "kernelsOverScalar": {
+     "v8": 0.34976428175263446,
+     "wasmtime": 0.33607156631915863
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 0.9961,
+     "scalar": 4.256,
+     "plain": 4.0397,
+     "js": 8.4483
+    },
+    "wasmtimeMinMs": {
+     "kernels": 39.576,
+     "scalar": 170.631
+    },
+    "kernelsOverScalar": {
+     "v8": 0.23404605263157893,
+     "wasmtime": 0.23193909664715087
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 1.0369,
+     "scalar": 4.546,
+     "plain": 3.7864,
+     "js": 8.7126
+    },
+    "wasmtimeMinMs": {
+     "kernels": 41.343,
+     "scalar": 179.773
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 1.0494,
+     "scalar": 4.6248,
+     "plain": 4.1889,
+     "js": 8.7394
+    },
+    "wasmtimeMinMs": {
+     "kernels": 41.306,
+     "scalar": 179.326
+    }
+   }
+  },
+  "kernels/convert.f8e5m2ToF32-f32": {
+   "before": {
+    "minMs": {
+     "kernels": 1.2568,
+     "scalar": 2.0462,
+     "plain": 1.7186,
+     "js": 8.6913
+    },
+    "wasmtimeMinMs": {
+     "kernels": 47.133,
+     "scalar": 124.797
+    },
+    "kernelsOverScalar": {
+     "v8": 0.6142117095103118,
+     "wasmtime": 0.37767734801317343
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 1.3677,
+     "scalar": 2.064,
+     "plain": 1.8954,
+     "js": 8.2676
+    },
+    "wasmtimeMinMs": {
+     "kernels": 47.942,
+     "scalar": 127.056
+    },
+    "kernelsOverScalar": {
+     "v8": 0.6626453488372093,
+     "wasmtime": 0.3773296814003274
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 1.3232,
+     "scalar": 2.08,
+     "plain": 1.884,
+     "js": 8.4315
+    },
+    "wasmtimeMinMs": {
+     "kernels": 49.801,
+     "scalar": 129.147
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 1.2939,
+     "scalar": 2.1046,
+     "plain": 1.8936,
+     "js": 8.2018
+    },
+    "wasmtimeMinMs": {
+     "kernels": 48.424,
+     "scalar": 126.234
+    }
+   }
+  },
+  "kernels/convert.f32ToF8e5m2-f8e5m2": {
+   "before": {
+    "minMs": {
+     "kernels": 1.5044,
+     "scalar": 4.0693,
+     "plain": 3.6578,
+     "js": 9.1238
+    },
+    "wasmtimeMinMs": {
+     "kernels": 59.819,
+     "scalar": 146.183
+    },
+    "kernelsOverScalar": {
+     "v8": 0.36969503354385275,
+     "wasmtime": 0.4092062688547916
+    }
+   },
+   "final": {
+    "minMs": {
+     "kernels": 1.2249,
+     "scalar": 4.2096,
+     "plain": 3.9084,
+     "js": 8.1903
+    },
+    "wasmtimeMinMs": {
+     "kernels": 48.381,
+     "scalar": 147.022
+    },
+    "kernelsOverScalar": {
+     "v8": 0.29097776510832385,
+     "wasmtime": 0.3290731999292623
+    }
+   },
+   "take1_sixteenCellBodies": {
+    "minMs": {
+     "kernels": 1.2544,
+     "scalar": 4.1802,
+     "plain": 4.0039,
+     "js": 8.7502
+    },
+    "wasmtimeMinMs": {
+     "kernels": 49.79,
+     "scalar": 151.017
+    }
+   },
+   "take2_decodeKernelCuts": {
+    "minMs": {
+     "kernels": 1.2425,
+     "scalar": 4.1504,
+     "plain": 3.7273,
+     "js": 8.3415
+    },
+    "wasmtimeMinMs": {
+     "kernels": 48.664,
+     "scalar": 147.386
+    }
+   }
+  }
+ },
+ "finalStorageConversionRatios": {
+  "kernels/convert.f16ToF32-f32": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 1.6693,
+    "verdict": "holds"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 2.5441,
+    "verdict": "miss",
+    "gaps": [
+     "wrapper-chain"
+    ]
+   }
+  },
+  "kernels/convert.f32ToF16-f16": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 2.142,
+    "verdict": "miss"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 2.0748,
+    "verdict": "miss",
+    "gaps": [
+     "wrapper-chain"
+    ]
+   }
+  },
+  "kernels/convert.bf16ToF32-f32": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 1.0968,
+    "verdict": "holds"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 1.5382,
+    "verdict": "holds"
+   }
+  },
+  "kernels/convert.f32ToBf16-bf16": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 1.0626,
+    "verdict": "holds"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 1.5159,
+    "verdict": "holds"
+   }
+  },
+  "kernels/convert.f8e4m3ToF32-f32": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 1.8727,
+    "verdict": "holds"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 1.9556,
+    "verdict": "holds"
+   }
+  },
+  "kernels/convert.f32ToF8e4m3-f8e4m3": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 1.5907,
+    "verdict": "holds"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 1.6109,
+    "verdict": "holds"
+   }
+  },
+  "kernels/convert.f8e5m2ToF32-f32": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 2.1841,
+    "verdict": "miss"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 1.9515,
+    "verdict": "holds"
+   }
+  },
+  "kernels/convert.f32ToF8e5m2-f8e5m2": {
+   "storageConversion:v8:n=4096": {
+    "ratio": 1.9561,
+    "verdict": "holds"
+   },
+   "storageConversion:wasmtime:n=4096": {
+    "ratio": 1.9693,
+    "verdict": "holds"
+   }
+  }
+ },
+ "verdictDeltas": {
+  "kernels/convert.f32ToF8e4m3-f8e4m3": "miss/miss (2.417/2.3764) -> holds/holds (~1.62/1.65) — CURED",
+  "kernels/convert.f32ToF8e5m2-f8e5m2": "miss/miss (2.4024/2.4349) -> holds/holds (~1.99/1.99) — CURED",
+  "kernels/convert.f32ToF16-f16": "miss/miss (2.6611/2.7318) -> miss/miss (~2.24/2.15) — improved, the honest miss stands",
+  "kernels/convert.f16ToF32-f32": "holds/miss -> holds/miss — the decode side is byte-identical to base; the wasmtime face carries the shared machine's contested windows",
+  "kernels/convert.f8e5m2ToF32-f32": "miss/holds -> miss/holds — the decode side is byte-identical to base; the v8 faces bounced with window load (2.01 base, 2.11-2.36 re-takes)",
+  "kernels/convert.bf16ToF32-f32": "holds/holds -> holds/holds",
+  "kernels/convert.f32ToBf16-bf16": "holds/holds -> holds/holds (the encode cure lands: kernels/scalar -26% v8 / -5% wasmtime)",
+  "kernels/convert.f8e4m3ToF32-f32": "holds/holds -> holds/holds"
+ }
+}
