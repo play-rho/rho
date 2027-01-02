@@ -124,6 +124,30 @@ The law:
   the set resolution picks the member per call site). The root file owns no
   import surface: nothing imports it, and its `pub` stays the export law's
   material.
+- **Every position of a module's own code resolves its own names bare — the
+  merge repairs them all.** The modules flatten into one checked program
+  where each module's items carry the `module.` prefix, so the merge rewrites
+  every reference position of the module's code to the qualified form before
+  the checker runs: statement and expression positions alike — call callees
+  and arguments, field and index chains with their slice postfixes, spread
+  arguments, the zip form's both iterables, match scrutinees, guards and arm
+  bodies, `if let`/`while let` headers, closure bodies, interpolated-string
+  holes, tuple, array, set and map literals, struct-literal fields and bases,
+  range and slice bounds, casts, `?`, `await` and `comptime` operands,
+  `break`/`return` values, `defer`red statements — and the constant forms the
+  checker folds: a trailing parameter's default value, a const-argument slot
+  in a type-argument list (`eye[SIDE, 2]()`, `Board[SIDE] { ... }`, a `let`'s
+  annotation), and a fixed-array length over a constant (`[i32; SIZE]`).
+  The scoping exceptions are the checker's own resolution order carried
+  through the rewrite: a declaration's type parameter or `const` parameter
+  shadows a same-named module type or constant inside that declaration's
+  signature and body (the checker resolves the declaration's own parameters
+  first, so their spellings stay bare — `fn idt[P](x: P)` beside a module
+  `struct P` still instantiates at any type, and `fn twice[const N: i32]() {
+  N * 2 }` beside a module `const N` answers the parameter, twice it), and a
+  local or arm binding of the same name shadows a module item exactly as it
+  does in the root program. The root file never sees the rewrite: its prefix
+  is empty, every spelling is already the merged program's answer.
 - **Method-call sugar resolves over the imported units**: a call `recv.name(args)` the
   receiver's own surface cannot answer — built-in methods, impl and trait methods, the
   enum vocabulary, an ext block's additions — resolves to an imported unit's free
