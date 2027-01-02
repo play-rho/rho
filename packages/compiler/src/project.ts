@@ -3,8 +3,8 @@
  *
  * The law, as implemented here:
  * - An import is `import "vector";` at the top level of a file, and it names
- *   a MODULE, never a file: the `.rho` spelling is refused outright (nothing
- *   is published, so there is no compatibility window). A module is a file
+ *   a MODULE, never a file: the `.rho` spelling is refused outright. A module
+ *   is a file
  *   `x.rho` or a directory `x/` holding the entry file `mod.rho` beside its
  *   sibling units. The path resolves relative to the importing file's
  *   directory first, then the enclosing package's root, then the dependency
@@ -1501,8 +1501,7 @@ function loadModuleFile(
 
     // The module law's first refusal: an import names a module, never a
     // file — the `.rho` spelling names a file, so it is refused outright
-    // with the pointed fix (nothing is published, so there is no
-    // compatibility window).
+    // with the pointed fix.
     if (decl.path.endsWith(MODULE_EXT)) {
       errorAt(
         state.diagnostics,
