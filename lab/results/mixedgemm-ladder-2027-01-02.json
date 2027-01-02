@@ -9,7 +9,7 @@
   "cpus": 12,
   "cpu": "Apple M4 Pro"
  },
- "loadAverageAtStart": "1.59 6.21 9.15",
+ "loadAverageAtStart": "5.42 8.33 9.33",
  "laws": {
   "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading per round; a round whose calibration ratio passes the burst bar is named poisoned while its samples still ride the min",
   "exactness": "every arm prints one checksum line and every arm of a shape must agree byte-identically — and equal the census row's own checksum at this shape — before any timing; live objects read 0 after every V8 run"
@@ -22,43 +22,43 @@
    "v8": {
     "group": "ck=84934656",
     "minMs": {
-     "seat": 1.2861249999998563,
-     "bcast": 1.3553330000002006,
-     "bcastJ2": 1.2286249999999654,
-     "bcastK2": 1.3420419999999922
+     "seat": 1.3266660000001593,
+     "bcast": 1.3870409999999538,
+     "bcastJ2": 1.2755419999998594,
+     "bcastK2": 1.3857499999999163
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.917,
+      "cal": 0.989,
       "poisoned": false,
       "ms": {
-       "bcast": 1.3929169999998976,
-       "bcastJ2": 1.321374999999989,
-       "bcastK2": 1.4258749999999054,
-       "seat": 1.3375410000001011
+       "bcast": 1.4564589999999953,
+       "bcastJ2": 1.2755419999998594,
+       "bcastK2": 1.5108749999999418,
+       "seat": 1.4421250000000327
       }
      },
      {
       "round": 2,
-      "cal": 0.892,
+      "cal": 0.988,
       "poisoned": false,
       "ms": {
-       "bcastJ2": 1.2286249999999654,
-       "bcastK2": 1.3420419999999922,
-       "seat": 1.2861249999998563,
-       "bcast": 1.3762910000000375
+       "bcastJ2": 1.2959580000001552,
+       "bcastK2": 1.3857499999999163,
+       "seat": 1.3485419999999522,
+       "bcast": 1.400583000000097
       }
      },
      {
       "round": 3,
-      "cal": 0.906,
+      "cal": 0.981,
       "poisoned": false,
       "ms": {
-       "bcastK2": 1.3566670000000158,
-       "seat": 1.2867499999999836,
-       "bcast": 1.3553330000002006,
-       "bcastJ2": 1.2888749999999618
+       "bcastK2": 1.3964999999998327,
+       "seat": 1.3266660000001593,
+       "bcast": 1.3870409999999538,
+       "bcastJ2": 1.2792919999999413
       }
      }
     ],
@@ -68,37 +68,37 @@
    "wasmtime": {
     "group": "84934656",
     "minMs": {
-     "seat": 6.057667,
-     "bcast": 6.494417,
-     "bcastJ2": 5.911292,
-     "bcastK2": 6.887
+     "seat": 6.061167,
+     "bcast": 6.541416,
+     "bcastJ2": 6.025542,
+     "bcastK2": 7.04475
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "seat": 6.166917,
-       "bcast": 6.529209,
-       "bcastJ2": 5.945709,
-       "bcastK2": 6.960792
+       "seat": 6.061167,
+       "bcast": 6.616208,
+       "bcastJ2": 6.025542,
+       "bcastK2": 7.04475
       }
      },
      {
       "round": 2,
       "ms": {
-       "bcast": 6.494417,
-       "bcastJ2": 5.911292,
-       "bcastK2": 6.954542,
-       "seat": 6.138792
+       "bcast": 6.642083,
+       "bcastJ2": 6.058209,
+       "bcastK2": 7.072584,
+       "seat": 6.170917
       }
      },
      {
       "round": 3,
       "ms": {
-       "bcastJ2": 5.981583,
-       "bcastK2": 6.887,
-       "seat": 6.057667,
-       "bcast": 6.541459
+       "bcastJ2": 6.032583,
+       "bcastK2": 7.060375,
+       "seat": 6.081917,
+       "bcast": 6.541416
       }
      }
     ],
@@ -110,31 +110,31 @@
    "v8": {
     "group": "ck=84934656",
     "minMs": {
-     "mulFromB": 0.9558329999999842
+     "mulFromB": 0.9679160000000593
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.977,
+      "cal": 1.017,
       "poisoned": false,
       "ms": {
-       "mulFromB": 0.9794590000001335
+       "mulFromB": 0.9925830000001952
       }
      },
      {
       "round": 2,
-      "cal": 1.008,
+      "cal": 1.017,
       "poisoned": false,
       "ms": {
-       "mulFromB": 0.9558329999999842
+       "mulFromB": 0.9825420000001941
       }
      },
      {
       "round": 3,
-      "cal": 0.953,
+      "cal": 1.01,
       "poisoned": false,
       "ms": {
-       "mulFromB": 0.9627500000001419
+       "mulFromB": 0.9679160000000593
       }
      }
     ],
@@ -144,25 +144,25 @@
    "wasmtime": {
     "group": "84934656",
     "minMs": {
-     "mulFromB": 3.2395
+     "mulFromB": 3.152417
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "mulFromB": 3.262125
+       "mulFromB": 3.216542
       }
      },
      {
       "round": 2,
       "ms": {
-       "mulFromB": 3.2395
+       "mulFromB": 3.152417
       }
      },
      {
       "round": 3,
       "ms": {
-       "mulFromB": 3.288666
+       "mulFromB": 3.177792
       }
      }
     ],
@@ -174,31 +174,31 @@
    "v8": {
     "group": "ck=21818433863680",
     "minMs": {
-     "decOnly": 0.32891700000027413
+     "decOnly": 0.3127919999997175
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.998,
+      "cal": 1.028,
       "poisoned": false,
       "ms": {
-       "decOnly": 0.36762499999986176
+       "decOnly": 0.37166700000034325
       }
      },
      {
       "round": 2,
-      "cal": 0.94,
+      "cal": 1.007,
       "poisoned": false,
       "ms": {
-       "decOnly": 0.32891700000027413
+       "decOnly": 0.3718340000000353
       }
      },
      {
       "round": 3,
-      "cal": 0.954,
+      "cal": 1.01,
       "poisoned": false,
       "ms": {
-       "decOnly": 0.3671249999997599
+       "decOnly": 0.3127919999997175
       }
      }
     ],
@@ -208,25 +208,25 @@
    "wasmtime": {
     "group": "21818433863680",
     "minMs": {
-     "decOnly": 1.787791
+     "decOnly": 1.765166
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "decOnly": 1.813292
+       "decOnly": 1.775
       }
      },
      {
       "round": 2,
       "ms": {
-       "decOnly": 1.787791
+       "decOnly": 1.790458
       }
      },
      {
       "round": 3,
       "ms": {
-       "decOnly": 1.791792
+       "decOnly": 1.765166
       }
      }
     ],
@@ -238,59 +238,59 @@
    "v8": {
     "group": "ck=262144",
     "minMs": {
-     "seat": 0.9839590000001408,
-     "ipack": 0.904500000000553,
-     "ipackFull": 0.6480830000000424,
-     "ipackFull4": 0.6230419999992591,
-     "ipackFull8": 0.5667499999999563,
-     "ipackG4": 0.6231669999997393,
-     "ipackFullQ4": 0.5264999999999418,
-     "ipackFullD8": 0.7014169999993101
+     "seat": 0.5601249999999709,
+     "ipack": 0.8908749999991414,
+     "ipackFull": 0.6598750000002838,
+     "ipackFull4": 0.6284169999998994,
+     "ipackFull8": 0.5697079999999914,
+     "ipackG4": 0.623583000000508,
+     "ipackFullQ4": 0.5281249999998181,
+     "ipackFullD8": 0.6992499999996653
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.938,
+      "cal": 1.015,
       "poisoned": false,
       "ms": {
-       "ipack": 0.9725420000004306,
-       "ipackFull": 0.7142080000003261,
-       "ipackFull4": 0.6863749999993161,
-       "ipackFull8": 0.6258330000000569,
-       "ipackG4": 0.6844170000003942,
-       "ipackFullQ4": 0.578708000000006,
-       "ipackFullD8": 0.7516660000001139,
-       "seat": 0.9909580000003189
+       "ipack": 0.964415999999801,
+       "ipackFull": 0.7147499999991851,
+       "ipackFull4": 0.6801249999998618,
+       "ipackFull8": 0.622082999999293,
+       "ipackG4": 0.6760830000002898,
+       "ipackFullQ4": 0.5861249999998108,
+       "ipackFullD8": 0.7470409999996264,
+       "seat": 0.5747499999997672
       }
      },
      {
       "round": 2,
-      "cal": 0.942,
+      "cal": 1.021,
       "poisoned": false,
       "ms": {
-       "ipackFull": 0.6480830000000424,
-       "ipackFull4": 0.6373340000000098,
-       "ipackFull8": 0.5831250000001091,
-       "ipackG4": 0.6256249999996726,
-       "ipackFullQ4": 0.5342920000002778,
-       "ipackFullD8": 0.7014169999993101,
-       "seat": 0.9981670000006488,
-       "ipack": 0.9064159999998083
+       "ipackFull": 0.6598750000002838,
+       "ipackFull4": 0.6284169999998994,
+       "ipackFull8": 0.5735830000003261,
+       "ipackG4": 0.6289999999999054,
+       "ipackFullQ4": 0.5281249999998181,
+       "ipackFullD8": 0.7107500000001892,
+       "seat": 0.5601249999999709,
+       "ipack": 0.8908749999991414
       }
      },
      {
       "round": 3,
-      "cal": 0.941,
+      "cal": 1.021,
       "poisoned": false,
       "ms": {
-       "ipackFull4": 0.6230419999992591,
-       "ipackFull8": 0.5667499999999563,
-       "ipackG4": 0.6231669999997393,
-       "ipackFullQ4": 0.5264999999999418,
-       "ipackFullD8": 0.7043340000000171,
-       "seat": 0.9839590000001408,
-       "ipack": 0.904500000000553,
-       "ipackFull": 0.6545829999995476
+       "ipackFull4": 0.6382499999999709,
+       "ipackFull8": 0.5697079999999914,
+       "ipackG4": 0.623583000000508,
+       "ipackFullQ4": 0.5282079999997222,
+       "ipackFullD8": 0.6992499999996653,
+       "seat": 0.5709160000005795,
+       "ipack": 0.9020410000002812,
+       "ipackFull": 0.7234579999994821
       }
      }
     ],
@@ -300,53 +300,53 @@
    "wasmtime": {
     "group": "262144",
     "minMs": {
-     "seat": 6.103917,
-     "ipack": 5.320333,
-     "ipackFull": 3.818042,
-     "ipackFull4": 3.537292,
-     "ipackFull8": 2.920709,
-     "ipackG4": 3.299875,
-     "ipackFullQ4": 2.689209,
-     "ipackFullD8": 3.585208
+     "seat": 2.937833,
+     "ipack": 5.317042,
+     "ipackFull": 3.857959,
+     "ipackFull4": 3.507,
+     "ipackFull8": 2.931625,
+     "ipackG4": 3.392875,
+     "ipackFullQ4": 2.804542,
+     "ipackFullD8": 3.634708
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "seat": 6.126208,
-       "ipack": 5.401042,
-       "ipackFull": 3.89275,
-       "ipackFull4": 3.560209,
-       "ipackFull8": 2.988542,
-       "ipackG4": 3.299875,
-       "ipackFullQ4": 2.691208,
-       "ipackFullD8": 3.585208
+       "seat": 2.967334,
+       "ipack": 5.363333,
+       "ipackFull": 3.857959,
+       "ipackFull4": 3.507,
+       "ipackFull8": 3.000041,
+       "ipackG4": 3.392875,
+       "ipackFullQ4": 2.812583,
+       "ipackFullD8": 3.711334
       }
      },
      {
       "round": 2,
       "ms": {
-       "ipack": 5.320333,
-       "ipackFull": 3.955417,
-       "ipackFull4": 3.587625,
-       "ipackFull8": 2.920709,
-       "ipackG4": 3.424125,
-       "ipackFullQ4": 2.689209,
-       "ipackFullD8": 3.743375,
-       "seat": 6.108
+       "ipack": 5.450542,
+       "ipackFull": 3.933916,
+       "ipackFull4": 3.571875,
+       "ipackFull8": 2.931625,
+       "ipackG4": 3.44375,
+       "ipackFullQ4": 2.819125,
+       "ipackFullD8": 3.692417,
+       "seat": 3.017167
       }
      },
      {
       "round": 3,
       "ms": {
-       "ipackFull": 3.818042,
-       "ipackFull4": 3.537292,
-       "ipackFull8": 2.97975,
-       "ipackG4": 3.3885,
-       "ipackFullQ4": 2.808541,
-       "ipackFullD8": 3.744,
-       "seat": 6.103917,
-       "ipack": 5.404166
+       "ipackFull": 3.930083,
+       "ipackFull4": 3.566458,
+       "ipackFull8": 3.008167,
+       "ipackG4": 3.399292,
+       "ipackFullQ4": 2.804542,
+       "ipackFullD8": 3.634708,
+       "seat": 2.937833,
+       "ipack": 5.317042
       }
      }
     ],
@@ -358,31 +358,31 @@
    "v8": {
     "group": "ck=262144",
     "minMs": {
-     "mulFromI": 0.5771249999997963
+     "mulFromI": 0.5828750000000582
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.984,
+      "cal": 1.045,
       "poisoned": false,
       "ms": {
-       "mulFromI": 0.5853330000009009
+       "mulFromI": 0.5863329999992857
       }
      },
      {
       "round": 2,
-      "cal": 0.978,
+      "cal": 1.04,
       "poisoned": false,
       "ms": {
-       "mulFromI": 0.5909170000013546
+       "mulFromI": 0.5828750000000582
       }
      },
      {
       "round": 3,
-      "cal": 1.012,
+      "cal": 1.048,
       "poisoned": false,
       "ms": {
-       "mulFromI": 0.5771249999997963
+       "mulFromI": 0.5999579999988782
       }
      }
     ],
@@ -392,25 +392,25 @@
    "wasmtime": {
     "group": "262144",
     "minMs": {
-     "mulFromI": 2.905167
+     "mulFromI": 3.020667
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "mulFromI": 2.905167
+       "mulFromI": 3.122
       }
      },
      {
       "round": 2,
       "ms": {
-       "mulFromI": 2.989583
+       "mulFromI": 3.020667
       }
      },
      {
       "round": 3,
       "ms": {
-       "mulFromI": 3.006917
+       "mulFromI": 3.031667
       }
      }
     ],
@@ -422,31 +422,31 @@
    "v8": {
     "group": "ck=4096",
     "minMs": {
-     "packOnly": 0.06387499999982538
+     "packOnly": 0.06174999999893771
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.975,
+      "cal": 1.039,
       "poisoned": false,
       "ms": {
-       "packOnly": 0.15175000000090222
+       "packOnly": 0.14766699999927368
       }
      },
      {
       "round": 2,
-      "cal": 0.991,
+      "cal": 1.024,
       "poisoned": false,
       "ms": {
-       "packOnly": 0.06387499999982538
+       "packOnly": 0.06929200000013225
       }
      },
      {
       "round": 3,
-      "cal": 0.93,
+      "cal": 1.034,
       "poisoned": false,
       "ms": {
-       "packOnly": 0.06795899999997346
+       "packOnly": 0.06174999999893771
       }
      }
     ],
@@ -456,25 +456,25 @@
    "wasmtime": {
     "group": "4096",
     "minMs": {
-     "packOnly": 0.074083
+     "packOnly": 0.074625
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "packOnly": 0.075958
+       "packOnly": 0.075375
       }
      },
      {
       "round": 2,
       "ms": {
-       "packOnly": 0.074083
+       "packOnly": 0.075417
       }
      },
      {
       "round": 3,
       "ms": {
-       "packOnly": 0.074583
+       "packOnly": 0.074625
       }
      }
     ],
@@ -486,35 +486,35 @@
    "v8": {
     "group": "ck=798720",
     "minMs": {
-     "seat": 1.0279580000005808,
-     "packFull4": 0.683999999999287
+     "seat": 0.6427499999990687,
+     "packFull4": 0.6997499999997672
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.995,
+      "cal": 1.009,
       "poisoned": false,
       "ms": {
-       "packFull4": 0.7077079999999114,
-       "seat": 1.0460829999992711
+       "packFull4": 0.726542000000336,
+       "seat": 0.6427499999990687
       }
      },
      {
       "round": 2,
-      "cal": 0.996,
+      "cal": 1.019,
       "poisoned": false,
       "ms": {
-       "seat": 1.0279580000005808,
-       "packFull4": 0.683999999999287
+       "seat": 0.6449999999986176,
+       "packFull4": 0.6997499999997672
       }
      },
      {
       "round": 3,
-      "cal": 0.973,
+      "cal": 1.017,
       "poisoned": false,
       "ms": {
-       "packFull4": 0.7118330000012065,
-       "seat": 1.04741599999943
+       "packFull4": 0.7643749999988358,
+       "seat": 0.9830839999995078
       }
      }
     ],
@@ -524,29 +524,29 @@
    "wasmtime": {
     "group": "798720",
     "minMs": {
-     "seat": 6.031834,
-     "packFull4": 3.546916
+     "seat": 3.140875,
+     "packFull4": 3.552834
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "seat": 6.16225,
-       "packFull4": 3.576417
+       "seat": 3.203416,
+       "packFull4": 3.562625
       }
      },
      {
       "round": 2,
       "ms": {
-       "packFull4": 3.546916,
-       "seat": 6.076667
+       "packFull4": 3.552834,
+       "seat": 3.140875
       }
      },
      {
       "round": 3,
       "ms": {
-       "seat": 6.031834,
-       "packFull4": 3.596833
+       "seat": 3.198375,
+       "packFull4": 3.563708
       }
      }
     ],
@@ -558,31 +558,31 @@
    "v8": {
     "group": "ck=4544075399168",
     "minMs": {
-     "seat": 0.7085839999999735
+     "seat": 0.7237089999998716
     },
     "rounds": [
      {
       "round": 1,
-      "cal": 0.902,
+      "cal": 1.006,
       "poisoned": false,
       "ms": {
-       "seat": 0.7168330000004062
+       "seat": 0.7237089999998716
       }
      },
      {
       "round": 2,
-      "cal": 0.947,
+      "cal": 1.016,
       "poisoned": false,
       "ms": {
-       "seat": 0.7269579999992857
+       "seat": 0.7553339999994932
       }
      },
      {
       "round": 3,
-      "cal": 0.939,
+      "cal": 1.021,
       "poisoned": false,
       "ms": {
-       "seat": 0.7085839999999735
+       "seat": 0.7427499999994325
       }
      }
     ],
@@ -592,25 +592,25 @@
    "wasmtime": {
     "group": "4544075399168",
     "minMs": {
-     "seat": 3.305709
+     "seat": 3.303875
     },
     "rounds": [
      {
       "round": 1,
       "ms": {
-       "seat": 3.319375
+       "seat": 3.386292
       }
      },
      {
       "round": 2,
       "ms": {
-       "seat": 3.320625
+       "seat": 3.303875
       }
      },
      {
       "round": 3,
       "ms": {
-       "seat": 3.305709
+       "seat": 3.325458
       }
      }
     ],
