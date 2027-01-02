@@ -406,9 +406,9 @@ describe("release gate: the numerical gate's findings and freshness laws", () =>
   //   ideal, ancestry the lawful landing shape). A record taken on a
   //   different tree, a record that names no tree, a verdict that names
   //   no judged tree, and a missing citation all read red as stale —
-  //   green only ever reads from a fresh record. The lawful cure is the re-take
-  //   (lab/notes/matrix-retake-runbook-2026-12-31.md), never a stamp
-  //   edit.
+  //   green only ever reads from a fresh record. The lawful cure is the
+  //   re-take (a fresh census take, quiet-gated per the recipe), never a
+  //   stamp edit.
   const NOT_IN_HISTORY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // git's empty tree — no commit's ancestor
 
   it("a judged record with findings and zero misses reds (the tally's findings are never ignored)", () => {

@@ -85,8 +85,9 @@ export function verifyNoSkippedLegs(out) {
  * stale. Green can only be read from a record this tree's history
  * actually carries: the release ledger marks the numerical group green
  * only from a fresh record. The lawful cure of
- * a stale red is the re-take (lab/notes/matrix-retake-runbook-2026-12-31.md
- * spells the landing sequence), never a stamp edit; a shallow checkout
+ * a stale red is the re-take (a fresh census take through
+ * lab/numerics/numerics-run.mjs, quiet-gated per
+ * lab/notes/wall-measurement-recipe.md), never a stamp edit; a shallow checkout
  * cannot pass the freshness leg for the same reason the freeze leg's
  * changelog history cannot — the release run fetches full history.
  *
@@ -172,7 +173,7 @@ function freshnessProblem(out) {
   }
   const [, date, tree, head] = stamp;
   if (!FULL_HEX.test(tree)) {
-    return `the record names no tree stamp (date=${date}, tree=${tree}) — a record that cannot attribute itself to a tree cannot prove freshness and reads red as stale; the lawful cure is the re-take (lab/notes/matrix-retake-runbook-2026-12-31.md), never a stamp edit`;
+    return `the record names no tree stamp (date=${date}, tree=${tree}) — a record that cannot attribute itself to a tree cannot prove freshness and reads red as stale; the lawful cure is the re-take (a fresh census take through lab/numerics/numerics-run.mjs, quiet-gated per lab/notes/wall-measurement-recipe.md), never a stamp edit`;
   }
   if (!FULL_HEX.test(head)) {
     return `the verdict names no tree of its own (head=${head}) — a gate that cannot name the tree it judged on is red, never green`;
@@ -189,7 +190,7 @@ function freshnessProblem(out) {
     encoding: "utf8",
   });
   if (ancestor.status === 0) return undefined;
-  return `the record was taken on tree ${tree} (dated ${date}), which is not in the judged tree's history (head ${head}) — a record taken on a different tree reads red as stale: its numbers describe code HEAD may not contain. The lawful cure is the re-take (lab/notes/matrix-retake-runbook-2026-12-31.md), never a stamp edit; a shallow checkout cannot pass this leg, exactly as the freeze leg's changelog history cannot`;
+  return `the record was taken on tree ${tree} (dated ${date}), which is not in the judged tree's history (head ${head}) — a record taken on a different tree reads red as stale: its numbers describe code HEAD may not contain. The lawful cure is the re-take (a fresh census take through lab/numerics/numerics-run.mjs, quiet-gated per lab/notes/wall-measurement-recipe.md), never a stamp edit; a shallow checkout cannot pass this leg, exactly as the freeze leg's changelog history cannot`;
 }
 
 /**
