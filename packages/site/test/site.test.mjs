@@ -575,8 +575,10 @@ describe("built website", () => {
       // frame) joined beside it, so the gallery went 106 → 107; the
       // crypto-sign showcase (crypto-sign.rho, the crypto group's
       // HMAC-SHA-256 tag verification) joined beside it, so the gallery
-      // went 107 → 108.
-      "docs/examples/index.html": 108,
+      // went 107 → 108; the const-generics showcase (const-generics.rho,
+      // the structs/traits group's const-parameter dimension frame)
+      // joined beside it, so the gallery went 108 → 109.
+      "docs/examples/index.html": 109,
       "docs/interop/index.html": 3,
     };
 
@@ -1061,8 +1063,10 @@ describe("built website", () => {
     // importable library modules), the unique sweep 677 → 678 and the
     // multi-file arrivals 111 → 112. The crypto-sign showcase joined the
     // gallery as one more single-file ?code= arrival: unique 678 → 679.
+    // The const-generics showcase joined beside it the same way:
+    // unique 679 → 680.
     assert.equal(stdPayloads, 109, "one ?std= arrival per shipped std unit and importable library module");
-    assert.equal(whereOf.size, 679, "the unique-payload sweep saw the whole link set");
+    assert.equal(whereOf.size, 680, "the unique-payload sweep saw the whole link set");
     assert.equal(multiFilePayloads, 112, "the multi-file arrivals (the project cards + the ?std= projects)");
   });
 
