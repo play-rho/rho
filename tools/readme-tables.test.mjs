@@ -298,10 +298,21 @@ describe("readme-tables: no measured reading drops out of its owning table", () 
       const sizes = [...new Set(Object.values(row.floors).map((f) => f.sizeKey ?? "n=4096"))];
       const home = homeOf(row);
       const block = committedBlock(home.spec.readme);
+      // A row with no promise floor renders as its named bullet (no floor
+      // columns exist to table) — the one rendering the row earns, the
+      // same spelling the row-presence pins above count. A row with floor
+      // readings renders one table line per measured size.
+      if (sizes.length === 0) {
+        const bullets = block.split("\n").filter((l) => l.startsWith(`- \`${id}\``));
+        assert.equal(
+          bullets.length,
+          1,
+          `${id}: the no-promise row renders exactly one named bullet in ${home.spec.readme}, found ${bullets.length} — a dropped bullet hides the row, a doubled one claims it twice`,
+        );
+        continue;
+      }
       const lines = rowLines(block, id);
-      // The renderer's own fallback: a row with no floor readings still
-      // renders one line.
-      const expectedLines = sizes.length > 0 ? sizes.length : 1;
+      const expectedLines = sizes.length;
       assert.equal(
         lines.length,
         expectedLines,
