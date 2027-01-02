@@ -6,6 +6,13 @@ import { fileURLToPath } from "node:url";
 import * as osMod from "node:os";
 import { classifyGaps, gapDrift, gapToRowsDrift, unfiledFindings, brokenReadings, cutGaps } from "../lab/numerics/gapfile.mjs";
 import { floorBarFor } from "../lab/numerics/schema.mjs";
+import {
+  CALIBRATION_REFERENCE_MS,
+  DEV_CLASS_BAND_HIGH_MS,
+  DEV_CLASS_BAND_LOW_MS,
+  devClassBandSkipMessage,
+  readsOutsideDevClassBand,
+} from "../packages/compiler/dist/src/calibration.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -33,7 +40,15 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
  * bar is poisoned and never counted; the min rides every round's
  * samples), and skip with the named reason when the 1-minute load
  * average sits at or over the saturation bar — a bound that breaches on
- * a loaded machine is a false red by construction.
+ * a loaded machine is a false red by construction. Beside the ratio
+ * guards, a breach whose calibration windows all read "healthy" but
+ * whose absolute kernel walls leave the dev-class band skips too: the
+ * hosted runners compress these benefit ratios on a machine class the
+ * floors were never measured on (one hosted x86_64 node-26 leg read the
+ * planted parity at 0.90x against the 1.10x bar with all six windows
+ * healthy at 0.99-1.23x), and a ratio read off a different machine class
+ * is not an answer — RHO_WALLPINS=1 forces past; on the hosted class the
+ * pin may then red, which is honest (the operator asked).
  */
 
 const FLOORS = {
@@ -45,6 +60,8 @@ const FLOORS = {
   mixedFraction: { value: 0.75, promise: false },
   storageConversion: { value: 2.0, promise: false },
 };
+
+const FORCE = process.env.RHO_WALLPINS === "1";
 
 /** The kernels package's perf-class manifest, read out of the tools
  * leg's test (module -> accelerated list / scalar map). */
@@ -65,6 +82,23 @@ function skipIfSaturated(t) {
     return true;
   }
   return false;
+}
+
+/** The hosted-class band sweep over a take's own calibration readings:
+ * the skip reason naming the offending absolute kernel wall, or
+ * undefined when every reading sits in the dev-class band (or the leg
+ * forced past). The entries carry the per-round ratio (the harness's
+ * recorded shape); the absolute wall rides the shared anchor. The ratio
+ * guards keep their semantics ahead of this — a window the burst bar
+ * already poisons is answered by the poison skip, so every reading
+ * swept here passed it. */
+function hostedBandSkipReason(calibrationRatios, forced) {
+  if (forced) return undefined;
+  for (const entry of calibrationRatios) {
+    const wallMs = entry.ratio * CALIBRATION_REFERENCE_MS;
+    if (readsOutsideDevClassBand(wallMs)) return devClassBandSkipMessage(wallMs);
+  }
+  return undefined;
 }
 
 describe("numerics: the operation table covers the numeric surface", () => {
@@ -1720,7 +1754,14 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     // min-of-2 can answer 0.8-0.9x on a shared runner where every local
     // (node, arch) cell reads 2.0-5.3x. Six rounds deepen the min on the
     // JS side, and a breach beside a poisoned window skips rather than
-    // answers a misbiased reading (the kernelsconv gate's own law).
+    // answers a misbiased reading (the kernelsconv gate's own law). A
+    // breach beside a take whose windows ALL read healthy skips too when
+    // their absolute kernel walls leave the dev-class band: the hosted
+    // runner class compresses this parity with every ratio guard green
+    // (one hosted x86_64 node-26 leg read 0.90x against the 1.10x bar,
+    // windows 0.99-1.23x, the poison bar silent) — the floor is a
+    // dev-class measurement, and a ratio read off a different machine
+    // class is not an answer (RHO_WALLPINS=1 forces past).
     const row = ROWS.find((r) => r.id === "ndarray/numeric.add-f64");
     const shape = { n: 4096 };
     const cfg = { name: "plant-test-regression", reps: 400, ...shape };
@@ -1731,6 +1772,11 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
       const poisoned = v8.calibrationRatios.filter((r) => r.verdict !== "healthy").length;
       if (poisoned > 0) {
         t.skip(`the plant's parity read ${parity.toFixed(2)}x against its ${FLOORS.parity.value}x bar beside ${poisoned} poisoned calibration windows of ${v8.attempts} — a burst inside one arm's window compresses the ratio with no spread the round calibration sees, and the pin skips rather than answer it; the quiet readings live in the numerics census's rows`);
+        return;
+      }
+      const band = hostedBandSkipReason(v8.calibrationRatios, FORCE);
+      if (band !== undefined) {
+        t.skip(band);
         return;
       }
     }
@@ -1760,6 +1806,61 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
       gain >= 1.3,
       `the unplanted axpy walk read ${gain.toFixed(2)}x over its SIMD-off twin — the accelerated arm died or the machine is loaded; see lab/results/numerics-census.json`,
     );
+  });
+});
+
+describe("numerics: the dev-class band guard (the parity floor is a dev-class measurement)", () => {
+  // The hosted x86_64 node-26 leg red the regression plant at 0.90x
+  // against the 1.10x bar with all six calibration windows healthy
+  // (0.99-1.23x): neither loaded nor bursty — a different machine class
+  // whose compute-to-memory shape compresses the planted parity outside
+  // every local cell. The band guard keys the SAME calibrations the
+  // poison guard reads, on their ABSOLUTE wall against the dev-class
+  // band the anchor's records name. These units plant readings so the
+  // decision is red-proofed without faking a machine: dev readings keep
+  // the pin live, planted out-of-band readings skip with the reason
+  // naming themselves, and the force flag reads past the guard on the
+  // same planted readings.
+  it("the band edges ride the anchor's recorded dev population", () => {
+    assert.equal(DEV_CLASS_BAND_LOW_MS, 6.4);
+    assert.equal(DEV_CLASS_BAND_HIGH_MS, 9.2);
+  });
+
+  it("every recorded dev-class reading keeps the pin live", () => {
+    // The recorded population: the vec-refusal-cure record's gate
+    // readings (7.9556/8.1687ms), the anchor's quiet runs (8.03-8.45ms),
+    // its ambient-builds worst (1.05x = 8.4ms).
+    const devWalls = [7.9556, 8.03, 8.1687, 8.4, 8.45];
+    for (const wallMs of devWalls) {
+      assert.equal(readsOutsideDevClassBand(wallMs), false, `${wallMs}ms is a recorded dev-class wall and must not skip`);
+    }
+    assert.equal(hostedBandSkipReason(devWalls.map((m) => ({ ratio: m / CALIBRATION_REFERENCE_MS })), false), undefined);
+  });
+
+  it("a planted hosted-class wall names itself and the band (the compression shape)", () => {
+    // The hosted leg's calibration spread rode 0.99-1.23x of the anchor;
+    // its 1.23x tail (9.84ms) is what leaves the dev band.
+    const reason = hostedBandSkipReason([{ ratio: 0.99 }, { ratio: 1.23 }], false);
+    assert.match(reason, /9\.8ms against the dev-class band 6\.4\.\.9\.2ms/);
+    assert.match(reason, /the hosted runner compresses the benefit ratios/);
+    assert.match(reason, /the floor is a dev-class measurement/);
+    assert.match(reason, /RHO_WALLPINS=1 forces past/);
+  });
+
+  it("a planted fast-core wall outside the low edge names itself the same way", () => {
+    const reason = hostedBandSkipReason([{ ratio: 0.75 }], false);
+    assert.match(reason, /6\.0ms against the dev-class band 6\.4\.\.9\.2ms/);
+  });
+
+  it("the band edges are in-band; strictly outside is out (the house boundary)", () => {
+    assert.equal(readsOutsideDevClassBand(6.4), false);
+    assert.equal(readsOutsideDevClassBand(9.2), false);
+    assert.equal(readsOutsideDevClassBand(6.39), true);
+    assert.equal(readsOutsideDevClassBand(9.21), true);
+  });
+
+  it("the force flag reads past the band guard on the same planted readings", () => {
+    assert.equal(hostedBandSkipReason([{ ratio: 1.23 }, { ratio: 0.75 }], true), undefined);
   });
 });
 

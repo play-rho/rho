@@ -91,6 +91,45 @@ export const CALIBRATION_LOAD_FACTOR = 2.5;
  */
 export const SATURATION_LOADAVG_PER_CORE = 10;
 
+/**
+ * The dev-class absolute band, the ratio-floor pins' hosted-CI guard.
+ * The ratio floors the tool pins judge (the numerics plant's parity bar,
+ * the vec-refusal cure's simd/scalar floor) were measured on the
+ * reference dev class — the machine class this file's anchor annotation
+ * names — and the hosted runners red them deterministically with every
+ * ratio-based guard healthy: one hosted x86_64 node-26 leg read the
+ * planted parity at 0.90x against its 1.10x bar with all six calibration
+ * windows healthy (0.99-1.23x, the poison bar never fired), and the
+ * vec-refusal ratio leg read 0.820 simd/scalar against the 0.80 bar with
+ * every calibration and churn guard green. Neither loaded nor bursty —
+ * a different MACHINE: the runner's compute-to-memory shape compresses
+ * the very benefit the floors pin, and no ratio the kernel reads can see
+ * it, because the kernel reads ~parity there. The one cheap signal that
+ * names the class is the calibration kernel's ABSOLUTE wall against the
+ * dev class's recorded band.
+ *
+ * The band's derivation, from the records the pins carry: the dev-class
+ * quiet kernel runs landed 8.03-8.45ms (1.004-1.056x — the anchor's own
+ * annotation), ambient other-lane builds held the worst at 1.05x, and
+ * the committed vec-refusal-cure record's gate readings are
+ * 7.9556/8.1687ms (0.994x/1.021x) — the whole recorded dev population
+ * sits inside [0.99x, 1.06x]. The high edge at 1.15x clears that
+ * population with margin and still catches the hosted leg's observed
+ * 1.23x tail; the low edge at 0.80x clears the recorded floor (0.994x)
+ * by a fifth for a faster dev machine while catching a fast-core hosted
+ * runner, whose relatively slower memory is exactly the compression
+ * shape. A machine class genuinely outside the band skips by design —
+ * the honest remedy is the anchor's own (re-measure
+ * CALIBRATION_REFERENCE_MS and its annotation), and the band moves with
+ * it: both edges ride the constant. RHO_WALLPINS=1 forces past,
+ * uniformly with the other spread-class guards — and on the hosted
+ * class the pin may then red: that is honest, the operator asked.
+ */
+export const DEV_CLASS_BAND_LOW_FACTOR = 0.8;
+export const DEV_CLASS_BAND_HIGH_FACTOR = 1.15;
+export const DEV_CLASS_BAND_LOW_MS = CALIBRATION_REFERENCE_MS * DEV_CLASS_BAND_LOW_FACTOR;
+export const DEV_CLASS_BAND_HIGH_MS = CALIBRATION_REFERENCE_MS * DEV_CLASS_BAND_HIGH_FACTOR;
+
 /** Calibration warm-up reps before the timed reps (JIT tier-up). */
 const CALIBRATION_WARM_REPS = 2;
 
@@ -142,6 +181,26 @@ export function classifyCalibration(
   const ratio = observedMs / referenceMs;
   const verdict: LoadVerdict = ratio > loadFactor ? "loaded" : "healthy";
   return { verdict, observedMs, referenceMs, ratio };
+}
+
+/**
+ * The pure band decision, no wall clock inside so tests can drive it with
+ * planted readings: strictly outside the dev-class band is out; exactly
+ * at an edge is in (the house boundary convention, the same shape the
+ * load factor applies). This is the hosted-CI class guard the ratio-floor
+ * tool pins call beside their ratio-based guards — see the band
+ * constants' comment above for why a class the kernel reads at parity
+ * still needs an absolute gate.
+ */
+export function readsOutsideDevClassBand(observedMs: number): boolean {
+  return observedMs < DEV_CLASS_BAND_LOW_MS || observedMs > DEV_CLASS_BAND_HIGH_MS;
+}
+
+/** The one consistent skip reason every dev-class band skip carries. */
+export function devClassBandSkipMessage(observedMs: number): string {
+  return (
+    `the host's absolute kernel wall reads ${observedMs.toFixed(1)}ms against the dev-class band ${DEV_CLASS_BAND_LOW_MS.toFixed(1)}..${DEV_CLASS_BAND_HIGH_MS.toFixed(1)}ms — the hosted runner compresses the benefit ratios; the floor is a dev-class measurement (RHO_WALLPINS=1 forces past this guard; if this machine class is genuinely the new dev class, re-measure CALIBRATION_REFERENCE_MS in the compiler's calibration.ts, which the band rides)`
+  );
 }
 
 /**

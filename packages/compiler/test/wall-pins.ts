@@ -10,16 +10,22 @@ import type { CalibrationReading } from "../src/calibration.js";
  * `src/calibration.ts` and is re-exported here: the wall pins, the lab's
  * quiet gates (lab/walls-retake.mjs) and the CLI's `rho bench` gate all
  * read the same constants from the same module, so the anchor cannot drift
- * between the suites and the command.
+ * between the suites and the command. The dev-class absolute band (the
+ * hosted-CI class guard the ratio-floor tool pins call beside their
+ * ratio guards) rides the same anchor, so its edges re-export too.
  */
 export {
   CALIBRATION_LOAD_FACTOR,
   CALIBRATION_REFERENCE_MS,
+  DEV_CLASS_BAND_HIGH_MS,
+  DEV_CLASS_BAND_LOW_MS,
   KERNEL_CHECKSUM,
   KERNEL_ITERATIONS,
   SATURATION_LOADAVG_PER_CORE,
   calibrationReading,
   classifyCalibration,
+  devClassBandSkipMessage,
+  readsOutsideDevClassBand,
 } from "../src/calibration.js";
 
 /**
