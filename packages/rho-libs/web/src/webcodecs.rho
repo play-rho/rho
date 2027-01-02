@@ -579,20 +579,11 @@ impl VideoFrame {
   /// (luma 0, chroma 1 and 2). A plane the format does not carry answers
   /// 0.
   pub fn strideBytes(self, plane: i32) -> i32 {
-    if isI420(self.format) {
-      if plane == 0 {
-        self.strideY
-      } else if plane == 1 {
-        self.strideU
-      } else if plane == 2 {
-        self.strideV
-      } else {
-        0
-      }
-    } else if plane == 0 {
-      self.strideY
-    } else {
-      0
+    match plane {
+      0 => self.strideY,
+      1 if isI420(self.format) => self.strideU,
+      2 if isI420(self.format) => self.strideV,
+      _ => 0,
     }
   }
 
@@ -601,18 +592,11 @@ impl VideoFrame {
   /// width * height for i420's luma, half-both for its chroma planes.
   /// A plane the format does not carry answers 0.
   pub fn planeBytes(self, plane: i32) -> i32 {
-    if isI420(self.format) {
-      if plane == 0 {
-        self.width * self.height
-      } else if plane == 1 || plane == 2 {
-        chromaW(self.width) * chromaH(self.height)
-      } else {
-        0
-      }
-    } else if plane == 0 {
-      self.width * self.height * 4
-    } else {
-      0
+    match plane {
+      0 if isI420(self.format) => self.width * self.height,
+      0 => self.width * self.height * 4,
+      1 | 2 if isI420(self.format) => chromaW(self.width) * chromaH(self.height),
+      _ => 0,
     }
   }
 
@@ -1059,18 +1043,11 @@ impl Pool {
 // planes (rgba/bgra carry plane 0 alone; i420's chroma planes pack at
 // half the width rounded up), 0 for a plane the format does not carry.
 fn packedStride(width: i32, f: PixelFormat, plane: i32) -> i32 {
-  if isI420(f) {
-    if plane == 0 {
-      width
-    } else if plane == 1 || plane == 2 {
-      chromaW(width)
-    } else {
-      0
-    }
-  } else if plane == 0 {
-    width * 4
-  } else {
-    0
+  match plane {
+    0 if isI420(f) => width,
+    0 => width * 4,
+    1 | 2 if isI420(f) => chromaW(width),
+    _ => 0,
   }
 }
 
