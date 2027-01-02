@@ -70,7 +70,7 @@ import { ProfileError } from "@play-rho/cli/profiles";
 import type { LoaderContext } from "webpack";
 
 /** The option keys the loader accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "config", "modeDecision", "rawModeName", "debug", "features", "dts", "strict"];
+const KNOWN_KEYS = ["externs", "config", "modeDecision", "rawModeName", "debug", "features", "dts", "strict", "sourcemap"];
 
 /** A webpack error location: 1-based lines, 0-based columns, both ends spelled. */
 export interface RhoErrorLoc {
@@ -288,6 +288,12 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
           if (existsSync(target)) watched.push(target);
         },
         ...projectOptions,
+        // The host's resolved emit options ride the compile — the sourcemap
+        // spelling the cache keyed (`build.sourcemap` external, the stable
+        // `<module>.wasm.map` URL) is the compile's own request, not an
+        // identity input alone: a build that keys a map must compile one
+        // (the vite plugin's own spread, the same law).
+        ...(buildOptions !== undefined ? { build: buildOptions } : {}),
         // The `"paths"` map spelling's base: the package root (the
         // manifest's directory), the same law the CLI's build applies, so
         // the emitted `<module>.wasm.map` names package-relative sources.
@@ -295,17 +301,15 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
           ? { sourcemapSourcesRoot: path.dirname(manifestPath) }
           : {}),
       });
-      // The rho-side import graph joins webpack's watch graph — both on a
-      // miss (the compile's resolution) and on a hit (the entry's recorded
-      // unit list, the same closure) — and the governing rho.toml with it:
-      // `rho add`/`rho remove` and a hand route or [build] edit recompile
-      // the module under webpack's watch, the same law the CLI's watch and
-      // the vite dev server keep.
+      // The rho-side import graph joins webpack's watch graph — the
+      // compile's resolution on a miss. The governing rho.toml registers on
+      // the SERVED path below, not here: a registration inside this closure
+      // would run on a miss only, and a warm session's hit would drop the
+      // manifest from that compilation's watch snapshot — a `rho add`/`rho
+      // remove` or a hand route or [build] edit would stop landing
+      // rebuilds.
       for (const target of new Set([...watched, ...project.modules.map((module) => module.path)])) {
         this.addDependency(target);
-      }
-      if (manifestPath !== null && existsSync(manifestPath)) {
-        this.addDependency(manifestPath);
       }
       if (!project.result.ok || project.result.wasm === undefined) {
         failure = { diagnostics: project.result.diagnostics, modules: project.modules };
@@ -330,6 +334,14 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
   }
   for (const unit of outcome.units) {
     if (existsSync(unit.path)) this.addDependency(unit.path);
+  }
+  // The governing rho.toml joins webpack's watch graph on the SERVED path —
+  // miss and hit alike: `rho add`/`rho remove` and a hand route or [build]
+  // edit recompile the module under webpack's watch, the same law the CLI's
+  // watch and the vite dev server keep. A warm session's hit never ran the
+  // compile closure, so this registration cannot ride it.
+  if (manifestPath !== null && existsSync(manifestPath)) {
+    this.addDependency(manifestPath);
   }
 
   const wasm = outcome.wasm;

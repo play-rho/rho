@@ -183,7 +183,7 @@ export interface RhoEsbuildPluginOptions {
 }
 
 /** The option keys the plugin accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "features", "link", "define", "strict"];
+const KNOWN_KEYS = ["externs", "dts", "config", "mode", "debug", "features", "link", "define", "strict", "sourcemap"];
 
 /**
  * A `.rho` failed to compile, or the build configuration refused it;
@@ -425,6 +425,13 @@ export function rhoEsbuildPlugin(options: RhoEsbuildPluginOptions = {}): Plugin 
                 // its dependency root like any other.
                 resolve: resolverWithStdCure(context.projectOptions.scopes, disk, context.manifestPath),
                 ...context.projectOptions,
+                // The host's resolved emit options ride the compile — the
+                // sourcemap spelling the cache keyed (`build.sourcemap`
+                // external, the stable `<module>.wasm.map` URL) is the
+                // compile's own request, not an identity input alone: a
+                // build that keys a map must compile one (the vite plugin's
+                // own spread, the same law).
+                ...(buildOptions !== undefined ? { build: buildOptions } : {}),
                 // The `"paths"` map spelling's base: the package root (the
                 // manifest's directory), the same law the CLI's build
                 // applies, so the emitted `<module>.wasm.map` names
