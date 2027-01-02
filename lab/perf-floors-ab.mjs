@@ -1,6 +1,6 @@
 /**
  * perf-floors A/B harness — the reported-only floor cures' record
- * runner (lane-perffloors, 2027-01-01).
+ * runner (the perf-floors lane's record, 2027-01-01).
  *
  * Interleaved min-of-rounds, ratio form, ONE process: every arm compiles
  * the same census-shaped driver, the "before" side against the pre-cure
