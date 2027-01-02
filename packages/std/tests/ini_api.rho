@@ -232,5 +232,18 @@ fn main() -> i32 {
       println("w7=ERR");
     },
   }
+
+  // --- hostile: an unterminated quote on a huge line ---
+  // A "..." value that never closes, on a one-hundred-thousand-byte line,
+  // refuses at its OPENING quote (line 1, col 3) — the scan walks the
+  // whole line and the error still names where the quote opened, never
+  // the line's end.
+  let mut hugeLine = doc("k=\"");
+  let mut hi = 0;
+  while hi < 100000 {
+    hugeLine.push(0x78);
+    hi += 1;
+  }
+  println("h1=${verdict(hugeLine)}");
   0
 }

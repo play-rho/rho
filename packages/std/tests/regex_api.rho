@@ -352,6 +352,24 @@ fn main() -> i32 {
     w += 1;
   }
   println("r35=${refusal(wide)}");
+  // The count wall's inside edge: a{999} compiles (999 copies, about a
+  // fifth of the instruction cap) and answers exactly its run — the
+  // bounded-copy machine one step under the wall r17 refuses at.
+  let under = rx("a{999}");
+  let mut underHay = "";
+  let mut ui = 0;
+  while ui < 999 {
+    underHay += "a";
+    ui += 1;
+  }
+  match under.find(underHay + "b") {
+    Some(m) => {
+      println("r36=${m.start}..${m.end}");
+    },
+    None => {
+      println("r36=none");
+    },
+  }
 
   // -------------------------------------------- anchors at the edges --
   // The anchors alone and adjacent: ^ matches the empty string at

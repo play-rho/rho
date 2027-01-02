@@ -78,6 +78,17 @@ fn hasSome[T](o: Option[T]) -> string {
   }
 }
 
+// repeat a string n times (the hostile fixtures' builder).
+fn rep(s: string, n: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    out += s;
+    i += 1;
+  }
+  out
+}
+
 // parse, then report depth.
 fn depthOf(s: string) -> string {
   let r = json.parse(doc(s));
@@ -643,5 +654,43 @@ fn main() -> i32 {
   // --- container tails: a comma with no value behind it ---
   println("e15=${canon("{\"a\":}")}");
   println("e16=${canon("[1,]")}");
+
+  // --- hostile: ten thousand opens that never close, at full depth ---
+  // The explicit frames carry the whole depth and the refusal rides the
+  // positioned error, never a stack crash. Three spellings: bare arrays
+  // (the value slot's EOF arm at position 10000), one value under the
+  // whole stack (the close arm's unterminated-array answer at the input's
+  // end, 10001), and bare objects (each member's value slot open, the
+  // same EOF arm at 50000).
+  println("du1=${canon(rep("[", 10000))}");
+  println("du2=${canon(rep("[", 10000) + "1")}");
+  println("du3=${canon(rep("{\"a\":", 10000))}");
+
+  // --- hostile: duplicate keys at scale ---
+  // Two thousand distinct keys, every one written twice, in reverse
+  // order: the member sort carries the 4000-member list, the dedup keeps
+  // the FIRST position with the LAST value — 2000 members, k1999 (the
+  // first pair written) answering its second value, k0 (the last pair)
+  // answering its own.
+  let mut scaleDups = "{";
+  let mut si = 0;
+  while si < 2000 {
+    if si > 0 {
+      scaleDups += ",";
+    }
+    scaleDups += "\"k${1999 - si}\":${si},\"k${1999 - si}\":${si + 100000}";
+    si += 1;
+  }
+  scaleDups += "}";
+  match json.parse(scaleDups.intoBytes()) {
+    Ok(v) => {
+      println(
+        "du4=mc=${v.memberCount()} k0=${v.get("k0").unwrapOr(json.Json.Null).asInt().unwrapOr(0 - 1)} k1999=${v.get("k1999").unwrapOr(json.Json.Null).asInt().unwrapOr(0 - 1)}",
+      );
+    },
+    Err(e) => {
+      println("du4=ERR ${e.errMsg()}@${e.errPos()}");
+    },
+  }
   0
 }
