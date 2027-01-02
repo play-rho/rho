@@ -2117,7 +2117,8 @@ fn gemmSmallDot[T: smallint.SmallInt](
         let a8 = T.loadWide(apw, (aRow + c * 8) * w);
         let ab = a8.bits().asI8x16();
         let d0 = ab.shuffle(ab, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
-        let d1 = ab.shuffle(ab, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15).bits().asI16x8();
+        let d1 = ab.shuffle(ab, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15).bits().asI16x8(
+        );
         accA = accA + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked((t * quadsAll + c * 2) * 16));
         accB = accB + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 1) * quadsAll + c * 2) * 16));
         accC = accC + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 2) * quadsAll + c * 2) * 16));
@@ -2127,19 +2128,27 @@ fn gemmSmallDot[T: smallint.SmallInt](
         accG = accG + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 6) * quadsAll + c * 2) * 16));
         accH = accH + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t + 7) * quadsAll + c * 2) * 16));
         accA = accA + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked((t * quadsAll + c * 2 + 1) * 16));
-        accB = accB + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 1) * quadsAll + c * 2 + 1) * 16));
-        accC = accC + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 2) * quadsAll + c * 2 + 1) * 16));
-        accD = accD + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 3) * quadsAll + c * 2 + 1) * 16));
-        accE = accE + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 4) * quadsAll + c * 2 + 1) * 16));
-        accF = accF + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 5) * quadsAll + c * 2 + 1) * 16));
-        accG = accG + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 6) * quadsAll + c * 2 + 1) * 16));
-        accH = accH + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 7) * quadsAll + c * 2 + 1) * 16));
+        accB = accB +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 1) * quadsAll + c * 2 + 1) * 16));
+        accC = accC +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 2) * quadsAll + c * 2 + 1) * 16));
+        accD = accD +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 3) * quadsAll + c * 2 + 1) * 16));
+        accE = accE +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 4) * quadsAll + c * 2 + 1) * 16));
+        accF = accF +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 5) * quadsAll + c * 2 + 1) * 16));
+        accG = accG +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 6) * quadsAll + c * 2 + 1) * 16));
+        accH = accH +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t + 7) * quadsAll + c * 2 + 1) * 16));
         c += 1;
       }
       let mut q = chunks * 2;
       while q < quadsAll {
         let a8 = T.loadWide(apw, (aRow + q * 4) * w);
-        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
+        );
         accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t * quadsAll + q) * 16));
         accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 1) * quadsAll + q) * 16));
         accC = accC + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t + 2) * quadsAll + q) * 16));
@@ -2217,21 +2226,29 @@ fn gemmSmallDot[T: smallint.SmallInt](
         let a8 = T.loadWide(apw, (aRow + c * 8) * w);
         let ab = a8.bits().asI8x16();
         let d0 = ab.shuffle(ab, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
-        let d1 = ab.shuffle(ab, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15).bits().asI16x8();
+        let d1 = ab.shuffle(ab, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15).bits().asI16x8(
+        );
         accA = accA + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked((t4 * quadsAll + c * 2) * 16));
-        accB = accB + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + c * 2) * 16));
-        accC = accC + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + c * 2) * 16));
-        accD = accD + I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 3) * quadsAll + c * 2) * 16));
+        accB = accB +
+          I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + c * 2) * 16));
+        accC = accC +
+          I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + c * 2) * 16));
+        accD = accD +
+          I32x4.dotI16x8S(d0, pw.loadI16x8Unchecked(((t4 + 3) * quadsAll + c * 2) * 16));
         accA = accA + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked((t4 * quadsAll + c * 2 + 1) * 16));
-        accB = accB + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + c * 2 + 1) * 16));
-        accC = accC + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + c * 2 + 1) * 16));
-        accD = accD + I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 3) * quadsAll + c * 2 + 1) * 16));
+        accB = accB +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + c * 2 + 1) * 16));
+        accC = accC +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + c * 2 + 1) * 16));
+        accD = accD +
+          I32x4.dotI16x8S(d1, pw.loadI16x8Unchecked(((t4 + 3) * quadsAll + c * 2 + 1) * 16));
         c += 1;
       }
       let mut q = chunks * 2;
       while q < quadsAll {
         let a8 = T.loadWide(apw, (aRow + q * 4) * w);
-        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
+        );
         accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t4 * quadsAll + q) * 16));
         accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t4 + 1) * quadsAll + q) * 16));
         accC = accC + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t4 + 2) * quadsAll + q) * 16));
@@ -2277,7 +2294,8 @@ fn gemmSmallDot[T: smallint.SmallInt](
       let mut q = 0;
       while q < quadsAll {
         let a8 = T.loadWide(apw, (aRow + q * 4) * w);
-        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
+        );
         accA = accA + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((t2 * quadsAll + q) * 16));
         accB = accB + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked(((t2 + 1) * quadsAll + q) * 16));
         q += 1;
@@ -2307,7 +2325,8 @@ fn gemmSmallDot[T: smallint.SmallInt](
       let mut q = 0;
       while q < quadsAll {
         let a8 = T.loadWide(apw, (aRow + q * 4) * w);
-        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8();
+        let aDup = a8.bits().asI8x16().shuffle(a8.bits().asI8x16(), 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7).bits().asI16x8(
+        );
         accV = accV + I32x4.dotI16x8S(aDup, pw.loadI16x8Unchecked((tp * quadsAll + q) * 16));
         q += 1;
       }
