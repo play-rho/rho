@@ -111,8 +111,18 @@ generated comparison blocks), `packages/core/SURFACE.md` (generated),
 the site's README + ARCHITECTURE, the std tests' driver map, the vendored
 fixture provenance note, the demo/showcase READMEs, the tree-sitter
 grammar README. The example projects carry zero READMEs (stripped; the
-manifest comment is the identity). `packages/realhw` stays README-less
-(workspace-only harness; the owner's uniformity call is open).
+manifest comment is the identity). `packages/realhw` stays README-less —
+answered (2027-01-02, the parking lane's law walk): no law asks for one.
+The package-README law (`tools/package-readmes.test.mjs`'s npm-first
+catalog block) scopes exactly `tools/public-packages.mjs`'s PUBLIC
+list, and realhw sits on that file's PRIVATE row beside site and vscode
+(a workspace-only harness, `private: true`, never packed or published);
+the census carries no README requirement; `tools/versions.test.mjs`'s
+set and the release workflow's version-match list pin versions, not
+READMEs. Site and vscode carry READMEs voluntarily (the marketplace
+listing, the dev docs); matching them would be voluntary prose parity,
+not a gap — the harness's user face is its package.json description and
+the `src/index.ts` doc fence.
 
 ## 3. The redundancy pairs — resolved
 
