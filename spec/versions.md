@@ -5,10 +5,10 @@ This page keeps only the rules the tree actually relies on today. Release
 scheduling, supported-engine floors, long-term support and a future 1.0 scope
 are open decisions; see "Open owner decisions" below.
 
-The pre-publication state is simple: nothing is on the npm registry yet,
-every package is at `0.1.0`, and the syntax, ABI and library surfaces may
-still change between development commits. The mechanical checks below keep
-the numbers consistent in the meantime.
+The published state is simple: the `0.1.0` line is the release line —
+every package carries `0.1.0`, stamped 2027-01-02 in the changelog — and
+the rules below govern every change from it forward. The mechanical checks
+below keep the numbers consistent at every commit.
 
 ## One version for the toolchain
 
@@ -130,9 +130,10 @@ it. Removal happens no earlier than the next major (while 0.x: the next minor),
 never silently inside a patch. The spec pages stop teaching the deprecated
 spelling in the same release, and examples never use it.
 
-The pre-release carries no deprecation marks: nothing is published, so there is
-nothing to deprecate. The deprecation lint returns with the first published
-line. Diagnostics codes, once allocated, are never reused or re-numbered
+The `0.1.0` line is published, so the deprecation law above governs it
+from its publication forward: an item deprecated from the line carries
+the doc mark, the compiler warning and the changelog entry the law
+names. Diagnostics codes, once allocated, are never reused or re-numbered
 (`spec/internals/diagnostics.md`'s allocation policy), so a code's meaning is
 itself a stable surface, versioned by the same rules. The 0.1.0 numbering is
 the release's own allocation, re-arranged once into the clean phase order
