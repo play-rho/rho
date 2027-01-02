@@ -286,7 +286,7 @@ export function renderCapabilitiesPage(units = stdUnits()) {
   lines.push("the empty import object on any baseline engine. The matrix is the");
   lines.push("source-level maximal reading; a build's `[build].features` list picks");
   lines.push("which cfg'd bodies compile, and the compiled module's `rho_abi` section");
-  lines.push("records the build-shaped union (ABI v6).");
+  lines.push("records the build-shaped union (the section's capabilities record, kind 3).");
   lines.push("");
   lines.push("Regenerate with `node tools/capabilities-page.mjs` after changing a std");
   lines.push("unit — `tools/capabilities.test.mjs` fails when this file and the");

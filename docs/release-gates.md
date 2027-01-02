@@ -206,14 +206,18 @@ state, and each is fresh-stamped or red by its own gate's law.
 
 ### The 0.1.0 stamp's exact file list
 
-What the 0.1.0 cut commit must touch, and what it must not:
+What the 0.1.0 stamp moved, and what it must not touch. The changelog,
+site-test and security-policy moves have landed (the section header is
+`## [0.1.0] - 2027-01-02`, a fresh empty `[Unreleased]` section rides above
+it, and the pins below read the dated values); the annotated tag is the
+one piece that waits on publication:
 
 | File | The move |
 | --- | --- |
-| `CHANGELOG.md` | The section header `## [0.1.0] - Unreleased` takes the publication date; the preamble's sentence "the section stays dated Unreleased until it ships" (lines 7–10) is rewritten to the shipped form. A fresh empty `[Unreleased]` section may begin here (the release workflow header's step 2 says to start one) — a one-time fork to make at the stamp. |
-| `packages/site/test/site.test.mjs` | Three hardcoded pins re-key to the dated slug `v0.1.0-<date>`: the `releases` deepEqual (line 4133), the TOC chip text `0.1.0 · Unreleased` (line 4143), and the `[id="v0.1.0-Unreleased"]` selector (line 4185). If a fresh `[Unreleased]` section begins, the one-release assertion (`releases.length === 1`) must become two-release as well. The built-output test derives slugs from the markdown and needs nothing. |
-| `SECURITY.md` + `tools/security-policy.test.mjs` | At publication, not before: the Supported-versions section's "pre-0.1.0: master only" statement names the 0.1.0 line, and the test's assertion (`/pre-0\.1\.0/`) moves with it in the same commit — the two must land together or the metadata gate reds. |
-| the tag | `git tag -a v0.1.0 -m "rho 0.1.0"` on the stamp commit; the workflow triggers on `v*.*.*`. |
+| `CHANGELOG.md` | Done: the section header `## [0.1.0] - Unreleased` took the publication date, the preamble's sentence "the section stays dated Unreleased until it ships" was rewritten to the shipped form, and a fresh empty `[Unreleased]` section began at the stamp. |
+| `packages/site/test/site.test.mjs` | Done: the three hardcoded pins re-keyed to the dated slug `v0.1.0-2027-01-02` — the `releases` deepEqual, the TOC chip text, and the release selector — and the one-release assertion became two-release (`releases.length === 2`, the fresh `[Unreleased]` fork riding above the dated release). The built-output test derives slugs from the markdown and needed nothing. |
+| `SECURITY.md` + `tools/security-policy.test.mjs` | Done: the Supported-versions section names the `0.1.0` line (fixes land on the line), and the test's assertion moved with it in the same commit — the two landed together. |
+| the tag | `git tag -a v0.1.0 -m "rho 0.1.0"` on the stamp commit; the workflow triggers on `v*.*.*`. Still to make at publication. |
 
 Must NOT be touched by the stamp: any `package.json`, `version.ts`,
 `pnpm-lock.yaml` (no dependency moves), `docs/status.md` (generated).

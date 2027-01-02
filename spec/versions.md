@@ -107,7 +107,8 @@ behavioral break — under 0.x, the minor is the breaking slot. The packages shi
 their modules from their own package roots
 (`node_modules/@rho-libs/<pkg>/<module>.rho`); the dependency metadata names the
 catalog's edges (everything depends on std implicitly; `graphics` also depends
-on `binary`, and `ndarray` and `nn` also depend on `kernels`), and the CLI
+on `binary` and `kernels`, `audio` and `tensors` on `kernels` and `ndarray`,
+and `ndarray` and `nn` on `kernels`), and the CLI
 tarball carries no library trees — `std` and the `@rho-libs/*` packages install
 with npm like any dependency.
 

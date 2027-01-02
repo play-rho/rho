@@ -9,7 +9,7 @@ declarations read. A unit with none is **pure**: it instantiates from
 the empty import object on any baseline engine. The matrix is the
 source-level maximal reading; a build's `[build].features` list picks
 which cfg'd bodies compile, and the compiled module's `rho_abi` section
-records the build-shaped union (ABI v6).
+records the build-shaped union (the section's capabilities record, kind 3).
 
 Regenerate with `node tools/capabilities-page.mjs` after changing a std
 unit — `tools/capabilities.test.mjs` fails when this file and the
