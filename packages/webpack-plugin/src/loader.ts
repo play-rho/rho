@@ -70,7 +70,18 @@ import { ProfileError } from "@play-rho/cli/profiles";
 import type { LoaderContext } from "webpack";
 
 /** The option keys the loader accepts, spelled once for the refusal below. */
-const KNOWN_KEYS = ["externs", "config", "modeDecision", "rawModeName", "debug", "features", "dts", "strict", "sourcemap"];
+const KNOWN_KEYS = [
+  "externs",
+  "config",
+  "modeDecision",
+  "rawModeName",
+  "debug",
+  "features",
+  "define",
+  "dts",
+  "strict",
+  "sourcemap",
+];
 
 /** A webpack error location: 1-based lines, 0-based columns, both ends spelled. */
 export interface RhoErrorLoc {
@@ -301,9 +312,9 @@ export default function rhoLoader(this: LoaderContext<Record<string, unknown>>, 
           ? { sourcemapSourcesRoot: path.dirname(manifestPath) }
           : {}),
       });
-      // The rho-side import graph joins webpack's watch graph — the
-      // compile's resolution on a miss. The governing rho.toml registers on
-      // the SERVED path below, not here: a registration inside this closure
+      // The rho-side import graph joins webpack's watch graph on the
+      // compile's resolution. The governing rho.toml registers on the
+      // SERVED path below, not here: a registration inside this closure
       // would run on a miss only, and a warm session's hit would drop the
       // manifest from that compilation's watch snapshot — a `rho add`/`rho
       // remove` or a hand route or [build] edit would stop landing
