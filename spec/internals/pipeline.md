@@ -50,9 +50,11 @@ dumps and remarks key on its stable names), and the differential gate
 (`tools/oir-parity.mjs`) compiles the whole corpus through the ONE
 pipeline at every opt level, SIMD on and off, holding every pass to the
 RECORDED oracle face — the observable outputs recorded in
-`lab/results/oir-baseline-2026-12-30-retake.json`, re-taken whenever
-legitimate optimizer changes move the none-level RC spelling (the
-optimization record's amendment names the re-record law): stdout and stderr
+`lab/results/oir-baseline-2027-01-01-final.json` (the current record;
+a predecessor face a legitimate change moved carries the supersededBy
+header naming its successor), re-taken whenever legitimate optimizer
+changes move the recorded face (the optimization record's amendment
+names the re-record law): stdout and stderr
 bytes, the exit status, trap parity (a run that traps traps exactly where
 the recorded oracle trapped, with the pre-trap stdout agreeing bit for
 bit), `__rho_live_objects()` = 0 at every clean exit, and the printed
@@ -75,7 +77,7 @@ prerequisites name the SIMD tier says so).
 | inline | pre-insert | pre-insert | both levels | this page — the small-callee splice; the abstraction-tax cure's records (`lab/results/taxes-cure2.json`) carry the monomorphized trait leaf's flat inline | landed; the leaf inline is the trait-call tax's cure, its switch default on |
 | devirt | pre-insert | pre-insert | both levels | §Interprocedural devirtualization (the intramodule devirtualizer) | landed |
 | devirt-inter | pre-insert | pre-insert | flag-gated | §Interprocedural devirtualization (the cross-module sweep) | landed (its switch default off — an explicit opt-in) |
-| oir-constprop | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 2 (the compile-time A/B rides the recorded oracle face: `lab/results/oir-baseline-2026-12-30-retake.json`) | the pipeline's constant folder and GVN; a bailed function keeps its original body — no second pipeline (Decision 7's fallback retirement) |
+| oir-constprop | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 2 (the compile-time A/B rides the recorded oracle face: `lab/results/oir-baseline-2027-01-01-final.json`) | the pipeline's constant folder and GVN; a bailed function keeps its original body — no second pipeline (Decision 7's fallback retirement) |
 | oir-bounds | pre-insert | pre-insert | both levels | `spec/internals/optimization-ir.md` Decision 4, step 3 — the range/effect facts once, the one-time parameter-bound prelude preserving the first-trapping-site law, the corruption seam's mutation tests | the pipeline's bounds and range elision; the parameter-bound tax's cure rides it |
 | bulkfill | pre-insert | pre-insert | both levels | the bulk fill rewrite (the fill shapes; §The pass widenings) | landed (the structured-SSA spelling beside the lowerer's form reverted; the pass itself stands) |
 | bulkcopy | pre-insert | pre-insert | both levels | the bulk copy rewrite (the copy shapes) | landed |
