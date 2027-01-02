@@ -23,6 +23,9 @@
  */
 
 import { parseArgs } from "node:util";
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import os from "node:os";
 import { plainDriverSource, takeV8 } from "./numerics/harness.mjs";
 
 const args = parseArgs({
@@ -30,6 +33,7 @@ const args = parseArgs({
     n: { type: "string", default: "8" },
     rounds: { type: "string", default: "3" },
     only: { type: "string", default: "" },
+    out: { type: "string", default: "" },
   },
 });
 const N = Number(args.values.n);
@@ -388,7 +392,175 @@ fn sumChecks(w: Slice[f64], count: i32) -> Result[f64, vector.KerErr] {
   sum: ["ck = ck + s.toBits();"],
 };
 
-const SETS = [F64_SET, BYTE_SET, SUM_SET].filter((s) => ONLY === "" || s.name.includes(ONLY));
+/** The vectorf32 set (kernels/vectorf32.addInto — the worst remaining
+ * whole-call miss, 5.12x/3 at the committed face): the f64 set's layer
+ * arms at f32, spelled against the shipped wrapper's own law. The pure
+ * call-boundary probes ride their own set below (CALLF32_SET — the
+ * harness's checksum law groups one take's arms, and the boundary arms
+ * do not write z, so they take their own checksum group).
+ *
+ *   plain        the in-driver plain twin (the smallArray baseline)
+ *   lib          the whole public call, the tree's current spelling
+ *   checks       the wrapper's shape checks + the same inline walk, one
+ *                same-shaped call — the checks layer over plain
+ *   core         the core's walk alone, through a same-shaped unit call
+ *   straight     the tiny straight-line spelling inline, no call
+ *   sel          the cure shape: checks + `if n == 8 { straight } else { walk }`
+ *   single       the whole call as ONE real call (checks + the tiny windows inside)
+ *   inlineFloor  checks + the tiny windows fully inline — no call, no
+ *                move, no Result: the pipeline's absolute floor
+ *   inlineResult inlineFloor plus the boxed Ok answer and its match
+ */
+const VECTORF32_SET = {
+  name: "vectorf32.addInto-f32",
+  imports: ['import "kernels/vectorf32";', 'import "kernels/vector";'],
+  init: [
+    "let n = ${n};",
+    "let a: Array[f32] = Array.new(n, 1.25);",
+    "let b: Array[f32] = Array.new(n, 0.5);",
+    "let mut z: Array[f32] = Array.new(n, 0.0);",
+  ],
+  helper: `
+fn probeChecksF(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if z.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, z.len()));
+  }
+  Ok(())
+}
+
+fn probeCoreF(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  let n = a.len();
+  let mut i = 0;
+  while i + 4 <= n {
+    z.storeF32x4Unchecked(i, a.loadF32x4Unchecked(i) + b.loadF32x4Unchecked(i));
+    i += 4;
+  }
+  while i < n {
+    z[i] = a[i] + b[i];
+    i += 1;
+  }
+}
+
+fn probeStraightF(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  z.storeF32x4Unchecked(0, a.loadF32x4Unchecked(0) + b.loadF32x4Unchecked(0));
+  z.storeF32x4Unchecked(4, a.loadF32x4Unchecked(4) + b.loadF32x4Unchecked(4));
+}
+
+fn probeIntoF(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if z.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, z.len()));
+  }
+  probeStraightF(z, a, b);
+  Ok(())
+}
+
+fn probeSelF(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  let n = a.len();
+  if b.len() != n {
+    return Err(vector.KerErr.LengthMismatch(n, b.len()));
+  }
+  if z.len() < n {
+    return Err(vector.KerErr.BufferTooSmall(n, z.len()));
+  }
+  if n == 8 {
+    probeStraightF(z, a, b);
+  } else {
+    probeCoreF(z, a, b);
+  }
+  Ok(())
+}
+`,
+  arms: {
+    plain: ["let mut i = 0;", "while i < n {", "  z[i] = a[i] + b[i];", "  i += 1;", "}"],
+    lib: ["match vectorf32.addInto(z, a, b) {", "  Ok(_) => {},", "  Err(_) => return 1,", "};"],
+    checks: [
+      "match probeChecksF(z, a, b) {", "  Ok(_) => {},", "  Err(_) => return 1,", "};",
+      "let mut i = 0;", "while i < n {", "  z[i] = a[i] + b[i];", "  i += 1;", "}",
+    ],
+    core: ["probeCoreF(z, a, b);"],
+    straight: ["probeStraightF(z, a, b);"],
+    sel: ["match probeSelF(z, a, b) {", "  Ok(_) => {},", "  Err(_) => return 1,", "};"],
+    single: ["match probeIntoF(z, a, b) {", "  Ok(_) => {},", "  Err(_) => return 1,", "};"],
+    inlineFloor: [
+      "let n2 = a.len();",
+      "if b.len() != n2 {",
+      "  return 1;",
+      "};",
+      "if z.len() < n2 {",
+      "  return 1;",
+      "};",
+      "z.storeF32x4Unchecked(0, a.loadF32x4Unchecked(0) + b.loadF32x4Unchecked(0));",
+      "z.storeF32x4Unchecked(4, a.loadF32x4Unchecked(4) + b.loadF32x4Unchecked(4));",
+    ],
+    inlineResult: [
+      "let n2 = a.len();",
+      "if b.len() != n2 {",
+      "  return 1;",
+      "};",
+      "if z.len() < n2 {",
+      "  return 1;",
+      "};",
+      "z.storeF32x4Unchecked(0, a.loadF32x4Unchecked(0) + b.loadF32x4Unchecked(0));",
+      "z.storeF32x4Unchecked(4, a.loadF32x4Unchecked(4) + b.loadF32x4Unchecked(4));",
+      "let res = Ok(());",
+      "match res {",
+      "  Ok(_) => {},",
+      "  Err(_) => return 1,",
+      "};",
+    ],
+  },
+  sum: ["let mut cki = 0;", "while cki < n {", "  ck = ck + z[cki].toBits();", "  cki += 1;", "}"],
+};
+
+/** The pure call-boundary set: the same three moved Array handles through
+ * the same-shaped call, the same boxed answer type, NO checks and NO walk
+ * — the ABI floor proper (the dup/release move chain + the wasm call +
+ * the boxed Result return). callUnit answers unit, so callOnly − callUnit
+ * names the boxed Result's boundary share. The arms write nothing, so
+ * they ride their own checksum group in their own take. */
+const CALLF32_SET = {
+  name: "vectorf32.callBoundary-f32",
+  imports: ['import "kernels/vectorf32";', 'import "kernels/vector";'],
+  init: [
+    "let n = ${n};",
+    "let a: Array[f32] = Array.new(n, 1.25);",
+    "let b: Array[f32] = Array.new(n, 0.5);",
+    "let mut z: Array[f32] = Array.new(n, 0.0);",
+    "let mut sink: i64 = 0;",
+  ],
+  helper: `
+fn probeCallOnly(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> Result[unit, vector.KerErr] {
+  Ok(())
+}
+
+fn probeCallUnit(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+}
+
+fn probeCallUnitStore(mut z: Array[f32], a: Array[f32], b: Array[f32]) -> unit {
+  z[0] = a[0] + b[0];
+}
+`,
+  arms: {
+    callOnly: [
+      "match probeCallOnly(z, a, b) {", "  Ok(_) => {},", "  Err(_) => return 1,", "};",
+    ],
+    callUnit: ["probeCallUnit(z, a, b);"],
+    unitStore: ["probeCallUnitStore(z, a, b);"],
+    discard: ["probeCallOnly(z, a, b);"],
+    bind: ["let rv = probeCallOnly(z, a, b);"],
+  },
+  sum: ["ck = ck + sink;"],
+};
+
+const SETS = [F64_SET, BYTE_SET, SUM_SET, VECTORF32_SET, CALLF32_SET].filter((s) => ONLY === "" || s.name.includes(ONLY));
 
 const CONFIG = { name: `decompose-n${N}`, n: N, reps: 20000 };
 
@@ -402,6 +574,8 @@ function driver(set, passBody) {
   });
 }
 
+const recordOut = args.values.out;
+const recordSets = {};
 for (const set of SETS) {
   const arms = {};
   for (const [name, body] of Object.entries(set.arms)) {
@@ -415,4 +589,37 @@ for (const set of SETS) {
   for (const [name, ms] of Object.entries(res.minMs)) {
     console.log(`  ${name.padEnd(9)} ${ns(ms)}ns/call  ${(ms / base).toFixed(2)}x plain  cal=[${res.calibrationRatios.map((c) => c.ratio).join(", ")}]`);
   }
+  if (recordOut !== "") {
+    recordSets[set.name] = {
+      reps,
+      n: N,
+      checksum: res.checksum,
+      nsPerCall: Object.fromEntries(
+        Object.entries(res.minMs).map(([name, ms]) => [name, Number(((ms / reps) * 1e6).toFixed(2))]),
+      ),
+      rounds: res.rounds,
+      calibrationRatios: res.calibrationRatios.map((c) => c.ratio),
+    };
+  }
+}
+if (recordOut !== "") {
+  const record = {
+    schema: "rho-numerics-ab/1",
+    record: "smallarray-decomp",
+    date: new Date().toISOString().slice(0, 10),
+    takenAt: new Date().toISOString(),
+    machine: {
+      node: process.version,
+      platform: `${os.platform()} ${os.arch()}`,
+      cpus: os.cpus().length,
+      cpu: os.cpus()[0]?.model ?? "unknown",
+    },
+    loadAverageAtStart: os.loadavg().map((v) => v.toFixed(2)).join(" "),
+    loadAverageAtEnd: os.loadavg().map((v) => v.toFixed(2)).join(" "),
+    method:
+      "lab/smallarray-decompose.mjs's layer ladder over the worst remaining whole-call miss (kernels/vectorf32.addInto-f32) and the pure call boundary: same-process calibrated interleaved min-of-rounds, the checksum law grouping each set's arms (the boundary set rides its own group — its arms write nothing), one timed run = one main() = the fixed fill + reps passes + one checksum line",
+    sets: recordSets,
+  };
+  writeFileSync(resolve(recordOut), `${JSON.stringify(record, null, 2)}\n`);
+  console.log(`record written to ${resolve(recordOut)}`);
 }
