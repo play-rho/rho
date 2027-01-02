@@ -194,6 +194,14 @@ export const EXAMPLE_CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
+    file: "const-generics.rho",
+    group: "types",
+    title: {
+      en: "Const generics: dimensions in the type",
+      zh: "常量泛型：类型中的维度",
+    },
+  },
+  {
     file: "tuples-and-operators.rho",
     group: "types",
     title: { en: "Tuples and operators", zh: "元组与运算符" },

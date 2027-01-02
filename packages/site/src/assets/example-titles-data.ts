@@ -40,6 +40,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "dynamic-dispatch.rho": { en: "Dynamic dispatch with dyn Trait", zh: "dyn Trait 动态派发" },
   "value-structs.rho": { en: "Value structs: small values stored inline", zh: "值结构体：内联存储的小值" },
   "fixed-arrays.rho": { en: "Fixed arrays: counted sequences stored inline", zh: "固定数组：内联存储的定长序列" },
+  "const-generics.rho": { en: "Const generics: dimensions in the type", zh: "常量泛型：类型中的维度" },
   "tuples-and-operators.rho": { en: "Tuples and operators", zh: "元组与运算符" },
   "eq-cmp.rho": { en: "Synthesized Eq and Cmp", zh: "合成 Eq 与 Cmp" },
   "show-trait.rho": { en: "Show: printing user types", zh: "Show：打印用户类型" },
