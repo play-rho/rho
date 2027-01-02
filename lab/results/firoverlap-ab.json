@@ -1,0 +1,80 @@
+{
+  "date": "2027-01-02",
+  "takenAt": "2027-01-02T13:25:58.964Z",
+  "machine": {
+    "node": "v26.15.0",
+    "cpu": "Apple M4 Pro",
+    "os": "Darwin arm64 25.2.0",
+    "load_1m_at_start": "1.39",
+    "load_1m_at_end": "1.44",
+    "quiet_bar_load_1m": 1.5,
+    "note": "The quiet-window law: absolute walls are quiet-window numbers only when the start load reads under 1.5 and the calibration verdict is healthy; a start load at or above the bar names itself here and only within-record ratios are claims."
+  },
+  "method": "One lever (deeper overlap scheduling: four outputs on one F32x4 accumulator — lane j carrying output idx+j's own strict left-to-right tap chain, one f32 multiply and one f32 add per tap in lane, the four taps a step reads contiguous so the step rides one window load, the tail outputs scalar-serial verbatim), one compiler build, two kernel sources: before = master's serial lab/kernels/fir.rho, cured = the tree's vector-lane spelling. 3 interleaved warm-ups, then the MIN of 9 wall-clock runs per arm, arms alternating inside the pass, churn-guarded (3 further interleaved runs, min within 1.5x); one timed run = one main() = the full kernel + checksum line. Both arms print the golden checksum (the strict-chain contract) and run leak-free.",
+  "checksum": "4483884111405158",
+  "checksum_golden": "4483884111405158",
+  "checksum_golden_small": "140155835816922",
+  "modules": {
+    "before_bytes": 8009,
+    "cured_bytes": 8129,
+    "before_live_objects": 0,
+    "cured_live_objects": 0
+  },
+  "calibration": {
+    "observedMs": 6.993625000000009,
+    "referenceMs": 8,
+    "ratio": 0.8742031250000011,
+    "verdict": "healthy"
+  },
+  "arms": {
+    "before": {
+      "ms": 10.996915999999999,
+      "guard": {
+        "min": 10.996915999999999,
+        "reMin": 11.300082999999972,
+        "ok": true,
+        "max": 11.595541000000026,
+        "all": [
+          11.43,
+          11,
+          11.27,
+          11.3,
+          11.31,
+          11.35,
+          11.14,
+          11.57,
+          11.6
+        ]
+      },
+      "bytes": 8009
+    },
+    "cured": {
+      "ms": 5.672041000000036,
+      "guard": {
+        "min": 5.672041000000036,
+        "reMin": 5.790875000000028,
+        "ok": true,
+        "max": 6.158082999999976,
+        "all": [
+          5.67,
+          5.95,
+          6,
+          6,
+          5.98,
+          6.07,
+          5.98,
+          6.16,
+          5.77
+        ]
+      },
+      "bytes": 8129
+    }
+  },
+  "ratio_cured_over_before": 0.5157846981826574,
+  "committed_anchors": {
+    "firwall_cured_2027_01_02_rho_ms": 10.89,
+    "firwall_before_2027_01_02_rho_ms": 31.43,
+    "rust_2026_12_21_ms": 21.25,
+    "december_records_rho_ms": "12.23-12.79"
+  }
+}
