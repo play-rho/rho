@@ -292,10 +292,24 @@ kept-refusal pin byte for byte):
   borrowed `loadField` mirrors to a read of the field slot — the callee
   mutates the very object the slot names, and rc-insert's ordinary
   local discipline carries the call's borrow.
-- **The whole-value move** (`let q = p`): when the move target itself
-  qualifies, the copy site rewrites to per-field slot copies; rc-insert
-  dups or moves each heap field exactly as the object's field would
-  have moved.
+- **The whole-value re-bind** (`let q = p` / `q = p`, an inlined call's
+  parameter binding spelled the same way): a plain struct is a mutable
+  reference type, so the re-bind is a SHARE — and two frame-slot homes
+  cannot share. The copy site therefore rewrites to per-field slot
+  copies (rc-insert duping or moving each heap field exactly as the
+  object's field would have moved) only while the share law's
+  field-write fact holds: neither endpoint ever writes a field anywhere
+  in the function, and copy and share then answer every read
+  identically. A field write through either endpoint — directly, or
+  through one of its read temps — refuses the move into the heap path,
+  whose handle dup IS the share the law spells, so a write through one
+  name stays visible through the other at every opt level (the
+  former unconditional dissolution hid it: a literal-born local printed
+  its own stale field where `--opt none` printed the shared write). The
+  loop carrier's entry hand-off keeps its own soundness shape: the
+  chain's source dies at the head — only the carrier's home lives on —
+  so no two live names ever alias across it, and the churn promotion
+  rides it unchanged.
 - **The branch-select merge** (`let p = if … { A } else { B }`): each
   arm's allocation writes a bare-declared carrier, the binding reads it
   after the `if`; the slots home at the carrier's own bare declare (the
@@ -313,7 +327,9 @@ The refusals are the soundness fence, and each keeps today's heap path
 unchanged: the container itself escaping (a return of the binding, the
 binding as a call argument or a store into another object's field, a
 closure capture), a whole-struct copy into a target that does not
-itself qualify, a whole-value move of a promoted ENUM (the inactive
+itself qualify, a whole-value re-bind whose endpoints take a field
+write (the reference share the heap handle carries), a whole-value move
+of a promoted ENUM (the inactive
 variants' unwritten slots have no copy to give), the container consumed
 whole where a reference to the dissolved object would have to exist, a
 user `Drop` hook on the struct or a direct field (the hook fires at the

@@ -17,15 +17,19 @@ import type { IrInstr } from "../src/index.js";
  *    loop-carried reassignment form and heap-typed fields;
  *  - the widenings: the boxed enum (a tag slot plus per-variant
  *    payload slots at the widest variant's word election), the field-read
- *    receiver, the whole-value move between promoted locals, the
- *    branch-select merge (structs and enums), and the enum payload's
- *    consuming read (the dying-container move) — each with a firing pin
- *    and a run-law leg;
+ *    receiver, the write-free whole-value re-bind (a plain struct's
+ *    reference share dissolves only while neither endpoint ever writes a
+ *    field — the share law's fact), the carrier hand-off chain (the loop
+ *    head's legalized entry spelling — one user binding's carried value,
+ *    never a second live name), the branch-select merge (structs and
+ *    enums), and the enum payload's consuming read (the dying-container
+ *    move) — each with a firing pin and a run-law leg;
  *  - the refusals: every escaping use — a return, a collection store, a
- *    closure capture, a whole-value move whose source or target cannot
- *    dissolve, the direct mut-method receiver, a user `Drop` hook, a weak
- *    field, a group-typed field, a whole enum copy — keeps the heap
- *    path, so no future widening can silently weaken the law;
+ *    closure capture, a whole-value re-bind whose endpoints take a field
+ *    write (the reference share a plain struct's law spells), the direct
+ *    mut-method receiver, a user `Drop` hook, a weak field, a group-typed
+ *    field, a whole enum copy — keeps the heap path, so no future
+ *    widening can silently weaken the law;
  *  - the run law: every promoted program answers the same values leak-free
  *    (`__rho_live_objects() == 0`), and the promoted death points (scope
  *    end, `break`, `continue`, field overwrite) release exactly what the
@@ -62,11 +66,15 @@ function allocCount(ir: NonNullable<ReturnType<typeof compile>["ir"]>, funcName:
   return (counts.allocStruct ?? 0) + (counts.allocEnum ?? 0);
 }
 
-/** Compile, run main, and return its value, stdout and the leak counter. */
+/** Compile, run main, and return its value, stdout and the leak counter.
+ * `opt` names the optimization level (default speed, the pipeline's own
+ * default); the differential pins run one source at every level and hold
+ * the outputs identical. */
 async function runMain(
   source: string,
+  opts?: { opt?: "none" | "size" | "speed" },
 ): Promise<{ ret: number | bigint; out: string; liveObjects: number }> {
-  const result = compile(source);
+  const result = compile(source, opts);
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   assert.ok(result.wasm, "expected wasm output");
   assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
@@ -232,12 +240,54 @@ describe("escape promotion: the refusals", () => {
       expect: { main: 1 },
     },
     {
-      name: "a whole-struct copy dissolves both locals (the whole-value move)",
+      name: "a write-free whole-struct re-bind dissolves both locals (the share law's fact)",
       source: `
         struct Node { id: i32 }
         fn main() -> i32 { let p = Node { id: 3 }; let q = p; q.id }
       `,
+      // The re-bind is a reference share (a plain struct is a mutable
+      // reference type), but with NO field write through either endpoint
+      // anywhere, copy and share answer every read identically — the
+      // dissolution is exact and stays. The moment either endpoint writes
+      // a field, the next pin's refusal takes over (the run-law suite pins
+      // the share's observability at every opt level).
       expect: { main: 0 },
+    },
+    {
+      name: "a whole-struct re-bind with a field write through an endpoint keeps the heap path",
+      source: `
+        struct Node { id: i32 }
+        fn main() -> i32 {
+          let p = Node { id: 3 };
+          let mut q = p;
+          q.id = 9;
+          q.id
+        }
+      `,
+      // The share law's fact: a plain struct is a mutable reference type,
+      // so `let mut q = p` shares p's object and the field write through q
+      // must stay visible through p. Two slot homes cannot share, so the
+      // write-bearing re-bind refuses promotion — the source keeps its
+      // heap handle and rc-insert's dup carries the share. (The former
+      // whole-value move dissolved both endpoints unconditionally, hid the
+      // write from p, and printed 1 where --opt none prints 9 — the
+      // differential divergence this refusal cures.)
+      expect: { main: 1 },
+    },
+    {
+      name: "a whole-struct re-bind with a field write through the SOURCE keeps the heap path",
+      source: `
+        struct Node { id: i32 }
+        fn main() -> i32 {
+          let mut p = Node { id: 3 };
+          let q = p;
+          p.id = 9;
+          q.id
+        }
+      `,
+      // The share's other face: the write goes through the original name
+      // and the alias must read it. Same refusal, same reason.
+      expect: { main: 1 },
     },
     {
       name: "a mut-method receiver keeps the heap path",
@@ -496,7 +546,7 @@ describe("escape promotion: the widening shapes fire", () => {
     assert.equal(liveObjects, 0);
   });
 
-  it("the promoted whole-value move answers the moved values leak-free", async () => {
+  it("the re-bind chain answers the shared values leak-free (the reference share)", async () => {
     const { ret, liveObjects } = await runMain(`
       struct Node { id: i32, weight: i32 }
       fn main() -> i32 {
@@ -506,8 +556,74 @@ describe("escape promotion: the widening shapes fire", () => {
         r.id * 10 + r.weight
       }
     `);
-    assert.equal(ret, 34, "the move chain copies every field slot exactly");
+    // The chain is write-free, so the share law's fact holds and the move
+    // dissolves exactly as before — `q` and `r` read the field slots
+    // copied at their re-binds, values identical to the share's — and the
+    // run stays leak-free (`__rho_live_objects` counts no container: it
+    // never existed).
+    assert.equal(ret, 34, "the re-bind chain reads the shared fields exactly");
     assert.equal(liveObjects, 0);
+  });
+
+  it("a write through the re-bound alias is visible through the source at every opt level", async () => {
+    // The reference-share law (spec/reference/types.md): a plain struct is
+    // a mutable reference type, so `let c = b` shares the handle and a
+    // field write through either name is visible through the other. The
+    // escape pass's former whole-value move dissolved a literal-born
+    // source into frame slots and copied the fields at the re-bind —
+    // value semantics — so this program printed 1 at --opt size/speed and
+    // 99 at --opt none (the divergence the differential wave caught; the
+    // standing corpus carries no write-bearing re-bind, which is why it
+    // stayed silent). The cure refuses the re-bind's source: both names
+    // keep the heap handle and every level answers 99, exactly as a call
+    // birth always has (the second program is that control). One law,
+    // three levels, identical bytes.
+    const literalBirth = `
+      struct Box { v: i32 }
+      fn main() {
+        let b = Box { v: 1 };
+        let mut c = b;
+        c.v = 99;
+        println("b.v: \${b.v}");
+      }
+    `;
+    const callBirth = `
+      struct Box { v: i32 }
+      fn mk(n: i32) -> Box { Box { v: n } }
+      fn main() {
+        let b = mk(1);
+        let mut c = b;
+        c.v = 99;
+        println("b.v: \${b.v}");
+      }
+    `;
+    for (const opt of ["none", "size", "speed"] as const) {
+      const literal = await runMain(literalBirth, { opt });
+      assert.equal(literal.out, "b.v: 99\n", `literal birth at --opt ${opt} reads the shared write`);
+      assert.equal(literal.liveObjects, 0);
+      const call = await runMain(callBirth, { opt });
+      assert.equal(call.out, "b.v: 99\n", `call birth at --opt ${opt} reads the shared write`);
+      assert.equal(call.liveObjects, 0);
+    }
+  });
+
+  it("a write through the source after the re-bind is visible through the alias at every opt level", async () => {
+    // The share's other face: the write goes through the ORIGINAL name and
+    // the alias reads it. The same dissolution hid this direction too.
+    const source = `
+      struct Box { v: i32 }
+      fn main() {
+        let mut b = Box { v: 1 };
+        let c = b;
+        b.v = 42;
+        println("c.v: \${c.v}");
+      }
+    `;
+    for (const opt of ["none", "size", "speed"] as const) {
+      const run = await runMain(source, { opt });
+      assert.equal(run.out, "c.v: 42\n", `--opt ${opt} reads the write through the alias`);
+      assert.equal(run.liveObjects, 0);
+    }
   });
 
   it("the promoted branch-select merge answers both arms leak-free", async () => {
