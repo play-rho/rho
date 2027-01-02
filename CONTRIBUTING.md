@@ -38,8 +38,6 @@ website locally, run `pnpm --filter @play-rho/site build`, then
 - `spec/` — language charter, overview, reference and internal design notes.
 - `docs/` — release gates, generated error and status indexes, host and
   engine matrices.
-- `todo.md` — the implementation work list. Items leave the file when their
-  acceptance is met; they are never recorded as completed prose.
 
 ## Contribution rules
 

@@ -23,9 +23,9 @@
  *    name what the code refuses and stay out of the census; so do the
  *    narration words (`previously`, `used to`, `no longer`, `today`) —
  *    those are swept by reading, not by this file.
- *  - The working list (`todo.md`) and the changelog (`CHANGELOG.md`) are
- *    outside the scope by construction: the working list is the source of
- *    the `item <number>` vocabulary, and the changelog narrates releases.
+ *  - The changelog (`CHANGELOG.md`) is outside the scope by construction:
+ *    it narrates releases, and the release history may cite the work an
+ *    item of vocabulary names without itself being scanned text.
  *  - This file is outside the scan: its header has to spell the patterns
  *    it enforces. The same reason spares `tools/prose-audit.test.mjs`
  *    (its self-test seeds violations, so its cases spell the patterns to
@@ -91,9 +91,7 @@ const SKIP_FILES = new Set([
   // comment dispositions, the test-gap audit — revoiced at their sites)
   // or with the records themselves retired (the acceptance ledger, the
   // examples audit, the dead-file sweep) — the exemption belongs to the
-  // vocabulary a record still carries, never to its name. The working
-  // list itself stays outside the scan by construction for the same
-  // reason.
+  // vocabulary a record still carries, never to its name.
   join(REPO, "docs", "RELEASE-READINESS.md"),
   // The owner-decision ledger is the legacy sweep's decision record: its
   // marker census names the shouters it recommends banning, so the note

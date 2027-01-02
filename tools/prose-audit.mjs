@@ -21,7 +21,7 @@
  *   `scaffold*Files` functions in `packages/cli/src/manifest.ts`).
  *
  * Explicitly out of scope — the internal registers: `spec/` (including
- * `spec/internals/`), `lab/` (including `lab/notes/`), `todo.md`,
+ * `spec/internals/`), `lab/` (including `lab/notes/`),
  * `CHANGELOG.md`, the design and release documents. Internal design
  * records are never rewritten to satisfy this audit. Source-file comments
  * are out of THIS scope and under their own (`auditSourceComments`,

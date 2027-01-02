@@ -308,7 +308,7 @@ boundary in both directions — host functions in, handles and workers out;
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md): how to build the tree, the
 repository layout, test commands, and the rules for examples, docs and
-tests. The working list is [todo.md](todo.md); the long-term direction is in
+tests. The long-term direction is in
 [spec/roadmap.md](spec/roadmap.md) and [spec/charter.md](spec/charter.md).
 
 ## License
