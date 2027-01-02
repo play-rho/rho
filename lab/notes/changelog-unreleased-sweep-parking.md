@@ -9,17 +9,26 @@ one request-line item that never matched a commit.
 
 ## Uncertain — no entry written
 
-- **The "threads profile routing fix" named by the sweep request.** No
-  merge or commit since the fork matches that description. Nearest
-  candidates, none of which is a user-visible routing fix: the
-  range-parallel arms' measured threshold crossings (elementwise 131072,
-  reduction 98304, matmul 2304 output cells) — a documented law already
-  stated in the 0.1.0 threads bullet, not a fix; the threads proofs'
-  manifest installing its declared dependency routes (test-only); the
-  package catalog keeping one row per package with disk-exact modules and
-  the audio→ndarray route (a catalog-row cure, not threads). If a real
-  threads profile routing defect exists, it predates the fork or lives
-  under a description none of these merges uses.
+- **DECISION REQUESTED at the fold — the "threads profile routing fix"
+  the sweep request named.** No merge in the sweep range matches the
+  description (re-verified through the eighth sweep's range and the
+  fold-preparation merge's own read, 2027-01-01): the tree's
+  threads-surface landings are the range-parallel arms' measured
+  threshold crossings (a documented law the 0.1.0 threads bullet
+  already states), the threads proofs' manifest installing its declared
+  dependency routes (test-only) and the package catalog's
+  audio→ndarray route (a catalog-row cure) — none a user-visible
+  routing fix. The owner picks one at the fold: (a) the request
+  mis-named one of these documented landings — the entry dies with this
+  note, no bullet and no follow-up; or (b) it names a live defect no
+  commit carries — file it as a finding for the threads surface's next
+  owner (by this evidence it predates the fork or rides a description
+  no merge uses). Recommendation: (a). The shipped threads surface
+  carries the section-20 law's wired threshold and bit-for-bit answers
+  as generated, drift-pinned README tables, the final matrix take's
+  threads triples render green, and no refusal, diagnostic or mis-route
+  on the tip answers to the description — the tree names nothing
+  broken.
 
 ## Deliberately not duplicated in [Unreleased]
 
@@ -544,3 +553,13 @@ What stayed out, and why — the three direct commits:
   entered cures — no entry — but the debt stands recorded here because
   the sweep's read found the row red on the tip, and the owning wave or
   the cut's driver takes it before the batch runs green again.
+
+  Answered since (read 2027-01-02): the debt is paid on master — the
+  landing wave's drift batch re-took the fixture on the
+  whole-round-hull tree (75 hashes re-recorded through `node
+  tools/byteidentity.mjs --write`, the fresh faces equal to the failing
+  run's actuals, determinism intact; commit `2226fcdac`), and the
+  parking lane's own base verifies the leg green (`node --test
+  tools/byteidentity.test.mjs`: 4 pass / 0 fail under the
+  memory-bounded runner). The cut's step-8 clause reads green as
+  written; the debt is closed here.

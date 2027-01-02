@@ -314,20 +314,47 @@ names its command and budget, and the cut runs every row for real.
 
 ## 3. Open questions for the owner
 
-1. Step 1's shape: mark-and-keep or fold-forward for the optimizer
-   record (and the same answer trims or keeps the numerics record's dated
-   decision section).
-2. Step 5: the exact stamp date, and whether `spec/versions.md`'s semver
-   chapter stays as the project's own forward policy (the survey's
-   question — it states how future releases classify changes; the
-   no-compatibility-owed law does not force its removal).
-3. Step 6: the optimizer record's A/B faces die only under fold-forward;
-   confirm the choice covers them.
-4. Step 7: the fuzz campaign note died in the 2026-12-31 wave-1 cleanup
-   (the gate's `fuzz` row re-runs a short confirmation at the cut, the
-   recorded default); the remaining half of the question is whether the
-   sweep parking note's unanswered threads-profile entry records a real
-   defect or dies with the fold.
-5. The quiet-walls take (the ledger's owner-resource row): before the cut
-   or after — it decides whether
-   `lab/notes/walls-retake-2026-12-26-partial.md` dies in the wave.
+Answered since the plan was written (re-entered 2027-01-02, the parking
+lane's sweep), recorded here so the fold day does not re-ask them:
+
+- The step-1 shape: fold-forward. The optimizer record folds forward to
+  the standing fact (merge `b4be76890`: Decision 2 retitled to the
+  one-pipeline law, the pin test's heading list moved in the same
+  commit, the numeric-surface decision's law stated without the
+  classed-then-superseded bookkeeping), and the numerics record rides
+  the same answer through its own supersedes chain (the final take's
+  header names the landing take it replaces — no dated decision section
+  is left for an owner to trim).
+- Step 6's records: the deletion the old question 3 guarded has already
+  executed — every record it named (`oir-baseline-2026-12-30.json`, the
+  `oir-parity` 2026-12-30/31 faces, the two `oir-nonebytes` records) is
+  absent from the tree; the supersession headers the re-record wave
+  pinned stand in their place.
+- The stamp date: staged. The changelog fold prepared
+  `[0.1.0] - 2027-01-02` (merge `74b7130ed`, the site's changelog pins
+  re-keyed in the same merge); the fold day stamps it or moves it once.
+
+Still open:
+
+1. Whether `spec/versions.md`'s semver chapter stays as the project's
+   own forward policy (the survey's question — it states how future
+   releases classify changes; the no-compatibility-owed law does not
+   force its removal).
+2. The sweep parking note's threads-profile entry — the note carries it
+   as a decision request with the two options and the recommendation;
+   the owner answers it at the fold, in the same commit that spends this
+   note's other parked decisions.
+3. The quiet-walls take (the ledger's owner-resource row): before the
+   cut or after — it decides whether
+   `lab/notes/walls-retake-2026-12-26-partial.md` dies in the wave. The
+   stale-set machinery is wired on the quietwalls worktree (the ledger's
+   currency block with its committed stale set, the re-take harness's
+   currency legs beside it); the quiet window itself is that lane's to
+   take, never this one's.
+4. The CONTRIBUTING pack-recipe sentence (the release-prep note's gap
+   6, the owner-decision ledger's second promised call): whether
+   CONTRIBUTING carries the sentence naming the pack gate as the
+   full-catalog verification beside the tarball recipe as the
+   human-visible rehearsal. Its sibling call (the stamp file list) is
+   already answered on master (`docs/release-gates.md`'s file-list
+   section); this one has no home yet, so the answer lands here.
