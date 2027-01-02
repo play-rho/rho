@@ -143,7 +143,7 @@ export const KERNELS_ABSENCES = {
   "kernels/gemm": {
     ops: ["matmulSharedThreshold", "matmulSharedRowsF64", "matmulSharedRowsF32"],
     reason:
-      "the row-split matmul variants join the threads rows when the arms land (the shared GEMM rows matmulSharedF64/F32 are table-threads.mjs's pending rows), and matmulSharedThreshold is the threshold query, never a timed operation",
+      "the row-split matmul variants join the threads rows when their arms land (the shared GEMM rows matmulSharedF64/F32 are table-threads.mjs's measured rows), and matmulSharedThreshold is the threshold query, never a timed operation",
   },
   "kernels/protocol": {
     ops: ["tagName"],
@@ -159,7 +159,7 @@ export const KERNELS_ABSENCES = {
       "loadI64x2", "storeI64x2", "loadI16x8", "storeI16x8", "loadI8x16", "storeI8x16", "spanView",
     ],
     reason:
-      "the arena accessors, the typed scalar loads/stores and the lane-window loads/stores over shared spans — the threads path's building blocks; they ride the threads arms' rows (and the threads-arms harness's legs) when the arms land, never as standalone census rows: a lane load in isolation measures nothing the arms' own legs don't already name",
+      "the arena accessors, the typed scalar loads/stores and the lane-window loads/stores over shared spans — the threads path's building blocks; they ride the threads arms' measured rows (and the threads-arms harness's legs), never as standalone census rows: a lane load in isolation measures nothing the arms' own legs don't already name",
   },
 };
 

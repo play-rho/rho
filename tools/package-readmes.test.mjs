@@ -1337,6 +1337,7 @@ describe("the @rho-libs package READMEs: the examples compile, run and print wha
       stdout: "120.0 300.0\n19.0 22.0 43.0 50.0\n",
     },
     { pkg: "rho-libs/decimal", marker: 'decimal.fromString("1.005")', stdout: "0.3\n1.01\n" },
+    { pkg: "rho-libs/tensors", marker: "tensors.writeTensor[f64](a)", stdout: "4 cells, 144 bytes\n" },
     { pkg: "rho-libs/ndarray", marker: "array.fromElements([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])", stdout: "[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]\n9.0 6\n[1.0, 2.0, 3.0, 4.0, 5.0, 9.0] 1\n" },
     { pkg: "rho-libs/ndarray", marker: "numeric.matmul(a, b)", stdout: "[[70.0, 100.0], [150.0, 220.0]]\n[40.0, 60.0] 2\n10.0\n" },
     { pkg: "rho-libs/ndarray", marker: "anyarray.asArray[i32](e)", stdout: "i32[2, 2] tag 7\n3\nrefused\n" },
