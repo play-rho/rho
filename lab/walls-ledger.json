@@ -1,5 +1,5 @@
 {
-  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes \u2014 date, machine, method, gate, kernels.<name>.best_ms \u2014 with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) \u2014 the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick.",
+  "description": "The walls ledger: every lab/results record that carries measured wall-clock timings, the harness each rides, and how the quiet re-take (lab/walls-retake.mjs) refreshes it. The harness family spans the lab scripts and the CLI's `rho bench` (its `--json` record carries the same block shapes \u2014 date, machine, method, gate, kernels.<name>.best_ms \u2014 with the run's calibration and load named; `rho bench --baseline <record>` reads that shape and the lab kernel records' kernels.<name>.rho_ms back as its per-commit baseline). A rho bench record committed under lab/results/ needs its row here like any other member of the family. Records without measured timings (instruction-count censuses, footprint tables) carry rows too, so the classifier's agreement is checkable. Refreshed records are written under lab/results/walls-retake/ beside a <name>.quiet.json sidecar (takenAt, calibration, loadavg, engine versions) \u2014 the sidecar a rho bench baseline's provenance check looks for beside any record; the original loaded-era records are never overwritten. Era sides marked with a commit are built in detached worktrees (the lab/strascii-ab.mjs recipe: worktree add --detach, node_modules symlinked, pnpm --filter @play-rho/compiler build) and run with the current tree's harness overlaid so every column rides one yardstick. The rows' currency is machine-checked: a retake row whose named inputs \u2014 its harness, the same-side import closure, the kernel-convention programs, its own retake.inputs naming \u2014 read different bytes at its capture anchor (the row's capture block, the record's 40-hex tree slot, or the record's landing commit) than at the working tree reads STALE until re-taken, and the committed currency block below must name exactly the stale set the tree recomputes (tools/walls-retake.test.mjs reds on any unnamed drift).",
   "rows": [
     {
       "record": "baseline.json",
@@ -125,6 +125,14 @@
       "harness": "lab/rcvlen-ab.mjs",
       "engines": "rho on V8 (interleaved), wasmtime spawns best-of-5 with the null-kernel floor, compile-time medians",
       "retake": {
+        "inputs": [
+          "examples/",
+          "lab/kernels/",
+          "lab/kernels/bench/",
+          "lab/iterlazy/",
+          "lab/strhash/",
+          "packages/std/src/"
+        ],
         "command": [
           "node",
           "lab/rcvlen-ab.mjs",
@@ -964,6 +972,11 @@
       "harness": "lab/tierbudget.mjs",
       "engines": "rho on V8 (in-process per-batch series via std/clock; --trace-wasm-compilation-times events) and wasmtime 40.0.0 (whole-spawn walls: `rho run --wasmtime` vs a direct `wasmtime run -O opt-level=0` of the same compiled bytes)",
       "retake": {
+        "inputs": [
+          "examples/",
+          "lab/kernels/",
+          "packages/std/src/"
+        ],
         "command": [
           "node",
           "lab/tierbudget.mjs",
@@ -1240,6 +1253,12 @@
       "harness": "lab/widenings-ab.mjs",
       "engines": "rho on V8 (both sides' kernels compiled by the era dists in one interleaved process, best-of rounds, printed output asserted equal byte for byte), wasmtime 40.0.0 (min-of-5 spawns with the null-kernel floor), compile-time medians; every wall carries the before/after calibration and the 1-minute load average",
       "retake": {
+        "inputs": [
+          "examples/",
+          "lab/kernels/",
+          "lab/kernels/bench/",
+          "packages/std/src/"
+        ],
         "command": [
           "node",
           "lab/widenings-ab.mjs",
@@ -1466,6 +1485,9 @@
       "harness": "lab/selfhost-remeasure.mjs",
       "engines": "the TS lexer and the rho lexer kernel in one interleaved same-process run (V8); the fs kernel under both hosts (rho run's Node shim, wasmtime 40 native preview1); the stack shapes under V8 in-process and wasmtime spawn; the census kernels against the emitter's ByteWriter and a JS Map twin \u2014 all same-process or two-host, interleaved rounds, the calibration reading and 1-minute load samples in the record's loadContext",
       "retake": {
+        "inputs": [
+          "packages/std/src/"
+        ],
         "command": [
           "node",
           "lab/selfhost-remeasure.mjs",
@@ -1492,6 +1514,9 @@
       "harness": "lab/libbudget.mjs",
       "engines": "rho on V8 (Node), rho in headless Chrome (the site harness's browser), JavaScript twin on both",
       "retake": {
+        "inputs": [
+          "packages/runtime/src/"
+        ],
         "command": [
           "node",
           "lab/libbudget.mjs",
@@ -1632,6 +1657,9 @@
       "harness": "lab/perfhot-ab.mjs",
       "engines": "rho compiler A/B on V8 in one process (both sides' complete dist trees imported side by side; every corpus entry compiled plain and sourcemap-embedded through the shipped compile on both)",
       "retake": {
+        "inputs": [
+          "packages/std/src/"
+        ],
         "command": [
           "node",
           "lab/perfhot-ab.mjs",
@@ -2204,6 +2232,10 @@
       "harness": "lab/borrowparams-ab.mjs",
       "engines": "rho on V8, both sides of one compiler build interleaved through the pass's own off switch (compile(source, { readOnlyParamsOpt: false })); the committed run rode a saturated shared machine and the record's wall_status says pending-quiet \u2014 the within-record on/off ratio is the reading, the absolutes provisional",
       "retake": {
+        "inputs": [
+          "examples/",
+          "lab/kernels/"
+        ],
         "command": [
           "node",
           "lab/borrowparams-ab.mjs",
@@ -3719,6 +3751,76 @@
         ]
       },
       "note": "the three-floor cure A/B (storageConversion lane faces in kernels/convert.rho, the mixedFraction integer dot tile + float decodeRun routing in kernels/mixed.rho, and the ndarray matmul-f32 Slice-native vec tile behind MmVecRow in kernels/matmul.rho); --rev names the cure lane's branch point 8d9191a59, so the before era reads the pre-cure sources out of git exactly and the after era is the current tree; the record's residuals stay residual on a re-take (the encode rows' RTNE lane math, the float rows' decode+f32-tile floor vs the sub-1.0 bands, i8/i16's pack+extract overhead) and lab/kernels.fft-f64 is deliberately untouched — its acceleration floor is a promise miss filed vectorizer-refusal, and a landed scalar->SIMD arm under the 2.5x bar would unfile it"
+
     }
-  ]
+  ],
+  "currency": {
+    "law": "the re-take trigger machine-checked (lab/notes/wall-measurement-recipe.md): a retake row whose named inputs' bytes differ from its capture anchor's reads STALE until re-taken; the lawful cure is the quiet re-take plus a fresh capture block, never a stamp edit; a legitimate change moves this block in the same commit",
+    "recordedAt": "2027-01-02",
+    "tree": "b1e4c175abf30734de286a8c21131fcdd51892c5",
+    "stale": [
+      "access-hoist.json",
+      "arrayops-gelu-ab.json",
+      "baseline.json",
+      "borrowparams-ab.json",
+      "bounds-elision-after.json",
+      "bounds-elision-before.json",
+      "boundswalk-ab.json",
+      "byte-pack-before.json",
+      "compute-baseline.json",
+      "const-use-after.json",
+      "const-use-before.json",
+      "crc32-pack.json",
+      "devirt-kernels.json",
+      "diffmatrix-2026-12-30.json",
+      "engine-startup.json",
+      "escape-stack-enum.json",
+      "funcref-node.json",
+      "funcref-wasmtime.json",
+      "i64-div-strength.json",
+      "incrdirty.json",
+      "incremental-dirty.json",
+      "incremental-scaling.json",
+      "interdevirt-trio.json",
+      "iter-lazy-trio.json",
+      "jsonvalue-boundary.json",
+      "lcg-coalesce.json",
+      "libbudget.json",
+      "link-writer.json",
+      "linkbuf-ab.json",
+      "lsp-documents-prune.json",
+      "lsp-documents-rider.json",
+      "lsp-documents.json",
+      "memdiet-pool-ab.json",
+      "method-scan.json",
+      "mlaudit-softmax-ab.json",
+      "perf-floors-2027-01-01.json",
+      "perffollow-gemmi8-boundstax-ab.json",
+      "perfhot-four.json",
+      "perfmem-compile-rss.json",
+      "perfmem-heapprofile.json",
+      "rcalloc-jumptable-ab.json",
+      "rcborrow.json",
+      "rcidx-ab.json",
+      "rcvlen-dup-temp.json",
+      "registry-intern-scale.json",
+      "relaxsimd.json",
+      "rtperf-runpath.json",
+      "selfhost-remeasure.json",
+      "strength-reduction.json",
+      "strhash.json",
+      "tierbudget.json",
+      "unroll-after.json",
+      "unroll-before.json",
+      "unswitch.json",
+      "vec-offset.json",
+      "vec-widened.json",
+      "vtable-share.json",
+      "walls-retake-2026-12-25.json",
+      "walls-retake.json",
+      "wasmopt.json",
+      "widenings.json"
+    ]
+  }
 }
+
