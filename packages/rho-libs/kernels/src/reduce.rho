@@ -121,6 +121,69 @@ fn isNanRedT[T: protocol.Dtype](v: T.Compute) -> bool {
 /// - never
 pub fn sum[T: protocol.Dtype](a: Slice[T.Store]) -> Result[T.Compute, vector.KerErr] {
   let n = ops.unaryCells[T](a)?;
+  if n == 8 {
+    // The small-array selection: one block of eight, the lane schedule
+    // spelled out cell by cell — the same slot law the generic walk's
+    // main pass runs (flat cell c joins the accumulator slot c modulo
+    // the lane count; eight divides evenly under every lane count the
+    // protocol declares, so every cell is a main-region cell and the
+    // tail walk never engages), the same closing order, the same
+    // zero-seeded total. No block loop runs, so the scaffolding the
+    // generic walk carries (the block bounds, the clamp, the per-block
+    // accumulator resets) costs nothing here.
+    let lanes = T.Compute.LANES;
+    let mut a0 = T.Compute.widen(T.Compute.zero());
+    let mut a1 = T.Compute.widen(T.Compute.zero());
+    let mut a2 = T.Compute.widen(T.Compute.zero());
+    let mut a3 = T.Compute.widen(T.Compute.zero());
+    a0 = a0 + T.Compute.widen(T.loadScalar(a, 0));
+    let w1 = T.Compute.widen(T.loadScalar(a, 1));
+    if lanes == 1 {
+      a0 = a0 + w1;
+    } else {
+      a1 = a1 + w1;
+    }
+    let w2 = T.Compute.widen(T.loadScalar(a, 2));
+    if lanes == 4 {
+      a2 = a2 + w2;
+    } else {
+      a0 = a0 + w2;
+    }
+    let w3 = T.Compute.widen(T.loadScalar(a, 3));
+    if lanes == 4 {
+      a3 = a3 + w3;
+    } else if lanes == 2 {
+      a1 = a1 + w3;
+    } else {
+      a0 = a0 + w3;
+    }
+    a0 = a0 + T.Compute.widen(T.loadScalar(a, 4));
+    let w5 = T.Compute.widen(T.loadScalar(a, 5));
+    if lanes == 1 {
+      a0 = a0 + w5;
+    } else {
+      a1 = a1 + w5;
+    }
+    let w6 = T.Compute.widen(T.loadScalar(a, 6));
+    if lanes == 4 {
+      a2 = a2 + w6;
+    } else {
+      a0 = a0 + w6;
+    }
+    let w7 = T.Compute.widen(T.loadScalar(a, 7));
+    if lanes == 4 {
+      a3 = a3 + w7;
+    } else if lanes == 2 {
+      a1 = a1 + w7;
+    } else {
+      a0 = a0 + w7;
+    }
+    let mut block = a0 + a1;
+    if lanes == 4 {
+      block = a0 + a1 + (a2 + a3);
+    }
+    return Ok(T.Compute.truncate(T.Compute.widen(T.Compute.zero()) + block));
+  }
   let lanes = T.Compute.LANES;
   let mut total = T.Compute.widen(T.Compute.zero());
   let mut bs = 0;

@@ -205,8 +205,30 @@ pub fn copyInto(mut dst: Bytes, src: Slice[byte]) -> Result[unit, vector.KerErr]
   if dst.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, dst.len()));
   }
-  copyCore(dst, src, n);
+  if n == 8 {
+    // The small-array selection: the whole copy is one contiguous
+    // eight-byte move through the canonical counting walk, so the
+    // compiler's bulk-copy lowering can answer it with the same one
+    // `memory.copy` the plain in-driver loop earns — the window walk's
+    // guard and tail machinery would cost more than the move itself.
+    // The checks above proved the eight bytes exist on both sides, and
+    // the walk moves the same bytes in the same order the generic arm
+    // moves them.
+    copyTiny8(dst, src);
+  } else {
+    copyCore(dst, src, n);
+  }
   Ok(())
+}
+
+// The small-array arm behind `copyInto`'s size selection (the selection's
+// comment above spells the law).
+fn copyTiny8(mut dst: Bytes, src: Slice[byte]) -> unit {
+  let mut i = 0;
+  while i < 8 {
+    dst[i] = src[i];
+    i += 1;
+  }
 }
 
 // The two arms behind `copyInto`. The window loads read `src[x .. x + 16]`
@@ -307,8 +329,35 @@ pub fn addInto(mut cur: Bytes, prev: Bytes) -> Result[unit, vector.KerErr] {
   if prev.len() != n {
     return Err(vector.KerErr.LengthMismatch(n, prev.len()));
   }
-  addCore(cur, prev, n);
+  if n == 8 {
+    // The small-array selection: the eight bytes answer through the tiny
+    // arm below — direct per-byte adds, no loop machinery. The same
+    // mod-256 add the SWAR walk and the scalar loop land, the same
+    // order. The checks above proved the eight bytes exist in both rows,
+    // so every access carries the unchecked hatch's proof (out of range
+    // is undefined exactly where the wrapper checked the range); the
+    // checked spellings' trap scaffolding would cost more than the
+    // adds. The wrapper folds into the caller and the tiny arm stays the
+    // one real call — the measured cheapest of the shapes (the ladder
+    // lives in lab/smallarray-decompose.mjs).
+    addTiny8(cur, prev);
+  } else {
+    addCore(cur, prev, n);
+  }
   Ok(())
+}
+
+// The small-array arm behind `addInto`'s size selection (the selection's
+// comment above spells the shape law).
+fn addTiny8(mut cur: Bytes, prev: Bytes) -> unit {
+  cur.setUnchecked(0, cur.getUnchecked(0) + prev.getUnchecked(0));
+  cur.setUnchecked(1, cur.getUnchecked(1) + prev.getUnchecked(1));
+  cur.setUnchecked(2, cur.getUnchecked(2) + prev.getUnchecked(2));
+  cur.setUnchecked(3, cur.getUnchecked(3) + prev.getUnchecked(3));
+  cur.setUnchecked(4, cur.getUnchecked(4) + prev.getUnchecked(4));
+  cur.setUnchecked(5, cur.getUnchecked(5) + prev.getUnchecked(5));
+  cur.setUnchecked(6, cur.getUnchecked(6) + prev.getUnchecked(6));
+  cur.setUnchecked(7, cur.getUnchecked(7) + prev.getUnchecked(7));
 }
 
 // The two arms behind `addInto`: the SWAR window walk under a simd build,
