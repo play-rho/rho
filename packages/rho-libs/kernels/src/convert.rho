@@ -29,9 +29,12 @@
 /// every format through both arms to the same bits. The buffer kernels'
 /// walks are declared twice on that law: the `#[cfg(simd)]` arm moves
 /// eight cells per step through the `*Lanes` kernels on the half-float
-/// rows (two gathers and two lane chains per step — the `Slice[f16]`/
+/// decode rows (two gathers and two lane chains per step — the
+/// `Slice[f16]`/
 /// `Slice[bf16]` carriers admit no window doors, so the narrow sides
-/// stay per cell) and sixteen bytes per step on the byte rows (the byte
+/// stay per cell), sixteen cells per step on the half-float encode rows
+/// (four window loads and four lane chains, the narrow stores per cell)
+/// and sixteen bytes per step on the byte rows (the byte
 /// view's own window loads, the extends and saturating narrows, the
 /// order-restoring shuffles), while the `#[cfg(not(simd))]` arm is the
 /// scalar walk the `features = []` build answers with — the cells
@@ -410,36 +413,45 @@ pub fn decodeF16Lanes(h: I32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn encodeF16Lanes(v: F32x4) -> I32x4 {
   let x = v.bits().asI32x4();
-  let sign16 = x.shrU(16).and(I32x4.splat(0x8000));
   let abs = x.and(I32x4.splat(0x7FFFFFFF));
   let exp = abs.shrU(23);
   let mant = abs.and(I32x4.splat(0x7FFFFF));
   let mantNz = mant.ne(I32x4.splat(0));
-  let sp = sign16.or(I32x4.splat(0x7E00)).select(sign16.or(I32x4.splat(0x7C00)), mantNz);
-  let e16 = exp - I32x4.splat(112);
-  let m = mant.or(I32x4.splat(0x800000));
-  let sh13 = m.shrU(13);
-  let m2 = m + I32x4.splat(0x0FFF) + sh13.and(I32x4.splat(1));
-  let mant16 = m2.shrU(13);
-  let e16c = e16 + mant16.shrU(11);
-  let norm = sign16.or(e16c.shl(10)).or(mant16.and(I32x4.splat(0x3FF)));
+  let sp = I32x4.splat(0x7E00).select(I32x4.splat(0x7C00), mantNz);
+  // the normals: round the 13 dropped mantissa bits in the integer word
+  // (the +0x0FFF + dropped-bit-lsb add is nearest, ties to even — the
+  // lsb of the retained field IS the dropped cut's bit 13) and the carry
+  // lands in the exponent field of the shifted word by plain addition:
+  // rounded = (exp<<10 | man10) with the full-subnormal carry already
+  // folded, so the re-bias is one subtract of 112 << 10 — the same bits
+  // the scalar's shift-and-round-up spells, mantissa carry included.
+  let lsb = x.shrU(13).and(I32x4.splat(1));
+  let rounded = abs.add(I32x4.splat(0x0FFF)).add(lsb).shrU(13);
+  let norm = rounded.sub(I32x4.splat(0x1C000));
   // the subnormal band: the scaled significand m * 2^(exp-126) is exact
   // in f32 (its bits are the exponent field (exp + 24) << 23 over the
   // mantissa field), and adding 1.5 * 2^23 and subtracting it back rounds
   // to the integer frac16 at one ulp — nearest, ties to even, the scalar
   // shift-and-round-up's own law; a full subnormal carries into the
-  // smallest normal through the plain or, the scalar's shape
+  // smallest normal through the final or, the scalar's shape
   let y = (exp + I32x4.splat(24)).shl(23).or(mant).bits().asF32x4();
   let c = F32x4.splat(12582912.0);
   let frac16 = I32x4.truncSatF32x4S(y + c - c);
-  let sub = sign16.or(frac16);
-  let ovf = exp.geU(I32x4.splat(143)).and(exp.leU(I32x4.splat(254)));
-  let isNorm = exp.geU(I32x4.splat(113)).and(exp.leU(I32x4.splat(142)));
-  let isSubB = exp.geU(I32x4.splat(102)).and(exp.leU(I32x4.splat(112)));
-  let a1 = norm.select(sign16, isNorm);
-  let a2 = sub.select(a1, isSubB);
-  let a3 = sign16.or(I32x4.splat(0x7C00)).select(a2, ovf);
-  return sp.select(a3, exp.eq(I32x4.splat(255)));
+  // the bands as unsigned ranges: (exp - lo) <=U (hi - lo) is one sub
+  // and one compare where the lo's sign-lanes wrap above every hi
+  let isNorm = exp.sub(I32x4.splat(113)).leU(I32x4.splat(29));
+  let isSubB = exp.sub(I32x4.splat(102)).leU(I32x4.splat(10));
+  // overflow is exp >= 143 — one compare, the infinity answer folding
+  // the exponent-255 lanes in (sp's select below re-answers them per the
+  // mantissa: the NaN patterns to the canonical quiet NaN, the true
+  // infinity to itself)
+  let ovf = exp.geU(I32x4.splat(143));
+  let b1 = norm.select(I32x4.splat(0), isNorm);
+  let b2 = frac16.select(b1, isSubB);
+  let b3 = I32x4.splat(0x7C00).select(b2, ovf);
+  let b4 = sp.select(b3, exp.eq(I32x4.splat(255)));
+  let sign16 = x.shrU(16).and(I32x4.splat(0x8000));
+  return sign16.or(b4);
 }
 
 /// Widen one stored `bf16` lane group to its exact `f32` values: lane k of
@@ -509,9 +521,10 @@ pub fn encodeBf16Lanes(v: F32x4) -> I32x4 {
   let shifted = x.shrU(16);
   let sign16 = shifted.and(I32x4.splat(0x8000));
   let nanPat = sign16.or(I32x4.splat(0x7FC0));
-  let isTrueInf = abs.eq(I32x4.splat(0x7F800000)).and(
-    x.and(I32x4.splat(0x7FFF)).eq(I32x4.splat(0)),
-  );
+  // the true infinity test needs no second conjunct: abs == 0x7F800000
+  // already forces the whole mantissa field (the low bits included) to
+  // zero, which is the dropped `x & 0x7FFF == 0` check's own answer
+  let isTrueInf = abs.eq(I32x4.splat(0x7F800000));
   let sp = shifted.select(nanPat, isTrueInf);
   let lsb = shifted.and(I32x4.splat(1));
   let rounded = x + I32x4.splat(0x7FFF) + lsb;
@@ -587,23 +600,24 @@ pub fn decodeF8e4m3Lanes(b: I32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn encodeF8e4m3Lanes(v: F32x4) -> I32x4 {
   let x = v.bits().asI32x4();
-  let sign = x.shrU(31).and(I32x4.splat(1));
+  let signHi = x.and(I32x4.splat(0x80000000u32 as i32));
   let abs = x.and(I32x4.splat(0x7FFFFFFF));
   let exp = abs.shrU(23);
   let mant = abs.and(I32x4.splat(0x7FFFFF));
   // the normal band exp >= 121 (the exp == 255 specials fold into its
-  // overflow answer, the canonical NaN 0x7F — the scalar's own shape)
-  let q = mant.shrU(20);
-  let rem = mant.and(I32x4.splat(0xFFFFF));
-  let roundUp = rem.gtU(I32x4.splat(0x80000)).or(
-    rem.eq(I32x4.splat(0x80000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))),
-  );
-  let q3 = q + roundUp.and(I32x4.splat(1));
-  let carry = q3.eq(I32x4.splat(8));
-  let q3c = I32x4.splat(0).select(q3, carry);
-  let e4 = exp - I32x4.splat(120) + carry.and(I32x4.splat(1));
-  let ovfN = e4.gtU(I32x4.splat(15)).or(e4.eq(I32x4.splat(15)).and(q3c.eq(I32x4.splat(7))));
-  let normAns = I32x4.splat(0x7F).select(e4.shl(3).or(q3c), ovfN);
+  // clamp answer, the canonical NaN 0x7F — the scalar's own shape): the
+  // 20 dropped mantissa bits round in the integer word (the +0x7FFFF +
+  // retained-lsb add is nearest, ties to even) and the answer is one
+  // integer, (exp - 120) << 3 + q3r, where the rounding carry rides the
+  // plain addition (q3r == 8 lands in the exponent field as e4 + 1 with
+  // the low field zero — the scalar's carry spell). Every overflow shape
+  // is one clamp: exp >= 136 and the exp == 255 lanes read pat >= 128,
+  // and the exp == 135 full-round edge answers pat == 127 == 0x7F, the
+  // canonical NaN, with no extra compare.
+  let tie = mant.shrU(20).and(I32x4.splat(1));
+  let q3r = mant.add(I32x4.splat(0x7FFFF)).add(tie).shrU(20);
+  let patN = exp.sub(I32x4.splat(120)).shl(3).add(q3r);
+  let patC = patN.select(I32x4.splat(0x7F), patN.leU(I32x4.splat(127)));
   // the subnormal band 117..120: the scaled significand m * 2^(exp-141)
   // is exact in f32 (the exponent field (exp + 9) << 23 over the
   // mantissa field), and the add-trick rounds to the integer code the
@@ -612,10 +626,10 @@ pub fn encodeF8e4m3Lanes(v: F32x4) -> I32x4 {
   let y = (exp + I32x4.splat(9)).shl(23).or(mant).bits().asF32x4();
   let c = F32x4.splat(12582912.0);
   let qq = I32x4.truncSatF32x4S(y + c - c);
-  let subBand = exp.geU(I32x4.splat(117)).and(exp.leU(I32x4.splat(120)));
-  let a1 = normAns.select(I32x4.splat(0), exp.geU(I32x4.splat(121)));
+  let subBand = exp.sub(I32x4.splat(117)).leU(I32x4.splat(3));
+  let a1 = patC.select(I32x4.splat(0), exp.gtU(I32x4.splat(120)));
   let a2 = qq.select(a1, subBand);
-  return a2.or(sign.shl(7));
+  return a2.or(signHi.shrU(24));
 }
 
 /// Decode one stored `f8e5m2` lane group to its exact `f32` values: lane k
@@ -690,21 +704,23 @@ pub fn decodeF8e5m2Lanes(b: I32x4) -> F32x4 {
 #[cfg(simd)]
 pub fn encodeF8e5m2Lanes(v: F32x4) -> I32x4 {
   let x = v.bits().asI32x4();
-  let sign = x.shrU(31).and(I32x4.splat(1));
+  let signHi = x.and(I32x4.splat(0x80000000u32 as i32));
   let abs = x.and(I32x4.splat(0x7FFFFFFF));
   let exp = abs.shrU(23);
   let mant = abs.and(I32x4.splat(0x7FFFFF));
-  let infNan = I32x4.splat(0x7E).select(I32x4.splat(0x7C), mant.ne(I32x4.splat(0)));
-  let q = mant.shrU(21);
-  let rem = mant.and(I32x4.splat(0x1FFFFF));
-  let roundUp = rem.gtU(I32x4.splat(0x100000)).or(
-    rem.eq(I32x4.splat(0x100000)).and(q.and(I32x4.splat(1)).eq(I32x4.splat(1))),
-  );
-  let q2 = q + roundUp.and(I32x4.splat(1));
-  let carry = q2.eq(I32x4.splat(4));
-  let q2c = I32x4.splat(0).select(q2, carry);
-  let e5 = exp - I32x4.splat(112) + carry.and(I32x4.splat(1));
-  let normAns = I32x4.splat(0x7C).select(e5.shl(2).or(q2c), e5.gtU(I32x4.splat(30)));
+  // the normal band exp >= 113: the 21 dropped mantissa bits round in
+  // the integer word (the +0x1FFFFF + retained-lsb add is nearest, ties
+  // to even) and the answer is one integer, (exp - 112) << 2 + q2r,
+  // where the rounding carry rides the plain addition (q2r == 4 lands in
+  // the exponent field as e5 + 1 with the low field zero — the scalar's
+  // carry spell). Every exponent overflow shape (e5 > 30, the exp == 255
+  // lanes) is one clamp at the max finite 0x7B's successor: the clamp
+  // answers the infinity 0x7C the scalar spells, and the mantissa-nonzero
+  // NaN lanes re-answer through the final select.
+  let tie = mant.shrU(21).and(I32x4.splat(1));
+  let q2r = mant.add(I32x4.splat(0xFFFFF)).add(tie).shrU(21);
+  let patN = exp.sub(I32x4.splat(112)).shl(2).add(q2r);
+  let patC = patN.select(I32x4.splat(0x7C), patN.leU(I32x4.splat(0x7B)));
   // the subnormal band 110..112: the scaled significand m * 2^(exp-134)
   // is exact in f32 (the exponent field (exp + 16) << 23 over the
   // mantissa field), and the add-trick rounds to the integer code the
@@ -712,11 +728,12 @@ pub fn encodeF8e5m2Lanes(v: F32x4) -> I32x4 {
   let y = (exp + I32x4.splat(16)).shl(23).or(mant).bits().asF32x4();
   let c = F32x4.splat(12582912.0);
   let qq = I32x4.truncSatF32x4S(y + c - c);
-  let subBand = exp.geU(I32x4.splat(110)).and(exp.leU(I32x4.splat(112)));
-  let a1 = normAns.select(I32x4.splat(0), exp.geU(I32x4.splat(113)));
+  let subBand = exp.sub(I32x4.splat(110)).leU(I32x4.splat(2));
+  let a1 = patC.select(I32x4.splat(0), exp.gtU(I32x4.splat(112)));
   let a2 = qq.select(a1, subBand);
+  let infNan = I32x4.splat(0x7E).select(I32x4.splat(0x7C), mant.ne(I32x4.splat(0)));
   let a3 = infNan.select(a2, exp.eq(I32x4.splat(255)));
-  return a3.or(sign.shl(7));
+  return a3.or(signHi.shrU(24));
 }
 
 // --------------------------------------------------- half float buffers --
@@ -764,8 +781,10 @@ pub fn f16ToF32Into(mut out: Slice[f32], src: Slice[f16]) -> Result[unit, vector
 // per iteration and the two lane-kernel chains (one per quad) interleave
 // in the engine's scheduler — the dependent select chains of one quad
 // overlap the other's, which is where the walk's throughput lives. The
-// `n % 8` cells in 4..7 ride the one-quad gather, the last `n % 4` the
-// scalar widening.
+// wider body was measured and declined (lab/results/storageroom-ab.json):
+// four serial insert-lane gathers in one iteration spill registers on
+// both engines and read far above this shape. The `n % 8` cells in 4..7
+// ride the one-quad gather, the last `n % 4` the scalar widening.
 #[cfg(simd)]
 fn f16ToF32Core(mut out: Slice[f32], src: Slice[f16]) -> unit {
   let n = src.len();
@@ -856,9 +875,9 @@ pub fn f16ToF32(src: Slice[f16]) -> Result[Array[f32], vector.KerErr] {
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks `F32x4` groups through
-///   `encodeF16Lanes` eight cells a step (two lane chains per step; the
-///   narrow cell stores stay per cell, the `Slice[f16]` carrier admits no
-///   window store; the scalar loop for the last `n % 4`); a
+///   `encodeF16Lanes` sixteen cells a step (four lane chains per step;
+///   the narrow cell stores stay per cell, the `Slice[f16]` carrier
+///   admits no window store; the scalar loop for the last `n % 4`); a
 ///   `features = []` build answers with the scalar loop alone. The cells
 ///   stored are identical under every build.
 ///
@@ -886,19 +905,21 @@ pub fn f32ToF16Into(mut out: Slice[f16], src: Slice[f32]) -> Result[unit, vector
 // The two arms behind `f32ToF16Into`: the f32 lane group rounded through
 // `encodeF16Lanes` under a simd build, the scalar rounding loop under
 // `features = []`. Private; the cells stored are identical. The simd
-// walk moves eight cells a step: two f32 window loads and two lane-kernel
-// chains per iteration (the two rounding chains interleave in the
-// engine's scheduler), the four lane extracts and narrow cell stores per
-// group — the `Slice[f16]` carrier admits no window store (the slice
-// element view answers only its own family's windows), so the narrow
-// stores stay per cell.
+// walk moves sixteen cells a step: four f32 window loads and four
+// lane-kernel chains per iteration (the four rounding chains interleave
+// in the engine's scheduler), the sixteen lane extracts and narrow cell
+// stores per group — the `Slice[f16]` carrier admits no window store
+// (the slice element view answers only its own family's windows), so
+// the narrow stores stay per cell.
 #[cfg(simd)]
 fn f32ToF16Core(mut out: Slice[f16], src: Slice[f32]) -> unit {
   let n = src.len();
   let mut i = 0;
-  while i + 8 <= n {
+  while i + 16 <= n {
     let p0 = encodeF16Lanes(src.loadF32x4Unchecked(i));
     let p1 = encodeF16Lanes(src.loadF32x4Unchecked(i + 4));
+    let p2 = encodeF16Lanes(src.loadF32x4Unchecked(i + 8));
+    let p3 = encodeF16Lanes(src.loadF32x4Unchecked(i + 12));
     out.setUnchecked(i, f16.fromBits(p0.lane(0)));
     out.setUnchecked(i + 1, f16.fromBits(p0.lane(1)));
     out.setUnchecked(i + 2, f16.fromBits(p0.lane(2)));
@@ -907,7 +928,15 @@ fn f32ToF16Core(mut out: Slice[f16], src: Slice[f32]) -> unit {
     out.setUnchecked(i + 5, f16.fromBits(p1.lane(1)));
     out.setUnchecked(i + 6, f16.fromBits(p1.lane(2)));
     out.setUnchecked(i + 7, f16.fromBits(p1.lane(3)));
-    i += 8;
+    out.setUnchecked(i + 8, f16.fromBits(p2.lane(0)));
+    out.setUnchecked(i + 9, f16.fromBits(p2.lane(1)));
+    out.setUnchecked(i + 10, f16.fromBits(p2.lane(2)));
+    out.setUnchecked(i + 11, f16.fromBits(p2.lane(3)));
+    out.setUnchecked(i + 12, f16.fromBits(p3.lane(0)));
+    out.setUnchecked(i + 13, f16.fromBits(p3.lane(1)));
+    out.setUnchecked(i + 14, f16.fromBits(p3.lane(2)));
+    out.setUnchecked(i + 15, f16.fromBits(p3.lane(3)));
+    i += 16;
   }
   while i + 4 <= n {
     let pats = encodeF16Lanes(src.loadF32x4Unchecked(i));
@@ -996,8 +1025,10 @@ pub fn bf16ToF32Into(mut out: Slice[f32], src: Slice[bf16]) -> Result[unit, vect
 // under `features = []`. Private; the cells converted are identical.
 // The simd walk moves eight cells a step: two gathers, two lane-kernel
 // chains and two stores per iteration — the two chains interleave in the
-// engine's scheduler; the `n % 8` cells in 4..7 ride the one-quad
-// gather, the last `n % 4` the scalar widening.
+// engine's scheduler; the wider four-gather body was measured and
+// declined beside the f16 decode core (lab/results/storageroom-ab.json).
+// The `n % 8` cells in 4..7 ride the one-quad gather, the last `n % 4`
+// the scalar widening.
 #[cfg(simd)]
 fn bf16ToF32Core(mut out: Slice[f32], src: Slice[bf16]) -> unit {
   let n = src.len();
@@ -1064,9 +1095,9 @@ pub fn bf16ToF32(src: Slice[bf16]) -> Result[Array[f32], vector.KerErr] {
 /// # Performance
 ///
 /// - **Accelerated** — the default build walks `F32x4` groups through
-///   `encodeBf16Lanes` eight cells a step (two lane chains per step; the
-///   narrow cell stores stay per cell, the `Slice[bf16]` carrier admits
-///   no window store; the scalar loop for the last `n % 4`); a
+///   `encodeBf16Lanes` sixteen cells a step (four lane chains per step;
+///   the narrow cell stores stay per cell, the `Slice[bf16]` carrier
+///   admits no window store; the scalar loop for the last `n % 4`); a
 ///   `features = []` build answers with the scalar loop alone. The cells
 ///   stored are identical under every build.
 ///
@@ -1094,15 +1125,18 @@ pub fn f32ToBf16Into(mut out: Slice[bf16], src: Slice[f32]) -> Result[unit, vect
 // The two arms behind `f32ToBf16Into`: the f32 lane group rounded through
 // `encodeBf16Lanes` under a simd build, the scalar rounding loop under
 // `features = []`. Private; the cells stored are identical. The simd
-// walk moves eight cells a step (the f32ToF16 core's shape; the narrow
-// cell stores stay per cell, the carrier admits no window store).
+// walk moves sixteen cells a step (the f32ToF16 core's shape: four f32
+// window loads, four lane-kernel chains, the sixteen narrow cell stores
+// stay per cell, the carrier admits no window store).
 #[cfg(simd)]
 fn f32ToBf16Core(mut out: Slice[bf16], src: Slice[f32]) -> unit {
   let n = src.len();
   let mut i = 0;
-  while i + 8 <= n {
+  while i + 16 <= n {
     let p0 = encodeBf16Lanes(src.loadF32x4Unchecked(i));
     let p1 = encodeBf16Lanes(src.loadF32x4Unchecked(i + 4));
+    let p2 = encodeBf16Lanes(src.loadF32x4Unchecked(i + 8));
+    let p3 = encodeBf16Lanes(src.loadF32x4Unchecked(i + 12));
     out.setUnchecked(i, bf16.fromBits(p0.lane(0)));
     out.setUnchecked(i + 1, bf16.fromBits(p0.lane(1)));
     out.setUnchecked(i + 2, bf16.fromBits(p0.lane(2)));
@@ -1111,7 +1145,15 @@ fn f32ToBf16Core(mut out: Slice[bf16], src: Slice[f32]) -> unit {
     out.setUnchecked(i + 5, bf16.fromBits(p1.lane(1)));
     out.setUnchecked(i + 6, bf16.fromBits(p1.lane(2)));
     out.setUnchecked(i + 7, bf16.fromBits(p1.lane(3)));
-    i += 8;
+    out.setUnchecked(i + 8, bf16.fromBits(p2.lane(0)));
+    out.setUnchecked(i + 9, bf16.fromBits(p2.lane(1)));
+    out.setUnchecked(i + 10, bf16.fromBits(p2.lane(2)));
+    out.setUnchecked(i + 11, bf16.fromBits(p2.lane(3)));
+    out.setUnchecked(i + 12, bf16.fromBits(p3.lane(0)));
+    out.setUnchecked(i + 13, bf16.fromBits(p3.lane(1)));
+    out.setUnchecked(i + 14, bf16.fromBits(p3.lane(2)));
+    out.setUnchecked(i + 15, bf16.fromBits(p3.lane(3)));
+    i += 16;
   }
   while i + 4 <= n {
     let pats = encodeBf16Lanes(src.loadF32x4Unchecked(i));

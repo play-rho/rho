@@ -351,22 +351,22 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 
 | row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |
 | --- | --- | --- | --- | --- | --- |
-| kernels/convert.f16ToF32-f32 | n=4096 | 0.522x holds | no reading | storageConversion v8: 1.60x/2 holds; storageConversion wasmtime: 2.58x/2 miss | promise rows met |
-| kernels/convert.f16ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 2.39x/3 holds | no promise floor at this size |
-| kernels/convert.f32ToF16-f16 | n=4096 | 0.767x holds | no reading | storageConversion v8: 2.66x/2 miss; storageConversion wasmtime: 2.73x/2 miss | promise rows met |
-| kernels/convert.f32ToF16-f16 | n=8 | no reading | no reading | smallArray v8: 1.25x/3 holds | no promise floor at this size |
-| kernels/convert.bf16ToF32-f32 | n=4096 | 0.107x holds | no reading | storageConversion v8: 1.13x/2 holds; storageConversion wasmtime: 1.59x/2 holds | promise rows met |
-| kernels/convert.bf16ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 3.23x/3 miss | no promise floor at this size |
-| kernels/convert.f32ToBf16-bf16 | n=4096 | 0.106x holds | no reading | storageConversion v8: 1.15x/2 holds; storageConversion wasmtime: 1.60x/2 holds | promise rows met |
-| kernels/convert.f32ToBf16-bf16 | n=8 | no reading | no reading | smallArray v8: 2.83x/3 holds | no promise floor at this size |
-| kernels/convert.f8e4m3ToF32-f32 | n=4096 | 0.238x holds | no reading | storageConversion v8: 1.73x/2 holds; storageConversion wasmtime: 1.84x/2 holds | promise rows met |
-| kernels/convert.f8e4m3ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 1.44x/3 holds | no promise floor at this size |
-| kernels/convert.f32ToF8e4m3-f8e4m3 | n=4096 | 0.476x holds | no reading | storageConversion v8: 2.42x/2 miss; storageConversion wasmtime: 2.38x/2 miss | promise rows met |
-| kernels/convert.f32ToF8e4m3-f8e4m3 | n=8 | no reading | no reading | smallArray v8: 0.971x/3 holds | no promise floor at this size |
-| kernels/convert.f8e5m2ToF32-f32 | n=4096 | 0.235x holds | no reading | storageConversion v8: 2.01x/2 miss; storageConversion wasmtime: 1.92x/2 holds | promise rows met |
-| kernels/convert.f8e5m2ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 1.63x/3 holds | no promise floor at this size |
-| kernels/convert.f32ToF8e5m2-f8e5m2 | n=4096 | 0.446x holds | no reading | storageConversion v8: 2.40x/2 miss; storageConversion wasmtime: 2.43x/2 miss | promise rows met |
-| kernels/convert.f32ToF8e5m2-f8e5m2 | n=8 | no reading | no reading | smallArray v8: 0.984x/3 holds | no promise floor at this size |
+| kernels/convert.f16ToF32-f32 | n=4096 | 0.605x holds | no reading | storageConversion v8: 1.67x/2 holds; storageConversion wasmtime: 2.54x/2 miss | promise rows met |
+| kernels/convert.f16ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 2.28x/3 holds | no promise floor at this size |
+| kernels/convert.f32ToF16-f16 | n=4096 | 0.851x holds | no reading | storageConversion v8: 2.14x/2 miss; storageConversion wasmtime: 2.07x/2 miss | promise rows met |
+| kernels/convert.f32ToF16-f16 | n=8 | no reading | no reading | smallArray v8: 1.28x/3 holds | no promise floor at this size |
+| kernels/convert.bf16ToF32-f32 | n=4096 | 0.120x holds | no reading | storageConversion v8: 1.10x/2 holds; storageConversion wasmtime: 1.54x/2 holds | promise rows met |
+| kernels/convert.bf16ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 3.34x/3 miss | no promise floor at this size |
+| kernels/convert.f32ToBf16-bf16 | n=4096 | 0.137x holds | no reading | storageConversion v8: 1.06x/2 holds; storageConversion wasmtime: 1.52x/2 holds | promise rows met |
+| kernels/convert.f32ToBf16-bf16 | n=8 | no reading | no reading | smallArray v8: 2.95x/3 holds | no promise floor at this size |
+| kernels/convert.f8e4m3ToF32-f32 | n=4096 | 0.250x holds | no reading | storageConversion v8: 1.87x/2 holds; storageConversion wasmtime: 1.96x/2 holds | promise rows met |
+| kernels/convert.f8e4m3ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 1.46x/3 holds | no promise floor at this size |
+| kernels/convert.f32ToF8e4m3-f8e4m3 | n=4096 | 0.504x holds | no reading | storageConversion v8: 1.59x/2 holds; storageConversion wasmtime: 1.61x/2 holds | promise rows met |
+| kernels/convert.f32ToF8e4m3-f8e4m3 | n=8 | no reading | no reading | smallArray v8: 0.848x/3 holds | no promise floor at this size |
+| kernels/convert.f8e5m2ToF32-f32 | n=4096 | 0.250x holds | no reading | storageConversion v8: 2.18x/2 miss; storageConversion wasmtime: 1.95x/2 holds | promise rows met |
+| kernels/convert.f8e5m2ToF32-f32 | n=8 | no reading | no reading | smallArray v8: 1.57x/3 holds | no promise floor at this size |
+| kernels/convert.f32ToF8e5m2-f8e5m2 | n=4096 | 0.514x holds | no reading | storageConversion v8: 1.96x/2 holds; storageConversion wasmtime: 1.97x/2 holds | promise rows met |
+| kernels/convert.f32ToF8e5m2-f8e5m2 | n=8 | no reading | no reading | smallArray v8: 0.911x/3 holds | no promise floor at this size |
 
 ### the FFT compute row (the unit the record puts it in)
 
