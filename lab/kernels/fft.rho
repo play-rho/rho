@@ -94,13 +94,40 @@ fn fft(mut re: Array[f64], mut im: Array[f64], mut wRe: Array[f64], mut wIm: Arr
 // load/store each — while the twiddle pair reads its two table entries
 // and rides splat/withLane. Every lane runs the scalar line's own two
 // muls and one add/sub in the same order, so the bits cannot move. The
-// window accesses are unchecked by the caller's own lengths: ip+1 and
-// base+1 stay below `n` (j2+1 <= half-1, i2+len <= n) and k+step <=
-// n/2 - step <= n/2 - 1, all proven from the loop bounds — the unchecked
-// hatch's documented law.
+// butterflies of one stage touch disjoint cells, so the order they run
+// in is free — two walk shapes split the stages, each taking the shape
+// its stage's footprint prices:
+//
+// - SMALL STAGES (len <= walkCut): the twiddle pairs run OUTSIDE and the
+//   block pairs INSIDE — the per-block twiddle pair (its four table
+//   reads, the splat/withLane packing and the index math) leaves the
+//   innermost loop and runs once per twiddle pair, and the packed pair
+//   is reused across both blocks of the inner step. The stage's whole
+//   span rides the L1 at these sizes, so the passes' strided re-touch of
+//   the same lines stays in cache.
+// - LARGE STAGES: the block order keeps the walk sequential per block
+//   (every line is written once, in block order) and a block PAIR runs
+//   the j-pair loop together with two j pairs per step — the twiddle
+//   pair is read once for both blocks, quartering the per-stage table
+//   setups, while each block's own span still streams in order (the
+//   pair's two regions sit len*8 bytes apart and a line's two halves
+//   complete one j-pair step apart, so nothing is re-fetched from a
+//   lower tier). Every fused stage runs len > walkCut, so half >= 64
+//   and the j-pair count (half/2) is an even power of two — the unrolled
+//   step covers it exactly and no tail rides beside it.
+//
+// The unchecked doors carry the caller's own proof: the twiddle table
+// reads need k+step <= n/2 - step <= n/2 - 1 (j2 + 2 <= half), the
+// window accesses need ip+1 and base+1 below `n` — inside a block pair
+// i2 + 2*len <= n bounds every access, in a single-block tail i2 + len
+// <= n does (j2+1 <= half-1, i2+len <= n) — all proven from the loop
+// bounds, out of range never taken — the unchecked hatch's documented
+// law.
 //
 // A `features = []` build answers with the checked scalar walk alone
 // (the honest twin the acceleration floor reads against).
+const walkCut: i32 = 64;
+
 #[cfg(simd)]
 fn butterflyStage(
   mut re: Array[f64],
@@ -112,46 +139,170 @@ fn butterflyStage(
 ) -> unit {
   let half = len >> 1;
   let step = n / len;
-  let mut i2 = 0;
-  while i2 < n {
-    let mut j2 = 0;
-    while j2 + 2 <= half {
-      let k = j2 * step;
-      let wr2 = F64x2.splat(wRe.get(k)).withLane(1, wRe.get(k + step));
-      let wi2 = F64x2.splat(wIm.get(k)).withLane(1, wIm.get(k + step));
-      let ip = i2 + j2 + half;
-      let xr2 = re.loadF64x2Unchecked(ip);
-      let xi2 = im.loadF64x2Unchecked(ip);
-      let tr2 = xr2 * wr2 - xi2 * wi2;
-      let ti2 = xr2 * wi2 + xi2 * wr2;
-      let base = i2 + j2;
-      let ar2 = re.loadF64x2Unchecked(base);
-      let ai2 = im.loadF64x2Unchecked(base);
-      re.storeF64x2Unchecked(ip, ar2 - tr2);
-      im.storeF64x2Unchecked(ip, ai2 - ti2);
-      re.storeF64x2Unchecked(base, ar2 + tr2);
-      im.storeF64x2Unchecked(base, ai2 + ti2);
-      j2 += 2;
-    }
-    while j2 < half {
-      // The tail's single butterflies ride the unchecked doors under the
-      // same proof the pair loop spells (the small early stages — len = 2
-      // answers n/2 one-butterfly blocks — land here).
-      let k = j2 * step;
-      let wr = wRe.getUnchecked(k);
-      let wi = wIm.getUnchecked(k);
-      let ip = i2 + j2 + half;
+  if half < 2 {
+    // len = 2: one butterfly per block, the twiddle is w[0] and hoists
+    // above the whole block walk (k = 0, the table's first entry; every
+    // access stays below n — i2 + 1 <= n - 1 for the even i2).
+    let wr = wRe.getUnchecked(0);
+    let wi = wIm.getUnchecked(0);
+    let mut i2 = 0;
+    while i2 < n {
+      let ip = i2 + 1;
       let xr = re.getUnchecked(ip);
       let xi = im.getUnchecked(ip);
       let tr = xr * wr - xi * wi;
       let ti = xr * wi + xi * wr;
-      let ar = re.getUnchecked(i2 + j2);
-      let ai = im.getUnchecked(i2 + j2);
+      let ar = re.getUnchecked(i2);
+      let ai = im.getUnchecked(i2);
       re.setUnchecked(ip, ar - tr);
       im.setUnchecked(ip, ai - ti);
-      re.setUnchecked(i2 + j2, ar + tr);
-      im.setUnchecked(i2 + j2, ai + ti);
-      j2 += 1;
+      re.setUnchecked(i2, ar + tr);
+      im.setUnchecked(i2, ai + ti);
+      i2 += len;
+    }
+    return;
+  }
+  if len <= walkCut {
+    // The hoisted walk: twiddle pairs outside, block pairs inside. The
+    // single-block tail answers the one odd block count (len = n, taken
+    // only when n <= walkCut — the n=8 self-check lands here).
+    let mut j2 = 0;
+    while j2 + 2 <= half {
+      let k = j2 * step;
+      let wr2 = F64x2.splat(wRe.getUnchecked(k)).withLane(1, wRe.getUnchecked(k + step));
+      let wi2 = F64x2.splat(wIm.getUnchecked(k)).withLane(1, wIm.getUnchecked(k + step));
+      let mut i2 = 0;
+      while i2 + len + len <= n {
+        let base = i2 + j2;
+        let ip = base + half;
+        let xr2 = re.loadF64x2Unchecked(ip);
+        let xi2 = im.loadF64x2Unchecked(ip);
+        let tr2 = xr2 * wr2 - xi2 * wi2;
+        let ti2 = xr2 * wi2 + xi2 * wr2;
+        let ar2 = re.loadF64x2Unchecked(base);
+        let ai2 = im.loadF64x2Unchecked(base);
+        re.storeF64x2Unchecked(ip, ar2 - tr2);
+        im.storeF64x2Unchecked(ip, ai2 - ti2);
+        re.storeF64x2Unchecked(base, ar2 + tr2);
+        im.storeF64x2Unchecked(base, ai2 + ti2);
+        let base2 = base + len;
+        let ip2 = ip + len;
+        let xr2b = re.loadF64x2Unchecked(ip2);
+        let xi2b = im.loadF64x2Unchecked(ip2);
+        let tr2b = xr2b * wr2 - xi2b * wi2;
+        let ti2b = xr2b * wi2 + xi2b * wr2;
+        let ar2b = re.loadF64x2Unchecked(base2);
+        let ai2b = im.loadF64x2Unchecked(base2);
+        re.storeF64x2Unchecked(ip2, ar2b - tr2b);
+        im.storeF64x2Unchecked(ip2, ai2b - ti2b);
+        re.storeF64x2Unchecked(base2, ar2b + tr2b);
+        im.storeF64x2Unchecked(base2, ai2b + ti2b);
+        i2 += len << 1;
+      }
+      while i2 < n {
+        let base = i2 + j2;
+        let ip = base + half;
+        let xr2 = re.loadF64x2Unchecked(ip);
+        let xi2 = im.loadF64x2Unchecked(ip);
+        let tr2 = xr2 * wr2 - xi2 * wi2;
+        let ti2 = xr2 * wi2 + xi2 * wr2;
+        let ar2 = re.loadF64x2Unchecked(base);
+        let ai2 = im.loadF64x2Unchecked(base);
+        re.storeF64x2Unchecked(ip, ar2 - tr2);
+        im.storeF64x2Unchecked(ip, ai2 - ti2);
+        re.storeF64x2Unchecked(base, ar2 + tr2);
+        im.storeF64x2Unchecked(base, ai2 + ti2);
+        i2 += len;
+      }
+      j2 += 2;
+    }
+    return;
+  }
+  // The fused large-stage walk: block pairs outside, j pairs inside, one
+  // twiddle pair read for both blocks and two j pairs per step. The one
+  // odd block count (len = n, blocks = 1) lands in the single-block tail
+  // with the same j-pair walk.
+  let mut i2 = 0;
+  while i2 + len + len <= n {
+    let mut j2 = 0;
+    while j2 + 4 <= half {
+      let kA = j2 * step;
+      let wrA = F64x2.splat(wRe.getUnchecked(kA)).withLane(1, wRe.getUnchecked(kA + step));
+      let wiA = F64x2.splat(wIm.getUnchecked(kA)).withLane(1, wIm.getUnchecked(kA + step));
+      let baseA = i2 + j2;
+      let ipA = baseA + half;
+      let xrA = re.loadF64x2Unchecked(ipA);
+      let xiA = im.loadF64x2Unchecked(ipA);
+      let trA = xrA * wrA - xiA * wiA;
+      let tiA = xrA * wiA + xiA * wrA;
+      let arA = re.loadF64x2Unchecked(baseA);
+      let aiA = im.loadF64x2Unchecked(baseA);
+      re.storeF64x2Unchecked(ipA, arA - trA);
+      im.storeF64x2Unchecked(ipA, aiA - tiA);
+      re.storeF64x2Unchecked(baseA, arA + trA);
+      im.storeF64x2Unchecked(baseA, aiA + tiA);
+      let baseB = i2 + len + j2;
+      let ipB = baseB + half;
+      let xrB = re.loadF64x2Unchecked(ipB);
+      let xiB = im.loadF64x2Unchecked(ipB);
+      let trB = xrB * wrA - xiB * wiA;
+      let tiB = xrB * wiA + xiB * wrA;
+      let arB = re.loadF64x2Unchecked(baseB);
+      let aiB = im.loadF64x2Unchecked(baseB);
+      re.storeF64x2Unchecked(ipB, arB - trB);
+      im.storeF64x2Unchecked(ipB, aiB - tiB);
+      re.storeF64x2Unchecked(baseB, arB + trB);
+      im.storeF64x2Unchecked(baseB, aiB + tiB);
+      let kC = (j2 + 2) * step;
+      let wrC = F64x2.splat(wRe.getUnchecked(kC)).withLane(1, wRe.getUnchecked(kC + step));
+      let wiC = F64x2.splat(wIm.getUnchecked(kC)).withLane(1, wIm.getUnchecked(kC + step));
+      let baseC = i2 + j2 + 2;
+      let ipC = baseC + half;
+      let xrC = re.loadF64x2Unchecked(ipC);
+      let xiC = im.loadF64x2Unchecked(ipC);
+      let trC = xrC * wrC - xiC * wiC;
+      let tiC = xrC * wiC + xiC * wrC;
+      let arC = re.loadF64x2Unchecked(baseC);
+      let aiC = im.loadF64x2Unchecked(baseC);
+      re.storeF64x2Unchecked(ipC, arC - trC);
+      im.storeF64x2Unchecked(ipC, aiC - tiC);
+      re.storeF64x2Unchecked(baseC, arC + trC);
+      im.storeF64x2Unchecked(baseC, aiC + tiC);
+      let baseD = i2 + len + j2 + 2;
+      let ipD = baseD + half;
+      let xrD = re.loadF64x2Unchecked(ipD);
+      let xiD = im.loadF64x2Unchecked(ipD);
+      let trD = xrD * wrC - xiD * wiC;
+      let tiD = xrD * wiC + xiD * wrC;
+      let arD = re.loadF64x2Unchecked(baseD);
+      let aiD = im.loadF64x2Unchecked(baseD);
+      re.storeF64x2Unchecked(ipD, arD - trD);
+      im.storeF64x2Unchecked(ipD, aiD - tiD);
+      re.storeF64x2Unchecked(baseD, arD + trD);
+      im.storeF64x2Unchecked(baseD, aiD + tiD);
+      j2 += 4;
+    }
+    i2 += len << 1;
+  }
+  while i2 < n {
+    let mut j2 = 0;
+    while j2 + 2 <= half {
+      let kS = j2 * step;
+      let wrS = F64x2.splat(wRe.getUnchecked(kS)).withLane(1, wRe.getUnchecked(kS + step));
+      let wiS = F64x2.splat(wIm.getUnchecked(kS)).withLane(1, wIm.getUnchecked(kS + step));
+      let baseS = i2 + j2;
+      let ipS = baseS + half;
+      let xrS = re.loadF64x2Unchecked(ipS);
+      let xiS = im.loadF64x2Unchecked(ipS);
+      let trS = xrS * wrS - xiS * wiS;
+      let tiS = xrS * wiS + xiS * wrS;
+      let arS = re.loadF64x2Unchecked(baseS);
+      let aiS = im.loadF64x2Unchecked(baseS);
+      re.storeF64x2Unchecked(ipS, arS - trS);
+      im.storeF64x2Unchecked(ipS, aiS - tiS);
+      re.storeF64x2Unchecked(baseS, arS + trS);
+      im.storeF64x2Unchecked(baseS, aiS + tiS);
+      j2 += 2;
     }
     i2 += len;
   }
@@ -260,27 +411,44 @@ fn fft_checksum(n_points: i32) -> i64 {
 // `(state >> 8 & 16777215) as f64 * sample_scale - one` value line, into
 // preallocated cells (the growing-push walk's own array, less churn on
 // every build). The build pair rides one seam: the default build walks a
-// cell pair per step — four state advances, two packed converts, two
-// window stores — and every lane runs the scalar line's own convert,
-// multiply and subtract in the same order, so the bits cannot move; a
-// `features = []` build answers with the scalar walk.
+// cell pair per step — two packed converts, two window stores — and
+// every lane runs the scalar line's own convert, multiply and subtract
+// in the same order, so the bits cannot move; a `features = []` build
+// answers with the scalar walk. The default walk carries TWO state
+// chains instead of one serial chain of four advances: the re cells ride
+// the odd advances and the im cells the even ones, so the chains'
+// multiplies run side by side — the states are the same integers the
+// serial chain spells (wrapping i32 arithmetic reassociates exactly),
+// only their interleaving moved.
 #[cfg(simd)]
 fn fillLcgInput(n_points: i32, mut re: Array[f64], mut im: Array[f64]) -> unit {
   let one: f64 = 1.0;
   let sample_scale: f64 = one / 8388608.0;
   let scaleV = F64x2.splat(sample_scale);
   let oneV = F64x2.splat(one);
-  let mut state: i32 = 20260117;
+  // The walk's two state chains: the re cells consume the serial chain's
+  // odd advances (s1, s3, s5, ...) and the im cells the even ones
+  // (s2, s4, ...), so each chain steps its own LCG with the stride-two
+  // constants — state*1664525*1664525 + (1664525+1)*1013904223 answers the
+  // same integer two serial advances spell (wrapping i32 arithmetic
+  // reassociates exactly) — and the two chains' multiplies of a step run
+  // side by side. Same states in the same order, only their interleaving
+  // moved.
+  let jumpA: i32 = 1664525 * 1664525;
+  let jumpC: i32 = (1664525 + 1) * 1013904223;
+  let mut stateR: i32 = 20260117 * 1664525 + 1013904223;
+  let mut stateI: i32 = 20260117 * 1664525 + 1013904223;
+  stateI = stateI * 1664525 + 1013904223;
   let mut i = 0;
   while i + 2 <= n_points {
-    state = state * 1664525 + 1013904223;
-    let m0 = state >> 8 & 16777215;
-    state = state * 1664525 + 1013904223;
-    let m1 = state >> 8 & 16777215;
-    state = state * 1664525 + 1013904223;
-    let m2 = state >> 8 & 16777215;
-    state = state * 1664525 + 1013904223;
-    let m3 = state >> 8 & 16777215;
+    let m0 = stateR >> 8 & 16777215;
+    let m1 = stateI >> 8 & 16777215;
+    stateR = stateR * jumpA + jumpC;
+    stateI = stateI * jumpA + jumpC;
+    let m2 = stateR >> 8 & 16777215;
+    let m3 = stateI >> 8 & 16777215;
+    stateR = stateR * jumpA + jumpC;
+    stateI = stateI * jumpA + jumpC;
     let reV = F64x2.convertLowI32x4S(I32x4.splat(m0).withLane(1, m2)) * scaleV - oneV;
     let imV = F64x2.convertLowI32x4S(I32x4.splat(m1).withLane(1, m3)) * scaleV - oneV;
     re.storeF64x2Unchecked(i, reV);
@@ -288,10 +456,8 @@ fn fillLcgInput(n_points: i32, mut re: Array[f64], mut im: Array[f64]) -> unit {
     i += 2;
   }
   while i < n_points {
-    state = state * 1664525 + 1013904223;
-    re.set(i, (state >> 8 & 16777215) as f64 * sample_scale - one);
-    state = state * 1664525 + 1013904223;
-    im.set(i, (state >> 8 & 16777215) as f64 * sample_scale - one);
+    re.set(i, (stateR >> 8 & 16777215) as f64 * sample_scale - one);
+    im.set(i, (stateI >> 8 & 16777215) as f64 * sample_scale - one);
     i += 1;
   }
 }
@@ -314,19 +480,24 @@ fn fillLcgInput(n_points: i32, mut re: Array[f64], mut im: Array[f64]) -> unit {
 
 // The output checksum: the wrapping i64 sum of every output cell's raw
 // bit pattern. Wrapping addition commutes modulo 2^64, so the paired
-// lanes' total answers the integer the scalar walk spells — one value
-// under every build, the census checksum law's own statement. The build
-// pair rides one seam beside the butterflies and the fill.
+// lanes' total answers the integer the scalar walk spells in every
+// accumulation order — one value under every build, the census checksum
+// law's own statement — and the two accumulators run the load/add chain
+// one stride apart for the same reason. The build pair rides one seam
+// beside the butterflies and the fill.
 #[cfg(simd)]
 fn outputChecksum(re: Array[f64], im: Array[f64], n: i32) -> i64 {
-  let mut acc = I64x2.splat(0i64);
+  let mut accA = I64x2.splat(0i64);
+  let mut accB = I64x2.splat(0i64);
   let mut k = 0;
-  while k + 2 <= n {
-    acc = acc + re.loadF64x2Unchecked(k).bits().asI64x2();
-    acc = acc + im.loadF64x2Unchecked(k).bits().asI64x2();
-    k += 2;
+  while k + 4 <= n {
+    accA = accA + re.loadF64x2Unchecked(k).bits().asI64x2();
+    accA = accA + im.loadF64x2Unchecked(k).bits().asI64x2();
+    accB = accB + re.loadF64x2Unchecked(k + 2).bits().asI64x2();
+    accB = accB + im.loadF64x2Unchecked(k + 2).bits().asI64x2();
+    k += 4;
   }
-  let mut sum = acc.lane(0) + acc.lane(1);
+  let mut sum = (accA + accB).lane(0) + (accA + accB).lane(1);
   while k < n {
     sum += re.get(k).toBits();
     sum += im.get(k).toBits();

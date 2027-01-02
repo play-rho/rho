@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-20",
+  "date": "2027-01-02",
   "machine": {
     "node": "v26.15.0",
     "v8": "14.6.202.34-node.58",
     "cpu": "Apple M4 Pro",
     "os": "darwin arm64 25.2.0",
-    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)",
-    "load_1m": "12.11",
-    "load_15m": "5.99"
+    "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+    "load_1m": "4.56",
+    "load_15m": "10.43"
   },
   "method": "min-of-9 timed runs (performance.now) after 3 warm-ups per implementation, churn-guarded (see churn_guard); the timed unit is deterministic input generation + the kernel's in-code self-checks + exact checksum (rho prints the checksum line inside the timed main, js returns it to the host). rho modules are compiled by @play-rho/compiler (json through the builtin std dependency route) and run in Node via WebAssembly.instantiate with rho's WASI host shim; startup (compile, instantiate, first call) is recorded separately. wasmtime numbers are CLI process spawns (one warm-up, min of 9) and include process start and engine compile. memory_growth_pages is the linear-memory growth in 64 KiB pages observed over one default rho run.",
   "load_note": "min-of-9 timed runs per column after 3 warm-ups, then a churn re-check (3 further runs, min within 1.5x of the batch min); recorded per kernel for the rho column and globally per column kind; the machine may carry parallel lanes — medians lie, the min with a re-check does not",
@@ -23,23 +23,23 @@
         "js_default": "850971698150341554",
         "js_small": "2022379300470857277"
       },
-      "rho_ms": 3.02,
-      "js_ms": 2.79,
-      "wasmtime_ms": 9.26,
-      "ratio_js": 1.08,
-      "bytes": 13347,
+      "rho_ms": 1.17,
+      "js_ms": 2.7,
+      "wasmtime_ms": 4.36,
+      "ratio_js": 0.43,
+      "bytes": 17115,
       "churn_guard": {
-        "min": 3.0217910000000074,
-        "reMin": 3.052750000000003,
+        "min": 1.1715420000000165,
+        "reMin": 1.2677919999999858,
         "ok": true,
-        "max": 3.599583999999993
+        "max": 1.3590000000000089
       },
       "startup": {
-        "compile_ms": 13.68,
-        "instantiate_ms": 0.35,
-        "first_call_ms": 3.47
+        "compile_ms": 42.09,
+        "instantiate_ms": 0.31,
+        "first_call_ms": 1.72
       },
-      "memory_growth_pages": 34
+      "memory_growth_pages": 36
     },
     "resize": {
       "description": "separable box-then-bilinear downscale of an RGBA8 buffer",
@@ -52,21 +52,21 @@
         "js_default": "33577664",
         "js_small": "2101268"
       },
-      "rho_ms": 11.38,
-      "js_ms": 8.06,
-      "wasmtime_ms": 16.23,
-      "ratio_js": 1.41,
-      "bytes": 11501,
+      "rho_ms": 9.51,
+      "js_ms": 7.95,
+      "wasmtime_ms": 9.83,
+      "ratio_js": 1.2,
+      "bytes": 11390,
       "churn_guard": {
-        "min": 11.379917000000034,
-        "reMin": 8.987500000000068,
+        "min": 9.508334000000104,
+        "reMin": 9.75249999999994,
         "ok": true,
-        "max": 17.088625000000093
+        "max": 23.017333000000008
       },
       "startup": {
-        "compile_ms": 9.66,
-        "instantiate_ms": 0.19,
-        "first_call_ms": 13.12
+        "compile_ms": 16.69,
+        "instantiate_ms": 0.25,
+        "first_call_ms": 13.85
       },
       "memory_growth_pages": 179
     },
@@ -81,79 +81,79 @@
         "js_default": "-3649055892341508324",
         "js_small": "3323133157674442225"
       },
-      "rho_ms": 30.67,
-      "js_ms": 21.95,
-      "wasmtime_ms": 63.79,
-      "ratio_js": 1.4,
-      "bytes": 72074,
+      "rho_ms": 22.71,
+      "js_ms": 20.48,
+      "wasmtime_ms": 40.83,
+      "ratio_js": 1.11,
+      "bytes": 72823,
       "churn_guard": {
-        "min": 30.66624999999999,
-        "reMin": 31.55512499999986,
+        "min": 22.709084000000075,
+        "reMin": 23.187332999999853,
         "ok": true,
-        "max": 37.74495900000011
+        "max": 23.627624999999625
       },
       "startup": {
-        "compile_ms": 117.51,
-        "instantiate_ms": 0.28,
-        "first_call_ms": 32.83
+        "compile_ms": 392.17,
+        "instantiate_ms": 0.39,
+        "first_call_ms": 25.8
       },
-      "memory_growth_pages": 262
+      "memory_growth_pages": 287
     }
   },
   "churn_guard": {
     "fft:rho": {
-      "min": 3.0217910000000074,
-      "reMin": 3.052750000000003,
+      "min": 1.1715420000000165,
+      "reMin": 1.2677919999999858,
       "ok": true,
-      "max": 3.599583999999993
+      "max": 1.3590000000000089
     },
     "fft:js": {
-      "min": 2.794750000000022,
-      "reMin": 2.861541999999986,
+      "min": 2.7040830000000255,
+      "reMin": 2.741917000000001,
       "ok": true,
-      "max": 3.144708000000037
+      "max": 2.909416999999962
     },
     "fft:wasmtime": {
-      "min": 9.257291999999978,
-      "reMin": 9.561166000000014,
+      "min": 4.355957999999987,
+      "reMin": 4.303999999999974,
       "ok": true,
-      "max": 10.359790999999973
+      "max": 5.407207999999997
     },
     "resize:rho": {
-      "min": 11.379917000000034,
-      "reMin": 8.987500000000068,
+      "min": 9.508334000000104,
+      "reMin": 9.75249999999994,
       "ok": true,
-      "max": 17.088625000000093
+      "max": 23.017333000000008
     },
     "resize:js": {
-      "min": 8.061292000000094,
-      "reMin": 8.035457999999835,
+      "min": 7.954791999999998,
+      "reMin": 7.698792000000026,
       "ok": true,
-      "max": 38.26950000000011
+      "max": 9.980916999999977
     },
     "resize:wasmtime": {
-      "min": 16.232541999999967,
-      "reMin": 21.728875000000016,
+      "min": 9.832082999999898,
+      "reMin": 10.080250000000092,
       "ok": true,
-      "max": 31.779708000000028
+      "max": 10.830542000000037
     },
     "json:rho": {
-      "min": 30.66624999999999,
-      "reMin": 31.55512499999986,
+      "min": 22.709084000000075,
+      "reMin": 23.187332999999853,
       "ok": true,
-      "max": 37.74495900000011
+      "max": 23.627624999999625
     },
     "json:js": {
-      "min": 21.945458000000144,
-      "reMin": 20.749416999999994,
+      "min": 20.48462500000005,
+      "reMin": 19.15229199999976,
       "ok": true,
-      "max": 29.76895800000011
+      "max": 28.744792000000416
     },
     "json:wasmtime": {
-      "min": 63.79187499999989,
-      "reMin": 64.04008299999987,
+      "min": 40.8250409999996,
+      "reMin": 41.42204200000015,
       "ok": true,
-      "max": 66.21687500000007
+      "max": 43.00008399999979
     }
   }
 }
