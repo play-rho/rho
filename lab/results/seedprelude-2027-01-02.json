@@ -1,0 +1,359 @@
+{
+ "schema": "rho-numerics/2",
+ "record": "gapcures-seedprelude-ab",
+ "date": "2027-01-02",
+ "what": "the invariant-seed prelude's cure A/B — the seed-slot chain and the +1 twin counters (oir/bounds.ts route B's seed extension) against its boundsSeedOpt off state, the per-shape no-checks floor beside it",
+ "lever": "ProjectOptions.boundsSeedOpt (the off state = the pre-cure shape; the on state = the tree as it ships)",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "loadAverageAtStart": "1.66 12.59 14.32",
+ "laws": {
+  "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading per round; a round whose calibration ratio passes the 1.8 burst bar is named poisoned while its samples still ride the min (a burst only ever inflates a wall)",
+  "ratioForm": "the before/after ratio reads arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
+  "exactness": "every arm prints one checksum line and every arm of a shape must agree byte-identically before any timing; live objects read 0 after every V8 run"
+ },
+ "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+ "runner": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 2400 -- node lab/seedprelude-ab.mjs",
+ "shapes": {
+  "copywin": {
+   "reps": 200,
+   "v8": {
+    "group": "ck=70093866270720",
+    "minMs": {
+     "checked": 8.639499999999998,
+     "cured": 3.7354159999999865,
+     "unchecked": 4.187832999999955
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.876,
+      "poisoned": false,
+      "ms": {
+       "cured": 3.7354159999999865,
+       "unchecked": 4.187832999999955,
+       "checked": 9.048541999999998
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.874,
+      "poisoned": false,
+      "ms": {
+       "unchecked": 4.345458000000008,
+       "checked": 9.340167000000008,
+       "cured": 3.8817090000000007
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.941,
+      "poisoned": false,
+      "ms": {
+       "checked": 8.639499999999998,
+       "cured": 3.741958000000011,
+       "unchecked": 4.331209000000001
+      }
+     },
+     {
+      "round": 4,
+      "cal": 0.94,
+      "poisoned": false,
+      "ms": {
+       "cured": 3.784208000000035,
+       "unchecked": 4.335915999999997,
+       "checked": 9.105332999999973
+      }
+     },
+     {
+      "round": 5,
+      "cal": 0.957,
+      "poisoned": false,
+      "ms": {
+       "unchecked": 4.245499999999993,
+       "checked": 9.46333299999992,
+       "cured": 3.8350000000000364
+      }
+     },
+     {
+      "round": 6,
+      "cal": 0.947,
+      "poisoned": false,
+      "ms": {
+       "checked": 9.112333999999919,
+       "cured": 3.8474579999999605,
+       "unchecked": 4.3058750000000146
+      }
+     },
+     {
+      "round": 7,
+      "cal": 0.94,
+      "poisoned": false,
+      "ms": {
+       "cured": 3.85454100000004,
+       "unchecked": 4.315208999999982,
+       "checked": 9.234916999999996
+      }
+     }
+    ],
+    "healthyRounds": 7,
+    "attempts": 7
+   },
+   "wasmtime": {
+    "group": "70093866270720",
+    "minMs": {
+     "checked": 18.626458,
+     "cured": 7.296667,
+     "unchecked": 8.204458
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "checked": 18.94025,
+       "cured": 7.665792,
+       "unchecked": 8.461333
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "cured": 7.296667,
+       "unchecked": 8.204458,
+       "checked": 18.626458
+      }
+     }
+    ],
+    "reps": 400
+   }
+  },
+  "walk": {
+   "reps": 200,
+   "v8": {
+    "group": "ck=1254620784",
+    "minMs": {
+     "checked": 7.5352080000000115,
+     "cured": 7.605000000000018,
+     "unchecked": 7.332000000000107
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 1.049,
+      "poisoned": false,
+      "ms": {
+       "cured": 7.605000000000018,
+       "unchecked": 7.332000000000107,
+       "checked": 7.5352080000000115
+      }
+     },
+     {
+      "round": 2,
+      "cal": 1.04,
+      "poisoned": false,
+      "ms": {
+       "unchecked": 7.780875000000151,
+       "checked": 7.774124999999913,
+       "cured": 7.770582999999988
+      }
+     },
+     {
+      "round": 3,
+      "cal": 1.049,
+      "poisoned": false,
+      "ms": {
+       "checked": 7.812040999999908,
+       "cured": 7.977167000000009,
+       "unchecked": 7.775417000000061
+      }
+     },
+     {
+      "round": 4,
+      "cal": 1.046,
+      "poisoned": false,
+      "ms": {
+       "cured": 7.789541999999983,
+       "unchecked": 11.893417,
+       "checked": 7.7861659999998665
+      }
+     },
+     {
+      "round": 5,
+      "cal": 1.045,
+      "poisoned": false,
+      "ms": {
+       "unchecked": 7.810583999999835,
+       "checked": 7.775292000000036,
+       "cured": 7.8895840000000135
+      }
+     },
+     {
+      "round": 6,
+      "cal": 1.04,
+      "poisoned": false,
+      "ms": {
+       "checked": 8.287833999999975,
+       "cured": 7.796000000000049,
+       "unchecked": 7.689457999999831
+      }
+     },
+     {
+      "round": 7,
+      "cal": 1.017,
+      "poisoned": false,
+      "ms": {
+       "cured": 7.810666999999967,
+       "unchecked": 7.822541999999885,
+       "checked": 7.794167000000016
+      }
+     }
+    ],
+    "healthyRounds": 7,
+    "attempts": 7
+   },
+   "wasmtime": {
+    "group": "1263009392",
+    "minMs": {
+     "checked": 15.073958,
+     "cured": 14.972459,
+     "unchecked": 15.397458
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "checked": 15.073958,
+       "cured": 15.329375,
+       "unchecked": 15.397458
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "cured": 14.972459,
+       "unchecked": 15.606958,
+       "checked": 15.562333
+      }
+     }
+    ],
+    "reps": 400
+   }
+  },
+  "sortplain": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=4611686018427387904",
+    "minMs": {
+     "checked": 4.999499999999898,
+     "cured": 4.005832999999711,
+     "unchecked": 2.2035000000000764
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.915,
+      "poisoned": false,
+      "ms": {
+       "cured": 4.007208999999875,
+       "unchecked": 2.2035000000000764,
+       "checked": 4.999499999999898
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.914,
+      "poisoned": false,
+      "ms": {
+       "unchecked": 2.3822089999998752,
+       "checked": 5.070125000000189,
+       "cured": 4.186750000000302
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.946,
+      "poisoned": false,
+      "ms": {
+       "checked": 5.176167000000078,
+       "cured": 4.005832999999711,
+       "unchecked": 2.4290829999999914
+      }
+     },
+     {
+      "round": 4,
+      "cal": 0.933,
+      "poisoned": false,
+      "ms": {
+       "cured": 4.364459000000352,
+       "unchecked": 2.5351250000003347,
+       "checked": 5.074082999999973
+      }
+     },
+     {
+      "round": 5,
+      "cal": 1.03,
+      "poisoned": false,
+      "ms": {
+       "unchecked": 2.495208000000275,
+       "checked": 5.2838339999998425,
+       "cured": 4.3253749999998945
+      }
+     },
+     {
+      "round": 6,
+      "cal": 0.915,
+      "poisoned": false,
+      "ms": {
+       "checked": 5.316291999999976,
+       "cured": 4.275290999999925,
+       "unchecked": 2.3255420000000413
+      }
+     },
+     {
+      "round": 7,
+      "cal": 0.926,
+      "poisoned": false,
+      "ms": {
+       "cured": 4.334584000000177,
+       "unchecked": 2.471292000000176,
+       "checked": 5.321667000000161
+      }
+     }
+    ],
+    "healthyRounds": 7,
+    "attempts": 7
+   },
+   "wasmtime": {
+    "group": "4611686018427387904",
+    "minMs": {
+     "checked": 25.919875,
+     "cured": 22.728458,
+     "unchecked": 15.661417
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "checked": 25.919875,
+       "cured": 23.376,
+       "unchecked": 15.784709
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "cured": 22.728458,
+       "unchecked": 15.661417,
+       "checked": 26.356458
+      }
+     }
+    ],
+    "reps": 200
+   }
+  }
+ }
+}

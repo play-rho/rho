@@ -219,6 +219,8 @@ export const GAP_CATALOG = {
     law:
       "the library call's own overhead (the wrapper's shape checks, the boxed Result the *Into spelling answers, the moved-argument drop chain, a core call the inliner declined) is the measured cost — the row's library arm reads above its in-driver plain-loop twin of the same work on the same build",
     applies: "rows whose rho arms read above the plain-loop twin while the plain twin itself meets its baseline",
+    status:
+      "no compiler gap remains behind this filing (lane-gapcures, 2027-01-02): the chains are already spliced — the IR after the inline pass shows main calling cmath.macCore64 and conv.convolveCore directly (the shape checks and the boxed Result splice with them), and the fft row's arms carry no library call at all (the kernels arm IS the program, the row's own note). The three promise-miss filings ride the classifier's documented cross-engine plain fallback (the wasmtime leg's kernels wall against the V8 leg's plain wall — the fallback names itself in the gap's engine); the same-process V8 arms read far BELOW their plain twins (macIntoC64 1.28ms vs plain 6.86ms; fft 65536 1.49ms vs 1.52ms — no wrapper overhead in either). The wasmtime arms' residual is Cranelift's codegen for the hand-SIMD faces (the deinterleave shuffle seams), which no substrate lowering cures; the honest statement is an engine-face note beside the rows, not a cure.",
   },
   "field-path-access": {
     law:
@@ -234,17 +236,23 @@ export const GAP_CATALOG = {
     law:
       "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound — the row's walk is parameter-bounded",
     applies: "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names",
+    status:
+      "partly cured on lane-gapcures (the seed-slot chain and the +1 twin counters; lab/results/seedprelude-2027-01-02.json, the runner lab/seedprelude-ab.mjs): loops whose counters seed from one loop-invariant row now gain the one-time chain — the census sort row's own plain twin reads 1.25x its checked state on V8 (1.14x wasmtime), the twin-counter copy window 2.31x/2.55x. The filing's row (ndarray/numeric.sort-f64 parity 5.5008 vs 1.10) stays a promise-miss: the row's dominant window — the compound merge loop's `while i < mid && j < hi`, a condition-region join with a conditionally stepped counter — is a shape the chain does not price (its checks stay), and the parity bar itself rides the JS arm's native adaptive sort on the census's constant fill, an O(n) best case against every rho arm's honest O(n log n) comparison merge — a gap no bounds elision closes. The next slice is a compound-CONDITION route with its own first-trap decision tree over two bounds and three counters; the parity floor needs a floor-row redesign (an honest fill, or the row re-classed), not a compiler cure.",
   },
   "vectorizer-refusal": {
     law:
       "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
     applies: "Accelerated rows whose simd/scalar reading sits at parity",
+    status:
+      "no refusal exists behind this filing (lane-gapcures, 2027-01-02): the memoryBound predicate (kernels/scalar < 1.2 in time form) admits every speedup above 0.83x, so it fires on every widened walk — the filed row reads 3.47x widened on wasmtime and 2.30x on V8. The row's memoryBound miss (1.5453 vs 1.5 on wasmtime) is the engine's codegen cost for the hand-SIMD deinterleave seams the wrapper-chain status names; the V8 face holds at 0.8972. The predicate's memoryBound shape deserves a reviewed classifier change (a widened walk is not a refusal), not a compiler cure.",
   },
   "widened-below-bar": {
     law:
       "the walk widened and the row's parity holds, yet the speedup reads below the acceleration bar — the measured speedup is the honest one and the bar's remainder is named by the arm deltas, not by a compiler refusal: either the f64 surface's two lanes are the width the hand SIMD face spells (the FFT's butterfly pair widening ~1.8x against a 2.5x bar), or the SIMD-off twin's own door/spelling cure moved its parity inside the bar and shrank the very ratio the floor reads (the twin's before/after readings name that delta; the accelerated arm still reads at or below its plain-loop twin)",
     applies:
       "acceleration misses with no refusal (the SIMD arm reads at or below its plain twin, the speedup between 1.2x and the bar) whose same-size V8 parity reading holds",
+    status:
+      "honest width — no compiler cure and none pretended (lane-gapcures, 2027-01-02): the class's own law names the faces and the readings stand. The FFT's f64 butterfly pair widening reads 1.85x (4096) and 1.73x (65536) on V8 against the 2.5x bar because wasm SIMD is 128 bits wide — two f64 lanes, the width the hand face spells; the FFT's f32 surface or a design change (pairing complex cells across lanes) is the next slice, not a lowering. magnitudeC128's V8 face reads 2.4376x and magnitudeC64's wasmtime face 2.4948x against twins whose own spelling cures moved parity inside the bar (the twin's before/after readings name the delta — the accelerated arms read at 0.41x-0.45x their plain twins). convolveF64's V8 face reads 2.0419x with its accelerated arm at 5.7x BELOW its plain twin (1.21ms vs 6.93ms — the walk widened; the bar's remainder is the same two-lane width).",
   },
   "host-boundary-copy": {
     law:
