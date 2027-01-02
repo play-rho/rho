@@ -28,8 +28,8 @@ npm install -g @play-rho/cli
 rho --version
 ```
 
-The two kinds of project rho touches install differently, and every rho
-instruction keeps them distinct:
+The two kinds of project rho touches install differently, and every
+instruction in these pages keeps them distinct:
 
 - **A project writing rho code** carries a `rho.toml`, and `rho add` is
   how its dependencies change: one command records the route the imports
@@ -115,8 +115,8 @@ fn main() {
 }
 ```
 
-The run prints `fib(10) = 55` and exits 0 — the program's observable is its
-output, not an exit code.
+The run prints `fib(10) = 55` and exits 0 — a `main` that returns nothing
+exits 0, and the program's answer is the line it prints.
 
 Errors are values: `Some`/`None`/`Ok`/`Err` resolve by the expected type,
 and `?` hands an error straight back to the caller so the happy path stays
@@ -149,13 +149,12 @@ it once, and `import "std/json";` pulls the JSON module in.
 
 Control flow is expression-shaped: `for n in 1..5` walks a range, `for x in xs`
 walks arrays, strings and slices, and `if let`, `while let` and `let ... else`
-unwrap one pattern at a time. Arrays come in two shapes — heap `[i32]` grows,
-fixed `[T; N]` lives on the stack — and `struct`/`enum` support payloads,
-generics and exhaustive `match`; traits dispatch statically or through
-`dyn Trait`, and one `Show` impl gives any type its `.show()` printer.
-The [language overview](spec/overview.md)
-covers the rules, and the
-[guide](https://play-rho.github.io/rho/docs/guide/) teaches them one
+unwrap one pattern at a time. Arrays come in two shapes — heap `Array[i32]`
+grows, fixed `[T; N]` lives on the stack — and `struct`/`enum` support
+payloads, generics and exhaustive `match`; traits dispatch statically or
+through `dyn Trait`, and one `Show` impl gives any type its `.show()`
+printer. The [language overview](spec/overview.md) covers the rules, and
+the [guide](https://play-rho.github.io/rho/docs/guide/) teaches them one
 runnable step at a time.
 
 ## Write a library, call it from TypeScript
@@ -265,8 +264,11 @@ boundary in both directions — host functions in, handles and workers out;
   it alive.
 - **No null, no exceptions.** Absence is `Option[T]`, failure is
   `Result[T, E]`, and `?` hands an error straight back to the caller.
-- **Strict numbers.** `i32`, `i64`, `f32`, `f64`, `byte`, `bool`, `char` and
-  `string`. Nothing converts on its own; `as` converts what you ask for.
+- **Strict numbers.** `i8`, `i16`, `i32`, `i64`, `u16`, `u32`, `u64`, `byte`,
+  `f32`, `f64`, `bool`, `char` and `string`. Integers and floats never mix on
+  their own and nothing narrows without `as`; the one implicit conversion is
+  the lossless widening (`byte` into `i32`, `i32` into `i64`, `f32` into
+  `f64`).
 - **Code is a value.** Closures capture by value — a captured `let mut`
   variable becomes a shared cell — function types sit in parameters, fields
   and collection elements, and your own generic types and functions are
