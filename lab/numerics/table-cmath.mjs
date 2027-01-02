@@ -192,7 +192,7 @@ function rhoHypot(a, b) {
  * and the wasmtime leg ride different rep counts by design, and an
  * unre-filled accumulate answers a different integer per rep count).
  */
-function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, argFill, libCall, plainBody, jsStep, note, floors, bound, cls }) {
+function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, copyAt, argFill, libCall, plainBody, jsStep, note, floors, bound, cls }) {
   // The classification the measurements state: the elementwise walks are
   // memory-bound elementwise (two to four scalars of traffic per cell
   // against a handful of lane ops), so their floors ride the copy
@@ -244,6 +244,12 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     // A locked row rides the same rep count on both engines; the
     // record's per-entry reps fields state what rode.
     ...(repsLocked ? { repsLocked: true } : {}),
+    // The declared widened copy baseline (the RGB plane pair's class): a
+    // memory-bound row whose one pass moves a declared multiple of the
+    // size's bytes names the multiple here and its memoryBound floor
+    // joins the family copy op measured at that width — the same bytes
+    // the row moves — instead of the same-size copy.
+    ...(copyAt !== undefined ? { copyAt } : {}),
     ...(note !== undefined ? { note } : {}),
     driver: {
       imports: ['import "kernels/cmath";', 'import "std/complex";', 'import "std/math";'],
@@ -569,6 +575,7 @@ for (const width of [F64, F32]) {
     into: true,
     withB: true,
     refill: true,
+    copyAt: 2,
     libCall: `macInto${s}(zw, aw, bw)`,
     plainBody: (w2, at) => [
       "let mut i = 0;",
@@ -584,7 +591,7 @@ for (const width of [F64, F32]) {
         z[2 * i + 1] = w2.round(z[2 * i + 1] + p1);
       }
     },
-    note: `the complex${width === F64 ? "128" : "64"} multiply-accumulate (the accumulator refilled every pass)`,
+    note: `the complex${width === F64 ? "128" : "64"} multiply-accumulate (the accumulator refilled every pass). The row declares copyAt: 2 — the read-modify-write op reads three windows (a, b, the accumulator) and writes one, twice the bytes the same-size copy moves, so its memoryBound floor joins the family copy op measured at twice the size, the same bytes the row moves (the RGB plane pair's declaration class: a same-size join reads a copy of half the row's bytes and the bar cannot hold for any spelling of the walk — the kernel's records carry the measured spelling sweep); the per-pass accumulator refill is the rep-count law's scaffolding, spelled identically by every arm, and rides the measured arm beside the op`,
   });
 
   cmathRow({

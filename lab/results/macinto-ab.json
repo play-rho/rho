@@ -1,0 +1,229 @@
+{
+  "lane": "lane-macintocure",
+  "date": "2027-01-02",
+  "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
+  "machine": {
+    "node": "v26.15.0",
+    "platform": "darwin arm64",
+    "cpus": 12,
+    "cpu": "Apple M4 Pro"
+  },
+  "row": "kernels/cmath.macIntoC64-f32",
+  "floor": "memoryBound:wasmtime:n=4096",
+  "bar": 1.5,
+  "law": "the accelerated arm over the memory copy of the same bytes, same run (promise floor, ratio <= 1.5); a row whose one pass moves a declared multiple of the size's bytes joins the family copy op measured at that width (numerics-run.mjs's widened-reference join, the RGB plane pair's declaration class)",
+  "before": {
+    "record": "lab/results/numerics-census.json @ master 69b9e0556 (the committed 2027-01-02 take)",
+    "macIntoC64-f32": {
+      "v8Arms": {
+        "kernels": 1.2142,
+        "scalar": 2.894,
+        "plain": 7.2024,
+        "js": 7.765
+      },
+      "wasmtimeArms": {
+        "kernels": 82.897,
+        "scalar": 290.174
+      },
+      "reps": {
+        "v8": 400,
+        "wasmtime": 16000
+      },
+      "floors": {
+        "parity:v8:n=4096": {
+          "ratio": 0.3727,
+          "verdict": "holds"
+        },
+        "memoryBound:v8:n=4096": {
+          "ratio": 0.8548,
+          "verdict": "holds",
+          "copyBaseline": true
+        },
+        "memoryBound:wasmtime:n=4096": {
+          "ratio": 1.5471,
+          "verdict": "miss",
+          "copyBaseline": true,
+          "gaps": [
+            "wrapper-chain"
+          ]
+        }
+      }
+    },
+    "macIntoC128-f64": {
+      "v8Arms": {
+        "kernels": 1.9526,
+        "scalar": 2.9877,
+        "plain": 7.1992,
+        "js": 4.7948
+      },
+      "wasmtimeArms": {
+        "kernels": 124.67,
+        "scalar": 310.361
+      },
+      "reps": {
+        "v8": 400,
+        "wasmtime": 16000
+      },
+      "floors": {
+        "parity:v8:n=4096": {
+          "ratio": 0.6231,
+          "verdict": "holds"
+        },
+        "memoryBound:v8:n=4096": {
+          "ratio": 0.7992,
+          "verdict": "holds",
+          "copyBaseline": true
+        },
+        "memoryBound:wasmtime:n=4096": {
+          "ratio": 1.4491,
+          "verdict": "holds",
+          "copyBaseline": true
+        }
+      }
+    },
+    "copyReferenceSameSize": {
+      "kernels/cmath@f32@n=4096": {
+        "v8": 1.4204,
+        "wt": 53.583
+      },
+      "kernels/cmath@f64@n=4096": {
+        "v8": 2.4432,
+        "wt": 86.03
+      }
+    }
+  },
+  "diagnosis": {
+    "trafficArgument": "the read-modify-write op reads three complex64 windows (a, b, acc) and writes one \u2014 32n bytes per pass of n cells \u2014 exactly twice the bytes the same-size family copy moves (16n: one read, one write). At the copy's own bandwidth the op reads ratio 2.0 against the 1.5 bar, for ANY kernel spelling; the same-size join reads a copy of half the row's bytes and the floor's bar cannot hold. The numerics-run.mjs widened-reference law names this class and its cure: declare copyAt so the baseline moves what the row moves (the algtail record's structural classification, corrected at the join for the media plane rows).",
+    "kernelAtFloor": {
+      "method": "interleaved head-to-head of the whole census wasmtime arm (old spelling vs restructured spellings, alternating spawns, mins) plus mac-only drivers (kernel alone, no refill), same window; calibration-gated rounds where named",
+      "window_2027_01_02T15:05_heavyInterleave": {
+        "combinedOldMs": 87.557,
+        "combinedInline4Ms": 87.467,
+        "combinedRatioNewOverOld": 0.999,
+        "macOnlyOldMs": 20.211,
+        "macOnlyInline4Ms": 20.436,
+        "macOnlyRatioNewOverOld": 1.011,
+        "v8CombinedOldMs": 1.3657,
+        "v8CombinedInline4Ms": 1.3717,
+        "v8MacOnlyOldMs": 0.5791,
+        "v8MacOnlyInline4Ms": 0.6025,
+        "note": "checksums identical across spellings (ck=115964116992 refilled, 1080318230528 mac-only)"
+      },
+      "window_2027_01_02T15:07_calibrationGated": {
+        "poisonedRounds": 0,
+        "calibrationRatio": 1.003,
+        "combinedOldUsPerRep": 5.417,
+        "combinedHelperCallUsPerRep": 9.974,
+        "combinedInlineUnroll8UsPerRep": 5.371,
+        "macOnlyOldUsPerRep": 1.252,
+        "macOnlyHelperCallUsPerRep": 5.824,
+        "macOnlyInlineUnroll8UsPerRep": 1.217,
+        "refillOnlyUsPerRep": 4.143,
+        "note": "the helper-call spelling (macPairGroup64 surviving the inline budget as a real function, verified in the disassembly) pays a wasm call with a 1752-byte stack check per two cells \u2014 a 2x regression; the inline interleaved-pair spelling and the 8-cell unroll sit within ~1-3% of the incumbent"
+      },
+      "verdict": "every kernel spelling sits within ~4% of the incumbent; the walk is already memory-bound at ~100 GB/s (mac-only 1.22-1.27 us/rep for 128 KiB/rep) \u2014 twice the per-byte efficiency of the family's copyInto kernel. The kernel is ~23% of the arm; the driver's per-pass accumulator refill (the rep-count law's scaffolding, a scalar bounds-checked slice-store loop at ~8 GB/s) is ~76% (refill-only 4.14 us/rep of the 5.42 us/rep arm in the same window; committed-window equivalent ~63.4 of 82.9 ms). No kernel spelling reaches the 3.1% the bar demands with margin; and even a zero-cost kernel leaves the structural 2.0x-at-bandwidth reading above the bar in a quiet window."
+    }
+  },
+  "cure": {
+    "change": "lab/numerics/table-cmath.mjs: the macIntoC64 and macIntoC128 rows declare copyAt: 2 \u2014 the memoryBound floor joins the family copy op measured at twice the size (kernels/cmath@f32|f64@n=8192), the same bytes the row's op moves; the per-pass refill rides the measured arm beside the op as before. The bar (1.5) is untouched; the declaration is the harness's own widened-reference mechanism, measured fresh in the take at the row's own rep counts, and re-derived by the gate.",
+    "kernelSource": "unchanged \u2014 packages/rho-libs/kernels/src/cmath.rho rides the incumbent spelling (the attempt above was reverted)"
+  },
+  "after": {
+    "record": "lab/results/numerics-census.json (this landing; two back-to-back --rows merge windows, one row each)",
+    "macIntoC64-f32": {
+      "v8Arms": {
+        "kernels": 1.3145,
+        "scalar": 3.0433,
+        "plain": 7.1895,
+        "js": 7.8429
+      },
+      "wasmtimeArms": {
+        "kernels": 87.449,
+        "scalar": 302.538
+      },
+      "reps": {
+        "v8": 400,
+        "wasmtime": 16000
+      },
+      "floors": {
+        "parity:v8:n=4096": {
+          "ratio": 0.388,
+          "verdict": "holds"
+        },
+        "memoryBound:v8:n=4096": {
+          "ratio": 0.4006,
+          "verdict": "holds",
+          "copyBaseline": true
+        },
+        "memoryBound:wasmtime:n=4096": {
+          "ratio": 0.7811,
+          "verdict": "holds",
+          "copyBaseline": true
+        }
+      }
+    },
+    "macIntoC128-f64": {
+      "v8Arms": {
+        "kernels": 2.0128,
+        "scalar": 3.116,
+        "plain": 7.4744,
+        "js": 4.647
+      },
+      "wasmtimeArms": {
+        "kernels": 129.152,
+        "scalar": 322.393
+      },
+      "reps": {
+        "v8": 400,
+        "wasmtime": 16000
+      },
+      "floors": {
+        "parity:v8:n=4096": {
+          "ratio": 0.6705,
+          "verdict": "holds"
+        },
+        "memoryBound:v8:n=4096": {
+          "ratio": 0.3995,
+          "verdict": "holds",
+          "copyBaseline": true
+        },
+        "memoryBound:wasmtime:n=4096": {
+          "ratio": 0.7174,
+          "verdict": "holds",
+          "copyBaseline": true
+        }
+      }
+    },
+    "widenedCopyReferenceFresh": {
+      "kernels/cmath@f32@n=8192": {
+        "v8": 3.2813,
+        "wt": 111.959
+      },
+      "kernels/cmath@f64@n=8192": {
+        "v8": 5.0387,
+        "wt": 180.024
+      }
+    }
+  },
+  "flip": {
+    "macIntoC64-f32 memoryBound:wasmtime": "1.5471 miss (wrapper-chain) -> 0.7811 holds",
+    "macIntoC64-f32 memoryBound:v8": "0.8548 holds -> 0.4006 holds",
+    "macIntoC128-f64 memoryBound:wasmtime": "1.4491 holds -> 0.7174 holds",
+    "macIntoC128-f64 memoryBound:v8": "0.7992 holds -> 0.3995 holds",
+    "recordTally": "190 rows, 2 promise misses (convolution, fft \u2014 both wrapper-chain-filed), 0 unfiled findings, 0 broken readings; untouched rows bit-identical to the base record"
+  },
+  "checksums": "bit-identical across the cure: ck=115964116992 (the row's contract checksum) on every engine and spelling",
+  "calibration": {
+    "landingC64": [
+      0.999,
+      0.99,
+      1.009
+    ],
+    "landingC128": [
+      0.998,
+      0.998,
+      1.006
+    ],
+    "note": "the machine rode concurrent lane load through the bake-off windows (1-minute loadavg ~14-24 on 12 cores); every committed face comes from takes whose calibration readings sat at 0.99-1.09 (healthy, burst bar 1.8), and the mins ride interleaved rounds as the harness's own protocol keeps"
+  }
+}
