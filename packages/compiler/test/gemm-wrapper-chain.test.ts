@@ -27,8 +27,14 @@ type ProjectScope = NonNullable<ProjectOptions["scopes"]>[number];
  *  - no indirect call anywhere reachable from main (the dynamic-dispatch
  *    law the wrapper-chain class names);
  *  - the walk's remaining calls are the extent checks (`mixExtent`, once
- *    per operand, outside every loop) and the runtime's own element
- *    helpers — nothing else.
+ *    per operand), the mixed-fraction integer dot tile's kernel
+ *    (`gemmSmallDot`, once, through the dispatch's inlined gate — the
+ *    kernels-level cure that rides the contiguous signed layout's SIMD
+ *    dot lanes; the strided, transposed and unsigned rows keep the
+ *    walk's own scalar tile) and the runtime's own element helpers —
+ *    nothing else. Every one of the non-helper calls sits OUTSIDE every
+ *    loop: no per-cell call survives anywhere in the chain, which is the
+ *    fact the wrapper-chain filing's law reads.
  *
  * What the rows DO carry is the check ladder, and the cure's boundary is
  * now pinned on both sides. The strided-window prelude law LANDED for
@@ -278,6 +284,33 @@ function callsIn(ir: { funcs: { name: string; body: IrInstr[] }[] }, name: strin
     .map((i) => i.func);
 }
 
+/** The `{func, loopDepth}` face of one function's calls — loopDepth is the
+ * number of enclosing `while` shapes, so 0 names a call outside every
+ * loop (the shape the wrapper-chain law reads: per-cell work is inline,
+ * the called kernels ride once per invocation). */
+function callsWithLoopDepth(ir: { funcs: { name: string; body: IrInstr[] }[] }, name: string): { func: string; loopDepth: number }[] {
+  const fn = ir.funcs.find((f) => f.name === name);
+  const out: { func: string; loopDepth: number }[] = [];
+  if (fn === undefined) return out;
+  const walk = (body: IrInstr[], loopDepth: number): void => {
+    for (const instr of body) {
+      if (instr.k === "call") out.push({ func: instr.func, loopDepth });
+      else if (instr.k === "if") {
+        walk(instr.then, loopDepth);
+        walk(instr.else ?? [], loopDepth);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs ?? [], loopDepth + 1);
+        walk(instr.body, loopDepth + 1);
+      } else if (instr.k === "switch") {
+        for (const c of instr.cases) walk(c.body, loopDepth);
+        walk(instr.fallback, loopDepth);
+      } else if (instr.k === "blockScope") walk(instr.body, loopDepth);
+    }
+  };
+  walk(fn.body, 0);
+  return out;
+}
+
 interface Compiled {
   ir: NonNullable<ReturnType<typeof compile>["ir"]>;
   wasm: NonNullable<ReturnType<typeof compile>["wasm"]>;
@@ -323,7 +356,7 @@ describe("mixed gemm: the wrapper chain is abstraction-free (the census's top no
       }
     });
 
-    it(`${dtype}: the chain enters the monomized walk directly, and the walk calls only the extent checks and the element helpers`, async () => {
+    it(`${dtype}: the chain enters the monomized walk directly, and the walk calls only the extent checks, the dot tile and the element helpers`, async () => {
       const { ir } = await compileRow(driver, dtype);
       const into = dtype === "i8" ? "mixed.gemmI8Into" : "mixed.gemmI16Into";
       const intoCalls = callsIn(ir, into);
@@ -331,19 +364,39 @@ describe("mixed gemm: the wrapper chain is abstraction-free (the census's top no
         intoCalls.includes(walk),
         `${into} must call ${walk} directly, got ${JSON.stringify(intoCalls)}`,
       );
-      // The walk's own calls: the two extent checks and the runtime's
-      // element helpers (loads, stores, the check ladders' traps) — nothing
-      // else. The extent checks sit outside every loop (the refusal ladder).
+      // The walk's own calls: the two extent checks, the integer dot
+      // tile's kernel (the dispatch's gate inlined; the contiguous signed
+      // layout's SIMD walk — the kernels-level cure, called once,
+      // monomized per dtype) and the runtime's element helpers (loads,
+      // stores, the check ladders' traps) — nothing else. Both non-helper
+      // callees sit OUTSIDE every loop: the per-cell work stays the
+      // walk's own inline tile, the shape the wrapper-chain filing's law
+      // reads.
+      const dotKernel = `mixed.gemmSmallDot__${dtype}`;
       const walkCalls = callsIn(ir, walk);
       const foreign = walkCalls.filter(
         (c) =>
           c !== "mixed.mixExtent" &&
+          c !== dotKernel &&
           !c.startsWith("rho_bytes_") &&
           !c.startsWith("rho_array_") &&
+          !c.startsWith("rho_simd_") &&
           c !== "__rho_trap",
       );
       assert.deepEqual(foreign, [], `the walk names no other callee, got ${JSON.stringify(foreign)}`);
       assert.ok(walkCalls.includes("__rho_trap"), "the per-element check ladders are spelled");
+      const depths = callsWithLoopDepth(ir, walk);
+      for (const kernel of ["mixed.mixExtent", dotKernel]) {
+        assert.ok(
+          depths.some((c) => c.func === kernel && c.loopDepth === 0),
+          `${kernel} must ride outside every loop (the once-per-invocation shape)`,
+        );
+        assert.deepEqual(
+          depths.filter((c) => c.func === kernel && c.loopDepth > 0),
+          [],
+          `no ${kernel} call may ride inside a loop`,
+        );
+      }
     });
 
     it(`${dtype}: the check-ladder count holds the lawful decline (the strided-prelude cure's boundary)`, async () => {
