@@ -3653,8 +3653,8 @@
     {
       "record": "arrayfrom-cure-2027-01-01.json",
       "kind": "absolute",
-      "harness": "lab/arrayfrom-cure-ab.mjs — the from-row cure's A/B (the BEFORE arm compiles packages/rho-libs/ndarray/src at the master spelling out of the script's own shadow tree, the AFTER arm the worktree's spelling; interleaved calibrated rounds A/B/B/A, the per-arm checksum lines held byte-identical, live objects 0)",
-      "engines": "rho on V8, both arms in one interleaved run; the walls advisory by the header's own law — the claims the cure files are the alloc census per pass and the refusal-equivalence checksums (lab/arrayfrom-refusals-ab.mjs, identical before/after)",
+      "harness": "lab/arrayfrom-cure-ab.mjs \u2014 the from-row cure's A/B (the BEFORE arm compiles packages/rho-libs/ndarray/src at the master spelling out of the script's own shadow tree, the AFTER arm the worktree's spelling; interleaved calibrated rounds A/B/B/A, the per-arm checksum lines held byte-identical, live objects 0)",
+      "engines": "rho on V8, both arms in one interleaved run; the walls advisory by the header's own law \u2014 the claims the cure files are the alloc census per pass and the refusal-equivalence checksums (lab/arrayfrom-refusals-ab.mjs, identical before/after)",
       "retake": {
         "command": [
           "node",
@@ -3668,15 +3668,15 @@
           "rows[2].afterVsBefore"
         ]
       },
-      "note": "the library re-spelling cure (no compiler change): owningFrame's walks while-spelled over the rank and from's cell count spelled in the body — from-cellsOf 0.82x with per-pass heap traffic 7 -> 6 allocations, the plain twin control 1.04x (its weather), zeros-cellsOf 1.00x; the census row the cure answers reads 0.46x scalar/js on the post-cure take (numerics-census-fieldpath-six-2027-01-01.json) where the 2026-12-31 take read 1.17x"
+      "note": "the library re-spelling cure (no compiler change): owningFrame's walks while-spelled over the rank and from's cell count spelled in the body \u2014 from-cellsOf 0.82x with per-pass heap traffic 7 -> 6 allocations, the plain twin control 1.04x (its weather), zeros-cellsOf 1.00x; the census row the cure answers reads 0.46x scalar/js on the post-cure take (numerics-census-fieldpath-six-2027-01-01.json) where the 2026-12-31 take read 1.17x"
     },
     {
       "record": "numerics-census-fieldpath-six-2027-01-01.json",
       "kind": "absolute",
       "harness": "node lab/numerics/numerics-run.mjs --records census --only <the six ndarray row ids> --skip-rust --skip-consumers --skip-boundary (the harness's --only subset, its exit law green: 0 unfiled findings, every wall a positive finite number)",
       "engines": "rho on V8 (the library call, its features=[] twin, the in-driver plain twin and the JS TypedArray twin on the same interleaved calibrated rounds; 3 healthy rounds per row)",
-      "reason": "the six field-path rows re-taken on the arrayfrom-cure tree (packages/rho-libs/ndarray/src/array.rho's while-spelled walks and inlined cell count, lab/results/arrayfrom-cure-2027-01-01.json carries the A/B) — the post-cure face of the evidence take; it supersedes numerics-census-fieldpath-six-2026-12-31.json by the record's own supersedes line",
-      "note": "all six rows HOLD the parity floor outright on the fresh take — array.from-f32 0.46x (the cure's own row, 1.17x on the 2026-12-31 take), add-f32 0.63x, mulScalarInto-f32 0.78x, addBroadcast-f32 0.69x, addBroadcastInto-f32 0.43x, sum-f64 0.70x — taken under concurrent process load (18.57 at start), like with like with the miss's own loaded window"
+      "reason": "the six field-path rows re-taken on the arrayfrom-cure tree (packages/rho-libs/ndarray/src/array.rho's while-spelled walks and inlined cell count, lab/results/arrayfrom-cure-2027-01-01.json carries the A/B) \u2014 the post-cure face of the evidence take; it supersedes numerics-census-fieldpath-six-2026-12-31.json by the record's own supersedes line",
+      "note": "all six rows HOLD the parity floor outright on the fresh take \u2014 array.from-f32 0.46x (the cure's own row, 1.17x on the 2026-12-31 take), add-f32 0.63x, mulScalarInto-f32 0.78x, addBroadcast-f32 0.69x, addBroadcastInto-f32 0.43x, sum-f64 0.70x \u2014 taken under concurrent process load (18.57 at start), like with like with the miss's own loaded window"
     },
     {
       "record": "oir-parity-2027-01-01-rerecord.json",
@@ -3691,29 +3691,29 @@
       "kind": "dated-copy",
       "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01-guardedface.json --record lab/results/oir-parity-2027-01-01-guardedface.json",
       "engines": "the full corpus leg, 1131 programs x SIMD on/off = 2262 comparisons, on V8 (the wasmtime mirror where the binary answers)",
-      "reason": "the parity-face merge's green confirmation sweep beside the guardedface re-record — the standing gate reads the guardedface baseline directly (tools/oir-parity.test.mjs's BASELINE_PATH) and rides the sweep's own script, not this copy; the copy stays as the clean-writer re-record's proof",
-      "note": "GREEN: 2139 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 0 diverged, 0 bytes moved — every comparison agrees with the recorded oracle's face or refuses identically under the named law"
+      "reason": "the parity-face merge's green confirmation sweep beside the guardedface re-record \u2014 the standing gate reads the guardedface baseline directly (tools/oir-parity.test.mjs's BASELINE_PATH) and rides the sweep's own script, not this copy; the copy stays as the clean-writer re-record's proof",
+      "note": "GREEN: 2139 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 0 diverged, 0 bytes moved \u2014 every comparison agrees with the recorded oracle's face or refuses identically under the named law"
     },
     {
       "record": "oir-parity-2027-01-01-staleface.json",
       "kind": "dated-copy",
       "harness": "node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01.json --record lab/results/oir-parity-2027-01-01-staleface.json",
       "engines": "the full corpus leg, 1131 programs x SIMD on/off = 2262 comparisons, on V8 (the wasmtime mirror where the binary answers)",
-      "reason": "the re-record law's own catch, kept as the finding's evidence (spec/internals/optimization-ir.md's face-seam law names it) — the sweep rode a tree whose lowering-level cures landed after the recorded face's last re-record, and the cure was the guardedface re-record the same merge landed, so a re-take would measure the cured tree, not the staleness",
-      "note": "RED: 2049 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 90 diverged — 45 ndarray/f32-family rows moved their none-level module hash on both SIMD axes while every behavioral row held green (stdout bytes, exit status, trap shape, leak count, wasmtime leg), 180 bytes-moved marks; the face re-recorded off a clean writer run as the cure (lab/results/oir-baseline-2027-01-01-guardedface.json, the predecessor carrying its supersededBy header)"
+      "reason": "the re-record law's own catch, kept as the finding's evidence (spec/internals/optimization-ir.md's face-seam law names it) \u2014 the sweep rode a tree whose lowering-level cures landed after the recorded face's last re-record, and the cure was the guardedface re-record the same merge landed, so a re-take would measure the cured tree, not the staleness",
+      "note": "RED: 2049 parity ok, 30 ok-trap, 33 simd-refused, 48 unbind, 12 no-main, 0 compile errors, 0 census reds, 0 baseline misses, 90 diverged \u2014 45 ndarray/f32-family rows moved their none-level module hash on both SIMD axes while every behavioral row held green (stdout bytes, exit status, trap shape, leak count, wasmtime leg), 180 bytes-moved marks; the face re-recorded off a clean writer run as the cure (lab/results/oir-baseline-2027-01-01-guardedface.json, the predecessor carrying its supersededBy header)"
     },
     {
       "record": "guards-gemm-ab.json",
       "kind": "absolute",
       "harness": "lab/guards-gemm-ab.mjs",
-      "reason": "the composed-stride cure's one-off A/B at its recorded tree state — the before arm plants the facts layer's region-removed lever (__factsCorruption.paramValueRegion = () => undefined), so a fresh take would measure a different compiler, not this cure's face; the take is advisory (loadavg 19.6) and its walls are the cure's evidence, not a standing claim",
-      "note": "the composed regions close the tail walk's two load ladders (traps 12 -> 10 on both shapes, IR-verified) with the measured ratio essentially flat — the honest wall verdict on this spelling is nil-to-noise, the proof verdict real; the quiet re-take skips it deliberately"
+      "reason": "the composed-stride cure's one-off A/B at its recorded tree state \u2014 the before arm plants the facts layer's region-removed lever (__factsCorruption.paramValueRegion = () => undefined), so a fresh take would measure a different compiler, not this cure's face; the take is advisory (loadavg 19.6) and its walls are the cure's evidence, not a standing claim",
+      "note": "the composed regions close the tail walk's two load ladders (traps 12 -> 10 on both shapes, IR-verified) with the measured ratio essentially flat \u2014 the honest wall verdict on this spelling is nil-to-noise, the proof verdict real; the quiet re-take skips it deliberately"
     },
     {
       "record": "guards-min-sort-ab.json",
       "kind": "absolute",
       "harness": "lab/numerics/numerics-run.mjs --records census --only min-f32,sort-f64 --skip-rust --skip-boundary --skip-consumers --sweep none",
-      "reason": "two census pilots one lever apart (the regions live vs the region-removed plant held through a --import preload) at their recorded tree state — a fresh take measures today's compiler, not the before/after face this pair pins; the pilots are the callee-guard family's re-check evidence, not a standing wall claim",
+      "reason": "two census pilots one lever apart (the regions live vs the region-removed plant held through a --import preload) at their recorded tree state \u2014 a fresh take measures today's compiler, not the before/after face this pair pins; the pilots are the callee-guard family's re-check evidence, not a standing wall claim",
       "note": "the exactness law held in both takes (ck=1067450368 on the min rows, ck=4611686018427387904 on the sort row), every round calibrated healthy (ratios 0.984-1.045); numeric.min-f32 holds its parity floor (0.86, the standing 0.84 class) and numeric.sort-f64 keeps its miss on the algorithm face (4.22x, the regions-removed arm proving the bounds checks are not the tax); the quiet re-take skips it deliberately"
     },
     {
@@ -3750,14 +3750,36 @@
           "results[15].minMs.after"
         ]
       },
-      "note": "the three-floor cure A/B (storageConversion lane faces in kernels/convert.rho, the mixedFraction integer dot tile + float decodeRun routing in kernels/mixed.rho, and the ndarray matmul-f32 Slice-native vec tile behind MmVecRow in kernels/matmul.rho); --rev names the cure lane's branch point 8d9191a59, so the before era reads the pre-cure sources out of git exactly and the after era is the current tree; the record's residuals stay residual on a re-take (the encode rows' RTNE lane math, the float rows' decode+f32-tile floor vs the sub-1.0 bands, i8/i16's pack+extract overhead) and lab/kernels.fft-f64 is deliberately untouched — its acceleration floor is a promise miss filed vectorizer-refusal, and a landed scalar->SIMD arm under the 2.5x bar would unfile it"
-
+      "note": "the three-floor cure A/B (storageConversion lane faces in kernels/convert.rho, the mixedFraction integer dot tile + float decodeRun routing in kernels/mixed.rho, and the ndarray matmul-f32 Slice-native vec tile behind MmVecRow in kernels/matmul.rho); --rev names the cure lane's branch point 8d9191a59, so the before era reads the pre-cure sources out of git exactly and the after era is the current tree; the record's residuals stay residual on a re-take (the encode rows' RTNE lane math, the float rows' decode+f32-tile floor vs the sub-1.0 bands, i8/i16's pack+extract overhead) and lab/kernels.fft-f64 is deliberately untouched \u2014 its acceleration floor is a promise miss filed vectorizer-refusal, and a landed scalar->SIMD arm under the 2.5x bar would unfile it"
+    },
+    {
+      "record": "seedprelude-2027-01-02.json",
+      "kind": "absolute",
+      "harness": "lab/seedprelude-ab.mjs",
+      "engines": "the invariant-seed prelude's cure A/B (oir/bounds.ts route B's seed extension, the seed-slot chain and the +1 twin counters, against its boundsSeedOpt off state): the copywin shape's checked minMs against the unchecked floor is the headline (2.313x v8 / 2.553x wasmtime checked-over-cured), the sort plain twin 1.248x/1.140x, and the single-receiver reduction walk's honest 0.991x where the vectorizer's conjunct already owns the shape",
+      "retake": {
+        "command": [
+          "node",
+          "lab/seedprelude-ab.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/seedprelude-2027-01-02.json",
+        "headlines": [
+          "shapes.copywin.v8.minMs",
+          "shapes.copywin.wasmtime.minMs",
+          "shapes.sortplain.v8.minMs",
+          "shapes.walk.v8.minMs"
+        ]
+      },
+      "note": "the parameter-bounded loop's seed-slot chain A/B: the copywin window (dst[k]=src[i] with both counters walking one seed) prices the checked-over-cured ratio, the sort plain twin prices the honest prelude on the census sort row's own loop shape, and the walk shape is the control where the elimination already holds \u2014 the lever law keeps the off state compilable beside the shipped tree"
     }
   ],
   "currency": {
     "law": "the re-take trigger machine-checked (lab/notes/wall-measurement-recipe.md): a retake row whose named inputs' bytes differ from its capture anchor's reads STALE until re-taken; the lawful cure is the quiet re-take plus a fresh capture block, never a stamp edit; a legitimate change moves this block in the same commit",
     "recordedAt": "2027-01-02",
-    "tree": "b1e4c175abf30734de286a8c21131fcdd51892c5",
+    "tree": "79650f9b835ea84431f5279cfe3ebe345c7beec0",
     "stale": [
       "access-hoist.json",
       "arrayops-gelu-ab.json",
@@ -3823,4 +3845,3 @@
     ]
   }
 }
-
