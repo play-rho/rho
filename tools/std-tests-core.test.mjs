@@ -1492,6 +1492,18 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       // Container tails: a comma with no value behind it, in both shapes.
       "e15=ERR unexpected character@5",
       "e16=ERR unexpected character@3",
+      // Hostile: ten thousand opens that never close refuse positioned at
+      // the input's end — the value slot's EOF arm for the bare spellings
+      // (arrays at 10000, objects at 50000) and the close arm's
+      // unterminated-array answer once a value rides the whole stack. The
+      // explicit frames carry the depth; the error, never a stack crash.
+      "du1=ERR unexpected end of input@10000",
+      "du2=ERR unterminated array@10001",
+      "du3=ERR unexpected end of input@50000",
+      // Hostile: duplicate keys at scale — 4000 members over 2000 keys in
+      // reverse order sort and dedup to the first position with the last
+      // value, exactly the small objects' law.
+      "du4=mc=2000 k0=101999 k1999=100000",
       "",
     ]);
   });
@@ -1663,6 +1675,13 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "alloc csvWrite20=20 sum=64000",
       "alloc jsonWrite=1 len=68",
       "alloc jsonWrite20=20 sum=96400",
+      // Hostile: an unterminated quoted field spanning five thousand
+      // embedded newlines refuses at its opening quote (line 2, col 3) —
+      // the whole field is walked, the error names where the quote opened,
+      // never the input's end; a ragged record after ten thousand
+      // conforming rows names its own row 10002.
+      "hs1=err 2:3: unterminated quoted field",
+      "hs2=err 10002:1: row 10002 has 3 fields, header has 2",
       "",
     ]);
   });
@@ -1731,6 +1750,10 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
       "w5=k = \\xc3\\xa9\\n",
       "w6=true",
       "w7=true",
+      // Hostile: an unterminated "..." value on a one-hundred-thousand-byte
+      // line refuses at its opening quote (line 1, col 3) — the whole line
+      // is walked, the error names where the quote opened.
+      "h1=err 1:3: unterminated quoted value",
       "",
     ]);
   });

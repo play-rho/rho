@@ -529,6 +529,23 @@ const TOML_API_OUT = [
   "t7=null does not fit a TOML document",
   "t8=78",
   "t9=field 'x': missing",
+  // Hostile: the depth law at scale — ten thousand nested arrays parse,
+  // format byte-identically and compare equal (every walk on an explicit
+  // stack, so the depth never touches the call stack); the inline-table
+  // spelling rides the same machine's other frame arm at two thousand;
+  // ten thousand open arrays that never close refuse positioned at the
+  // input's end (line 1, col 10005).
+  "ad1=true",
+  "ad2=true",
+  "ad3=16009",
+  "ad4=ERR unterminated array@1:10005",
+  // Hostile: a UTF-8 BOM is not whitespace to this unit — the bytes pass
+  // both document gates and refuse as the key grammar's own error at
+  // line 1 col 1 (csv and ini skip one; toml takes raw bytes).
+  "ad5=ERR bad key@1:1",
+  // Hostile: duplicate keys at scale — two thousand distinct keys parse,
+  // and the one duplicate refuses at its own line and column.
+  "ad6=ERR duplicate key@2001:4",
 ].join("\n") + "\n";
 
 gatedDescribe("std/toml — the unit's API law", () => {
