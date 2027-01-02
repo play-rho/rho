@@ -668,7 +668,15 @@ return class extends Base {
     const concrete = new Map<string, RhoType>(ownerBindings);
     for (const name of ownParams) concrete.set(name, bindings.get(name)!);
     const mangledOwn = ownParams.map((p) => typeName(concrete.get(p)!));
-    const mangled = `${mangleBase}__${mangledOwn.join("__")}`;
+    // The instance key claims through the ownership law (`claimFnKey`): a
+    // plain method's NAME can spell this very join (`A.f[i32]` and a plain
+    // `A.f__i32` both spell `A__f__i32`), and the naming lints make neither
+    // illegal — the identities differ, so the second arrival mints and both
+    // bodies register and dispatch on their own keys.
+    const mangled = this.claimFnKey(
+      `${mangleBase}\u0000${method.name}\u0000own:${mangledOwn.join(",")}`,
+      `${mangleBase}__${mangledOwn.join("__")}`,
+    );
     if (mangled.length > Checker.MAX_MANGLED_NAME_LENGTH) {
       this.error(
         `generic instantiation is runaway: the instance name of '${method.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic method recurses without converging`,
@@ -931,7 +939,13 @@ return class extends Base {
     const concreteBindings = new Map<string, RhoType>(ownerBindings);
     for (const name of ownParams) concreteBindings.set(name, bindings.get(name)!);
     const mangledOwn = ownParams.map((p) => typeName(concreteBindings.get(p)!));
-    const mangled = `${key}__${method.name}${mangledOwn.length > 0 ? `__${mangledOwn.join("__")}` : ""}`;
+    // The same ownership law as the inherent template's join above: the
+    // natural spelling of a member instance can collide with a plain
+    // method's own name, and the second identity mints.
+    const mangled = this.claimFnKey(
+      `${key}\u0000${method.name}\u0000own:${mangledOwn.join(",")}`,
+      `${key}__${method.name}${mangledOwn.length > 0 ? `__${mangledOwn.join("__")}` : ""}`,
+    );
     if (mangled.length > Checker.MAX_MANGLED_NAME_LENGTH) {
       this.error(
         `generic instantiation is runaway: the instance name of '${method.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
@@ -1101,7 +1115,14 @@ return class extends Base {
     });
 
     const key = displayTypeName(instance.def.name);
-    const mangled = `${instance.def.name}__${methodName}`;
+    // The key claims through the ownership law (the ext twin of the
+    // inherent materialization's claim): a plain method and an ext member
+    // of one (type, name) share the identity and the key; a foreign
+    // spelling mints its own.
+    const mangled = this.claimFnKey(
+      `${instance.def.name}\u0000${methodName}`,
+      `${instance.def.name}__${methodName}`,
+    );
     const existing = this.materializedMethod(mangled, key, methodName, method.nameSpan);
     if (existing !== undefined) return existing;
 

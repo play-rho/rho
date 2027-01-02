@@ -1471,6 +1471,50 @@ gatedDescribe("std/regex", () => {
     assert.deepEqual(out.split("\n"), REGEX_OUT);
   });
 
+  it("pins the degenerate quantifier and alternation faces (regex_edge.rho): zero bounds, empty arms, the nested star", async () => {
+    const out = await driverLines("regex_edge.rho");
+    assert.deepEqual(out.split("\n"), [
+      // a{0}: the zero minimum makes every position a match — isMatch
+      // answers true on any text, findAll walks one advance per empty
+      // match (four on "aaa"), and group 0 is the empty text at 0.
+      "z1=true true n=4 at=0..0 g0=",
+      // a{0,3} greedy: up to three a's per match, the empty matches
+      // riding findAll's advance law between them.
+      "z2=[0..2:aa|2..2:|3..5:aa|5..5:]",
+      // a{0,} is a*'s machine: the empty match on no-a text, the one
+      // greedy match plus its trailing empty on a-runs.
+      "z3=true n=2",
+      // a{0,0}: every bound zero — the empty matches only.
+      "z4=[0..0:|1..1:|2..2:]",
+      // A bare `|` (two empty arms) matches empty everywhere.
+      "z5=true true n=3",
+      // A group of two empties: group 1 answers the empty text, never
+      // None.
+      "z6=g0= g1=",
+      // An empty arm inside a star: (a|)*b swallows the run and the scan
+      // terminates.
+      "z7=[0..3:aab]",
+      // Leftmost-first with an empty FIRST arm: wherever the empty arm's
+      // continuation can complete, it wins; where it cannot, the `a` arm
+      // takes the whole match.
+      "z8=g0=ax",
+      "z9=g0=x",
+      // An empty LAST arm: the consuming arms run first, the exit
+      // outranks the empty re-entry at the shared end, and group 1 keeps
+      // the last consuming iteration's text.
+      "z10=g0=ab g1=b",
+      // The nested star (a*)*b: epsilon loops fold, the scan terminates
+      // on every input class — runs, the bare b, mixed tails.
+      "z11=true true true false",
+      // The star-over-star group content: the outer iteration's last
+      // inner run.
+      "z12=g0=aab g1=aa",
+      // Three stacked closures one scan: ((a?)*)*b.
+      "z13=[0..3:aab]",
+      "",
+    ]);
+  });
+
   it("the vector table agrees with the host RegExp (leftmost-first oracle)", () => {
     // The same table the driver walks, recomputed here with JS
     // RegExp semantics: non-overlapping left-to-right matches, an empty

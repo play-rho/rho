@@ -22,6 +22,23 @@ export function isWasmPath(input: string): boolean {
 }
 
 /**
+ * The refusal for a source path handed where a built module belongs (`rho
+ * abi src.rho`, `rho api diff src.rho app.wasm`): the command reads a
+ * module's rho_abi section, and a source file has none until `rho build`
+ * writes it — the same build-first cure `rho run`'s prebuilt gate speaks.
+ * A usage refusal (exit 2): the invocation names the wrong kind of input,
+ * not a module whose content refuses. No-op for any other spelling, so the
+ * section reader's own verdict keeps answering the non-module bytes.
+ */
+export function refuseRhoSourceInput(input: string, cmd: string): void {
+  if (!input.toLowerCase().endsWith(".rho")) return;
+  console.error(
+    `error: '${input}' is a source file, not a built module — 'rho ${cmd}' reads the rho_abi section a build writes; build first ('rho build'), then pass the module`,
+  );
+  process.exit(USAGE_EXIT);
+}
+
+/**
  * A compiled module's bytes, read raw — never decoded as text, the way a
  * source read is. The same clean failure classes a source read reports,
  * worded for the file kind.

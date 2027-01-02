@@ -102,6 +102,7 @@
 import { generateLinkDepSurface, type LinkDependency, type LinkDepSurface } from "./linkdeps.js";
 import {
   BlockExpr,
+  ConstParamDecl,
   DestructurePattern,
   Expr,
   ExtDecl,
@@ -110,6 +111,7 @@ import {
   ImportDecl,
   Item,
   Module,
+  Param,
   Pattern,
   Stmt,
   StructLitExpr,
@@ -2102,8 +2104,13 @@ function rewriteModule(
         item.intrinsicExit = true;
       }
       if (ctx.mod.prefix !== "") item.name = ctx.mod.prefix + item.name;
-      for (const param of item.params) rewriteTypeExpr(param.type, ctx);
-      if (item.returnType !== undefined) rewriteTypeExpr(item.returnType, ctx);
+      // The extern's own type parameters are its signature's binding
+      // environment (a generic extern's parameter types spell them; the
+      // checker resolves the parameter before any module type of the same
+      // name), so the walks carry them bare exactly as the checker reads.
+      const externNames = declParamNames(item);
+      for (const param of item.params) rewriteTypeExpr(param.type, ctx, externNames);
+      if (item.returnType !== undefined) rewriteTypeExpr(item.returnType, ctx, externNames);
       out.push(item);
     } else if (item.kind === "ConstDecl") {
       // A constant is a module-scope name like a function's: it gains the
@@ -2271,19 +2278,15 @@ function rewriteTraitDecl(decl: TraitDecl, ctx: RewriteContext): void {
       }
     }
   }
-  for (const method of decl.methods) {
-    for (const param of method.params) rewriteTypeExpr(param.type, ctx);
-    if (method.returnType !== undefined) rewriteTypeExpr(method.returnType, ctx);
-    // A default body rewrites in the trait's own module scope: its bare
-    // value names (the module's own functions and constants) gain the prefix
-    // and its type names the type walk takes, so the body the impl inherits
-    // reads absolute names the merged checker resolves anywhere.
-    if (method.body !== undefined) {
-      const shadowed = new Set<string>();
-      for (const param of method.params) shadowed.add(param.name);
-      rewriteBlock(method.body, ctx, shadowed);
-    }
-  }
+  // A requirement or default-method signature and body walk exactly like a
+  // fn declaration's (rewriteCallable): the generic names the method
+  // declares are its binding environment, a default body rewrites in the
+  // trait's own module scope (its bare value names gain the prefix, its
+  // type names the type walk takes, so the body the impl inherits reads
+  // absolute names the merged checker resolves anywhere), and a parameter's
+  // default value — refused on requirements by the checker, spelled by no
+  // trait method — walks the same constant law if the AST ever carries one.
+  for (const method of decl.methods) rewriteCallable(method, ctx);
 }
 
 /**
@@ -2318,7 +2321,13 @@ function ownerImportForTrait(
 }
 
 function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
-  rewriteTypeExpr(decl.targetType, ctx);
+  // The impl's own generic names are the binding environment of its header
+  // and associated bindings: a type parameter spelled in the target type
+  // (`impl[T] PartialEq for Pair[T]`) or in an associated binding's type
+  // stays bare exactly as the checker resolves it — first, before any
+  // module type of the same name.
+  const names = declParamNames(decl);
+  rewriteTypeExpr(decl.targetType, ctx, names);
   // The impl's own module, recorded for the impl-ownership law: the merged
   // header names no origin (a third module's `impl pair.Pair` and the pair
   // module's own `impl Pair` spell the same merged target), so the law's
@@ -2385,22 +2394,23 @@ function rewriteImplDecl(decl: ImplDecl, ctx: RewriteContext): void {
   // not know ("unknown type 'Tok'" at the binding) while the same impl as
   // the entry compiles clean.
   for (const binding of decl.assocTypes ?? []) {
-    rewriteTypeExpr(binding.type, ctx);
+    rewriteTypeExpr(binding.type, ctx, names);
   }
   for (const binding of decl.assocConsts ?? []) {
-    rewriteTypeExpr(binding.type, ctx);
+    rewriteTypeExpr(binding.type, ctx, names);
     rewriteExpr(binding.init, ctx, new Set<string>());
   }
   for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
 }
 
 function rewriteExtDecl(decl: ExtDecl, ctx: RewriteContext): void {
-  // The target type rewrites like an impl header's; the block's own type
-  // parameters are plain names with no rewrite (a target argument is one of
-  // them by the header law, and a type parameter never collides with a
-  // module type this law accepts). The ext carries its origin module like an
-  // impl does — the rho doc listing and the diagnostic voices read it.
-  rewriteTypeExpr(decl.targetType, ctx);
+  // The target type rewrites like an impl header's, over the block's own
+  // generic names: a type parameter spelled in the target or its arguments
+  // stays bare (the checker resolves the parameter first), and a const
+  // argument in the header folds against the merged constant table with the
+  // same two-sided law. The ext carries its origin module like an impl
+  // does — the rho doc listing and the diagnostic voices read it.
+  rewriteTypeExpr(decl.targetType, ctx, declParamNames(decl));
   decl.originModule = ctx.mod.prefix;
   for (const method of decl.methods) rewriteFnDecl(method, ctx, true);
 }
@@ -2410,6 +2420,29 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
   if (!isMethod && ctx.mod.prefix !== "") {
     decl.name = ctx.mod.prefix + decl.name;
   }
+  rewriteCallable(decl, ctx);
+}
+
+/**
+ * The signature-and-body walk one callable declaration takes — a top-level
+ * fn, an impl or ext method, or a trait requirement with its default body:
+ * the same law everywhere (the declaration's generic names are its binding
+ * environment, a trailing default walks the constant law over no bindings,
+ * the body's value names shadow). The parameter is the structural shape
+ * FnDecl and TraitMethodSig both carry, so the trait's method loop takes the
+ * identical walk a written impl method does.
+ */
+function rewriteCallable(
+  decl: {
+    typeParams?: string[];
+    constParams?: ConstParamDecl[];
+    typeParamBounds?: { traits: Array<{ name: string; nameSpan: Span }> }[];
+    params: Param[];
+    returnType?: TypeExpr;
+    body?: BlockExpr;
+  },
+  ctx: RewriteContext,
+): void {
   // A bound names this module's traits the same way an impl header does: the
   // trait itself gains the module prefix during the merge, so an unqualified
   // bound must be prefixed too or it dangles after the merge. A qualified
@@ -2426,14 +2459,40 @@ function rewriteFnDecl(decl: FnDecl, ctx: RewriteContext, isMethod: boolean): vo
       }
     }
   }
+  // The declaration's generic names are the binding environment of its
+  // signature and body (see declParamNames): the checker resolves a type
+  // parameter before any module type and a const parameter before any
+  // module constant, so the walk leaves those spellings bare even when the
+  // module declares an item of the same name. `shadowed` carries the VALUE
+  // names only — the const parameters (values the body reads, lowered to
+  // instance bindings) and the value parameters — so a body read of the
+  // const parameter stays bare instead of folding the module constant's
+  // value; the type parameters ride only the type-position environment
+  // (`names`), never the value one.
+  const names = declParamNames(decl);
   const shadowed = new Set<string>();
+  if (decl.constParams !== undefined) {
+    for (const cp of decl.constParams) shadowed.add(cp.name);
+  }
   for (const param of decl.params) {
-    rewriteTypeExpr(param.type, ctx);
+    rewriteTypeExpr(param.type, ctx, names);
+    // A trailing parameter's default value is a constant form evaluated at
+    // the omitting call sites — OUTSIDE the body, where no binding of this
+    // declaration is in scope. The constant law admits literals, const
+    // items and enum constructors, so the walk's environment names nothing:
+    // a module constant's spelling gains the prefix (unwalked, the merged
+    // checker read the bare name and refused E0208 "names no constant"), an
+    // own enum constructor's head prefixes through the type walk of the
+    // path law, and a name that is neither refuses at the check exactly as
+    // before.
+    if (param.defaultValue !== undefined) rewriteExpr(param.defaultValue, ctx, NO_NAMES);
     shadowed.add(param.name);
     noteShadowBindings(ctx, [[param.name, param.nameSpan]]);
   }
-  if (decl.returnType !== undefined) rewriteTypeExpr(decl.returnType, ctx);
-  rewriteBlock(decl.body, ctx, shadowed);
+  if (decl.returnType !== undefined) rewriteTypeExpr(decl.returnType, ctx, names);
+  // A trait requirement carries no body (the signature is the whole
+  // surface); every other callable declares one and walks it.
+  if (decl.body !== undefined) rewriteBlock(decl.body, ctx, shadowed, names);
 }
 
 /**
@@ -2476,18 +2535,82 @@ function patternBindSpans(pattern: Pattern, into: Map<string, Span>): void {
   }
 }
 
-/** Rewrite a type expression's named types to this module's mangled form. */
-function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
+/**
+ * The empty binding environment: the set every constant-form walk shares
+ * when its position names no declaration parameters (a default value, a
+ * const-arg expression in a context with no generics in scope). Never
+ * mutated — the walkers only read it.
+ */
+const NO_NAMES: Set<string> = new Set<string>();
+
+/**
+ * The declaration's own generic names — its type parameters and its `const`
+ * parameters — as one set. These are the binding environment's own names in
+ * every signature and body position of that declaration: the checker
+ * resolves them FIRST (a type parameter shadows a same-named module type, a
+ * const parameter shadows a same-named module constant), so the rewrite must
+ * leave them bare even when the module declares an item of the same name.
+ * Without them the walk prefixed a declaration's own parameter spellings —
+ * `fn idt[P](x: P)` under a module `struct P` welded the signature to
+ * `lib.P` (the generic refused at every OTHER instantiation, E0208
+ * expected-'lib.P'), and a body read of `fn twice[const N: i32]() { N * 2 }`
+ * under a module `const N` folded the MODULE constant's value — the call
+ * `twice[7]()` answered 200 where the parameter's answer is 14 — both faces
+ * the identical source compiles correctly as the root program, where the
+ * empty prefix never moves a name.
+ */
+function declParamNames(decl: { typeParams?: string[]; constParams?: ConstParamDecl[] }): Set<string> {
+  const names = new Set<string>();
+  if (decl.typeParams !== undefined) {
+    for (const tp of decl.typeParams) names.add(tp);
+  }
+  if (decl.constParams !== undefined) {
+    for (const cp of decl.constParams) names.add(cp.name);
+  }
+  return names;
+}
+
+/**
+ * Rewrite a type expression's named types to this module's mangled form.
+ * `names` is the binding environment the position sits in — the enclosing
+ * declaration's generic names (see declParamNames) — and every position that
+ * can carry one threads it: a type parameter of the declaration never gains
+ * the module prefix, and a constant expression inside a const-argument slot
+ * (`Mat[R, C]`, `[f64; SIZE * 2]`) walks with the same environment, so a
+ * const-parameter spelling stays bare while a module constant's spelling
+ * gains the prefix. Absent: the position declares no generics of its own and
+ * every own-module name prefixes exactly as before.
+ */
+function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext, names?: Set<string>, inTypeArgs = false): void {
   if (te.kind === "NamedType") {
     // A qualified name is written against another module (`vector.Item`,
     // `j.Vec3`): its module head resolves through this file's import map —
-    // an unqualified name is this module's own item when declared here.
+    // an unqualified name is this module's own item when declared here,
+    // UNLESS the name is the declaration's own generic parameter: the
+    // checker resolves that parameter first, so prefixing it would weld the
+    // signature to the module type.
     if (te.name.includes(".")) {
       te.name = rewriteQualifiedHead(te.name, ctx, te.span);
-    } else if (ctx.mod.types.has(te.name) && ctx.mod.prefix !== "") {
+    } else if (ctx.mod.types.has(te.name) && ctx.mod.prefix !== "" && !(names?.has(te.name) ?? false)) {
+      te.name = ctx.mod.prefix + te.name;
+    } else if (
+      inTypeArgs &&
+      !te.name.includes(".") &&
+      !ctx.mod.types.has(te.name) &&
+      ctx.mod.consts.has(te.name) &&
+      ctx.mod.prefix !== "" &&
+      !(names?.has(te.name) ?? false)
+    ) {
+      // A TYPE-ARGUMENT slot carries const arguments beside type arguments
+      // (`area[SIDE, 2]()`, `Board[SIDE] { ... }`, `let b: Board[SIDE]`):
+      // the slot's bare name that names no type but names a module constant
+      // is a constant argument the checker folds against the merged
+      // constant table, so it gains the prefix exactly as the constant's
+      // other reading positions do. Outside a type-argument list the name
+      // stays as the plain type law left it (a type slot reads types only).
       te.name = ctx.mod.prefix + te.name;
     }
-    for (const arg of te.typeArgs) rewriteTypeExpr(arg, ctx);
+    for (const arg of te.typeArgs) rewriteTypeExpr(arg, ctx, names, true);
     return;
   }
   // `dyn Trait` names a trait the same way an impl header does: an
@@ -2502,30 +2625,49 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
     return;
   }
   if (te.kind === "FnTypeExpr") {
-    for (const param of te.params) rewriteTypeExpr(param, ctx);
-    rewriteTypeExpr(te.ret, ctx);
+    for (const param of te.params) rewriteTypeExpr(param, ctx, names);
+    rewriteTypeExpr(te.ret, ctx, names);
   }
   if (te.kind === "TupleTypeExpr") {
     // A tuple's element types rewrite like any other type position: a
     // module-generic (`Pair[T]`) inside a tuple type must gain the module
     // prefix, or the checker resolves it against nothing ("unknown generic
     // type").
-    for (const element of te.elems) rewriteTypeExpr(element, ctx);
+    for (const element of te.elems) rewriteTypeExpr(element, ctx, names);
   }
   if (te.kind === "ArrayTypeExpr") {
     // A fixed-array type's element rewrites the same way: a module-generic
     // (`Pair[T]`) inside `[Pair[T]; 2]` must gain the module prefix, or the
     // checker resolves it against nothing ("unknown generic type").
-    rewriteTypeExpr(te.elem, ctx);
+    rewriteTypeExpr(te.elem, ctx, names);
+    // The constant-expression length (`[f64; SIZE * 2]` over a const item,
+    // `[i32; N]` over the declaration's const parameter) is an EXPRESSION
+    // the checker folds against the merged constant table: the module's own
+    // constants must gain the prefix here or the fold reads a bare name the
+    // merged table does not know (E0213 "names no constant in scope"), while
+    // the declaration's const parameters stay bare (`names`) so the
+    // instance's own bindings answer. The same walk every other expression
+    // position takes, over the position's own binding environment.
+    if (te.lengthExpr !== undefined) rewriteExpr(te.lengthExpr, ctx, names ?? NO_NAMES);
+  }
+  if (te.kind === "ConstArgTypeExpr") {
+    // A const-argument slot in a generic's type-argument list
+    // (`eye[SIDE, 2]()`, `Mat[R, C]`): the expression folds against the
+    // merged constant table exactly like an array length, with the same
+    // two-sided law — a module constant gains the prefix, the declaration's
+    // const parameter stays bare. Unwalked, the slot's bare constant refused
+    // E0213 ("'SIDE' names no constant here") in any non-root module while
+    // the identical call compiled as the root program.
+    rewriteExpr(te.expr, ctx, names ?? NO_NAMES);
   }
 }
 
-function rewriteBlock(block: BlockExpr, ctx: RewriteContext, shadowed: Set<string>): void {
-  for (const stmt of block.stmts) rewriteStmt(stmt, ctx, shadowed);
-  if (block.tail !== undefined) rewriteExpr(block.tail, ctx, shadowed);
+function rewriteBlock(block: BlockExpr, ctx: RewriteContext, shadowed: Set<string>, names?: Set<string>): void {
+  for (const stmt of block.stmts) rewriteStmt(stmt, ctx, shadowed, names);
+  if (block.tail !== undefined) rewriteExpr(block.tail, ctx, shadowed, names);
 }
 
-function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): void {
+function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>, names?: Set<string>): void {
   switch (stmt.kind) {
     case "LetStmt": {
       // The early-exit binding rewrites like a `while let` header: the
@@ -2539,16 +2681,20 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
         // The matched expression runs before any binding exists (outer
         // shadows), and the else block runs without the bindings (its own
         // inner set) — both rewrite BEFORE the names shadow.
-        rewriteExpr(stmt.init, ctx, shadowed);
-        if (stmt.elseBlock !== undefined) rewriteBlock(stmt.elseBlock, ctx, new Set(shadowed));
+        rewriteExpr(stmt.init, ctx, shadowed, names);
+        if (stmt.elseBlock !== undefined) rewriteBlock(stmt.elseBlock, ctx, new Set(shadowed), names);
         noteShadowBindings(ctx, [...boundSpans]);
         for (const name of boundSpans.keys()) shadowed.add(name);
         return;
       }
       // The initializer runs before the binding exists, so `let f = f(...)`
       // inside a module calls the module-level `f`.
-      rewriteExpr(stmt.init, ctx, shadowed);
-      if (stmt.type !== undefined) rewriteTypeExpr(stmt.type, ctx);
+      rewriteExpr(stmt.init, ctx, shadowed, names);
+      // The annotation is a type position of the enclosing declaration: a
+      // const-argument length (`[i32; SIZE]`) folds against the merged
+      // constant table, so the module's own constant gains the prefix and
+      // the declaration's own const parameter (in `names`) stays bare.
+      if (stmt.type !== undefined) rewriteTypeExpr(stmt.type, ctx, names);
       shadowed.add(stmt.name);
       // A destructuring let binds its element names too — `let (text, n) = t;`
       // makes `text.` a chain over the binding, and the fixed order's first
@@ -2562,15 +2708,15 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       return;
     }
     case "AssignStmt": {
-      if (stmt.target.kind === "FieldTarget") rewriteExpr(stmt.target.object, ctx, shadowed);
+      if (stmt.target.kind === "FieldTarget") rewriteExpr(stmt.target.object, ctx, shadowed, names);
       // An index write `obj[i] = v` (or the compound `obj[i] += v`): the
       // indexed expression and the index are expression positions exactly
       // like the field target's object, with the same rewrite law.
       if (stmt.target.kind === "IndexTarget") {
-        rewriteExpr(stmt.target.object, ctx, shadowed);
-        for (const idx of stmt.target.indices) rewriteExpr(idx, ctx, shadowed);
+        rewriteExpr(stmt.target.object, ctx, shadowed, names);
+        for (const idx of stmt.target.indices) rewriteExpr(idx, ctx, shadowed, names);
       }
-      rewriteExpr(stmt.value, ctx, shadowed);
+      rewriteExpr(stmt.value, ctx, shadowed, names);
       return;
     }
     case "WhileStmt":
@@ -2585,19 +2731,36 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
         const boundSpans = new Map<string, Span>();
         patternBindSpans(stmt.letPattern, boundSpans);
         noteShadowBindings(ctx, [...boundSpans]);
-        rewriteExpr(stmt.cond, ctx, shadowed);
-        rewriteBlock(stmt.body, ctx, inner);
+        rewriteExpr(stmt.cond, ctx, shadowed, names);
+        rewriteBlock(stmt.body, ctx, inner, names);
         return;
       }
-      rewriteExpr(stmt.cond, ctx, shadowed);
-      rewriteBlock(stmt.body, ctx, new Set(shadowed));
+      rewriteExpr(stmt.cond, ctx, shadowed, names);
+      rewriteBlock(stmt.body, ctx, new Set(shadowed), names);
       return;
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
-        if (stmt.iterable.start !== undefined) rewriteExpr(stmt.iterable.start, ctx, shadowed);
-        if (stmt.iterable.end !== undefined) rewriteExpr(stmt.iterable.end, ctx, shadowed);
+        if (stmt.iterable.start !== undefined) rewriteExpr(stmt.iterable.start, ctx, shadowed, names);
+        if (stmt.iterable.end !== undefined) rewriteExpr(stmt.iterable.end, ctx, shadowed, names);
       } else {
-        rewriteExpr(stmt.iterable.expr, ctx, shadowed);
+        rewriteExpr(stmt.iterable.expr, ctx, shadowed, names);
+      }
+      // The zip form's second sequence evaluates once at loop entry, before
+      // any binding of either name exists — an expression position of the
+      // ENCLOSING scope exactly like the first (`for a, b in xs, gen()`
+      // calls the module's own fn; unrewritten, the merged checker read the
+      // bare name and refused E0225 "undefined function" while the same
+      // header compiled as the root program). Both iterable shapes walk:
+      // the range spelling is refused for the zip form at the check, and a
+      // refusal's derivative spellings stay walked so nothing dangles.
+      if (stmt.second !== undefined) {
+        const it = stmt.second.iterable;
+        if (it.kind === "range") {
+          if (it.start !== undefined) rewriteExpr(it.start, ctx, shadowed, names);
+          if (it.end !== undefined) rewriteExpr(it.end, ctx, shadowed, names);
+        } else {
+          rewriteExpr(it.expr, ctx, shadowed, names);
+        }
       }
       const inner = new Set(shadowed);
       inner.add(stmt.name);
@@ -2606,30 +2769,34 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       // same way the element name does, or a body reference to it is
       // rewritten to a mangled fn the loop binding hides.
       if (stmt.indexName !== undefined) inner.add(stmt.indexName);
+      // The zip form's second element binding shadows inside the body the
+      // same way the first one does.
+      if (stmt.second !== undefined) inner.add(stmt.second.name);
       const boundSpans = new Map<string, Span>([[stmt.name, stmt.nameSpan]]);
       if (stmt.indexName !== undefined && stmt.indexNameSpan !== undefined) {
         boundSpans.set(stmt.indexName, stmt.indexNameSpan);
       }
+      if (stmt.second !== undefined) boundSpans.set(stmt.second.name, stmt.second.nameSpan);
       if (stmt.destructure !== undefined) destructureBindSpans(stmt.destructure, boundSpans);
       noteShadowBindings(ctx, [...boundSpans]);
-      rewriteBlock(stmt.body, ctx, inner);
+      rewriteBlock(stmt.body, ctx, inner, names);
       return;
     }
     case "ReturnStmt":
-      if (stmt.value !== undefined) rewriteExpr(stmt.value, ctx, shadowed);
+      if (stmt.value !== undefined) rewriteExpr(stmt.value, ctx, shadowed, names);
       return;
     case "DeferStmt":
-      rewriteStmt(stmt.stmt, ctx, shadowed);
+      rewriteStmt(stmt.stmt, ctx, shadowed, names);
       return;
     case "ExprStmt":
-      rewriteExpr(stmt.expr, ctx, shadowed);
+      rewriteExpr(stmt.expr, ctx, shadowed, names);
       return;
     case "BreakStmt":
       // The break's VALUE is an expression like a return's: its references
       // rewrite (a `break helper(x);` inside a module file qualifies the
       // call the way any other call site does). A labeled break binds and
       // reads nothing.
-      if (stmt.value !== undefined) rewriteExpr(stmt.value, ctx, shadowed);
+      if (stmt.value !== undefined) rewriteExpr(stmt.value, ctx, shadowed, names);
       return;
     case "ContinueStmt":
       return; // binds nothing
@@ -2653,7 +2820,7 @@ function patternBinds(pattern: Pattern, into: Set<string>): void {
   }
 }
 
-function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): void {
+function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>, names?: Set<string>): void {
   switch (expr.kind) {
     case "IdentExpr":
       // A reference to this module's own top-level function (as a callee or a
@@ -2677,9 +2844,14 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // Explicit type arguments are type positions too: a qualified type
       // inside the list (`deque.new[Job](j)`) rewrites like any annotation.
       if (expr.typeArgs !== undefined) {
-        for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
+        // The bracketed list is a type-argument list of the enclosing
+        // declaration: a const argument in it (`eye[SIDE, 2]()`) folds
+        // against the merged constant table, so the module's own constant
+        // gains the prefix (`names`) and the declaration's const parameter
+        // stays bare.
+        for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx, names, true);
       }
-      for (const arg of expr.args) rewriteExpr(arg, ctx, shadowed);
+      for (const arg of expr.args) rewriteExpr(arg, ctx, shadowed, names);
       return;
     case "IndexExpr":
       // An index read `obj[i]` (the sugar's node): both the indexed
@@ -2689,44 +2861,44 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // so both sides must ride the same walk as every other expression,
       // or the checker sees the unrewritten `lib.make` path and reports
       // "unknown enum 'lib'".
-      rewriteExpr(expr.object, ctx, shadowed);
-      for (const idx of expr.indices) rewriteExpr(idx, ctx, shadowed);
+      rewriteExpr(expr.object, ctx, shadowed, names);
+      for (const idx of expr.indices) rewriteExpr(idx, ctx, shadowed, names);
       return;
     case "FieldExpr":
-      rewriteExpr(expr.object, ctx, shadowed);
+      rewriteExpr(expr.object, ctx, shadowed, names);
       return;
     case "UnaryExpr":
-      rewriteExpr(expr.operand, ctx, shadowed);
+      rewriteExpr(expr.operand, ctx, shadowed, names);
       return;
     case "BinaryExpr":
-      rewriteExpr(expr.left, ctx, shadowed);
-      rewriteExpr(expr.right, ctx, shadowed);
+      rewriteExpr(expr.left, ctx, shadowed, names);
+      rewriteExpr(expr.right, ctx, shadowed, names);
       return;
     case "CastExpr":
-      rewriteExpr(expr.expr, ctx, shadowed);
-      rewriteTypeExpr(expr.targetType, ctx);
+      rewriteExpr(expr.expr, ctx, shadowed, names);
+      rewriteTypeExpr(expr.targetType, ctx, names);
       return;
     case "TryExpr":
-      rewriteExpr(expr.expr, ctx, shadowed);
+      rewriteExpr(expr.expr, ctx, shadowed, names);
       return;
     case "AwaitExpr":
       // The await's operand is an ordinary call position (`await sleepMs(ms)`
       // — the async extern's completion-form read): the callee rewrites like
       // any other call's, or a prefixed module's own async extern is
       // invisible to its own await (the E0225 names the unrewritten name).
-      rewriteExpr(expr.expr, ctx, shadowed);
+      rewriteExpr(expr.expr, ctx, shadowed, names);
       return;
     case "StructLitExpr":
-      rewriteStructLit(expr, ctx, shadowed);
+      rewriteStructLit(expr, ctx, shadowed, names);
       return;
     case "BlockExpr":
-      rewriteBlock(expr, ctx, new Set(shadowed));
+      rewriteBlock(expr, ctx, new Set(shadowed), names);
       return;
     case "LoopExpr":
       // No header expression: only the body's references rewrite, into a
       // scope where the loop (if labeled) shadows nothing extra — labels are
       // not value names.
-      rewriteBlock(expr.body, ctx, new Set(shadowed));
+      rewriteBlock(expr.body, ctx, new Set(shadowed), names);
       return;
     case "IfExpr":
       // An `if let` header rewrites like a match arm: the pattern's names
@@ -2740,19 +2912,19 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
         const boundSpans = new Map<string, Span>();
         patternBindSpans(expr.letPattern, boundSpans);
         noteShadowBindings(ctx, [...boundSpans]);
-        rewriteExpr(expr.cond, ctx, shadowed);
-        rewriteBlock(expr.thenBranch, ctx, inner);
+        rewriteExpr(expr.cond, ctx, shadowed, names);
+        rewriteBlock(expr.thenBranch, ctx, inner, names);
       } else {
-        rewriteExpr(expr.cond, ctx, shadowed);
-        rewriteBlock(expr.thenBranch, ctx, new Set(shadowed));
+        rewriteExpr(expr.cond, ctx, shadowed, names);
+        rewriteBlock(expr.thenBranch, ctx, new Set(shadowed), names);
       }
       if (expr.elseBranch !== undefined) {
-        if (expr.elseBranch.kind === "IfExpr") rewriteExpr(expr.elseBranch, ctx, shadowed);
-        else rewriteBlock(expr.elseBranch, ctx, new Set(shadowed));
+        if (expr.elseBranch.kind === "IfExpr") rewriteExpr(expr.elseBranch, ctx, shadowed, names);
+        else rewriteBlock(expr.elseBranch, ctx, new Set(shadowed), names);
       }
       return;
     case "MatchExpr": {
-      rewriteExpr(expr.scrutinee, ctx, shadowed);
+      rewriteExpr(expr.scrutinee, ctx, shadowed, names);
       for (const arm of expr.arms) {
         rewritePattern(arm.pattern, ctx);
         const inner = new Set(shadowed);
@@ -2767,8 +2939,8 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
         // for the flattened module (the root program's empty prefix never
         // saw it). An arm binding of the same name shadows the module item
         // here exactly as it does in the body.
-        if (arm.guard !== undefined) rewriteExpr(arm.guard, ctx, inner);
-        rewriteExpr(arm.body, ctx, inner);
+        if (arm.guard !== undefined) rewriteExpr(arm.guard, ctx, inner, names);
+        rewriteExpr(arm.body, ctx, inner, names);
       }
       return;
     }
@@ -2776,13 +2948,13 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       const inner = new Set(shadowed);
       const boundSpans = new Map<string, Span>();
       for (const param of expr.params) {
-        rewriteTypeExpr(param.type, ctx);
+        rewriteTypeExpr(param.type, ctx, names);
         inner.add(param.name);
         boundSpans.set(param.name, param.nameSpan);
       }
       noteShadowBindings(ctx, [...boundSpans]);
-      rewriteTypeExpr(expr.returnType, ctx);
-      rewriteBlock(expr.body, ctx, inner);
+      rewriteTypeExpr(expr.returnType, ctx, names);
+      rewriteBlock(expr.body, ctx, inner, names);
       return;
     }
     case "ComptimeExpr":
@@ -2790,11 +2962,11 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // the wrapped call's callee and arguments rewrite like any call's, or
       // the merged checker sees the unrewritten names and reports them
       // undefined.
-      rewriteExpr(expr.expr, ctx, shadowed);
+      rewriteExpr(expr.expr, ctx, shadowed, names);
       return;
     case "InterpStringExpr":
       for (const part of expr.parts) {
-        if (part.kind === "expr") rewriteExpr(part.expr, ctx, shadowed);
+        if (part.kind === "expr") rewriteExpr(part.expr, ctx, shadowed, names);
       }
       return;
     case "TupleExpr":
@@ -2802,19 +2974,19 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // this module's own top-level function inside one must gain the mangled
       // name like any other call or value position, or the checker reports
       // "undefined function" for the flattened module.
-      for (const element of expr.elems) rewriteExpr(element, ctx, shadowed);
+      for (const element of expr.elems) rewriteExpr(element, ctx, shadowed, names);
       return;
     case "ArrayLitExpr":
     case "SetLitExpr":
       // Collection literal elements are ordinary expression positions too —
       // same law as the tuple case above.
-      for (const element of expr.elems) rewriteExpr(element, ctx, shadowed);
+      for (const element of expr.elems) rewriteExpr(element, ctx, shadowed, names);
       return;
     case "MapLitExpr":
       // Both sides of every entry are ordinary expression positions.
       for (const entry of expr.entries) {
-        rewriteExpr(entry.key, ctx, shadowed);
-        rewriteExpr(entry.value, ctx, shadowed);
+        rewriteExpr(entry.key, ctx, shadowed, names);
+        rewriteExpr(entry.value, ctx, shadowed, names);
       }
       return;
     case "RangeExpr":
@@ -2827,22 +2999,35 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // and its bounds kept the bare name — the merged checker read
       // `bitLen` where only `w.bitLen` is registered (E0225) while the same
       // module as the entry compiled clean.
-      if (expr.start !== undefined) rewriteExpr(expr.start, ctx, shadowed);
-      if (expr.end !== undefined) rewriteExpr(expr.end, ctx, shadowed);
+      if (expr.start !== undefined) rewriteExpr(expr.start, ctx, shadowed, names);
+      if (expr.end !== undefined) rewriteExpr(expr.end, ctx, shadowed, names);
       return;
     case "SliceExpr":
+      // The sliced expression is an ordinary expression position exactly
+      // like IndexExpr's object (`make()[0..2]` chains a module call into
+      // the view): unwalked, the postfix base kept the bare name and the
+      // merged checker refused E0225 "undefined function" while the same
+      // spelling over an IndexExpr postfix (`make()[0]`) resolved.
+      rewriteExpr(expr.object, ctx, shadowed, names);
       // The open-slice spelling's bounds are expression positions the same
       // way (`xs[0..bitLen(n)]` — the endpoints computed): the same law the
       // RangeExpr case states, and the same refusal when missed.
-      if (expr.start !== undefined) rewriteExpr(expr.start, ctx, shadowed);
-      if (expr.end !== undefined) rewriteExpr(expr.end, ctx, shadowed);
+      if (expr.start !== undefined) rewriteExpr(expr.start, ctx, shadowed, names);
+      if (expr.end !== undefined) rewriteExpr(expr.end, ctx, shadowed, names);
+      return;
+    case "SpreadExpr":
+      // The spread's inner expression is an ordinary expression position
+      // (`total(1, make()...)` computes the tail by a module call): unwalked,
+      // the argument's elements kept the bare name and the merged checker
+      // refused E0225 while the same call with an explicit binding compiled.
+      rewriteExpr(expr.expr, ctx, shadowed, names);
       return;
     default:
       return; // literals and ErrorExpr bind nothing
   }
 }
 
-function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Set<string>): void {
+function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Set<string>, names?: Set<string>): void {
   if (!expr.name.includes(".") && ctx.mod.types.has(expr.name) && ctx.mod.prefix !== "") {
     expr.name = ctx.mod.prefix + expr.name;
   } else {
@@ -2851,7 +3036,10 @@ function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext, shadowed: Se
     expr.name = rewriteQualifiedHead(expr.name, ctx, expr.nameSpan);
   }
   if (expr.typeArgs !== undefined) {
-    for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
+    // A struct literal's bracketed list is a type-argument list (`Board[SIDE]
+    // { ... }`): const-argument slots fold against the merged constant table
+    // under the same two-sided law as a call's.
+    for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx, names, true);
   }
   // The field values are ordinary expression positions in the enclosing
   // scope: a bare head there (`fill: scene.bg` under a `scene` parameter)

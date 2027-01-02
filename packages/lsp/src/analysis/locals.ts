@@ -4,7 +4,7 @@
  * bindings included) and the AST-context walk.
  */
 
-import type { BlockExpr, CheckResult, ConstDecl, EnumDecl, EnumVariant, Expr, ExternDecl, FnDecl, FnSignature, ForStmt, LetStmt, Module, Param, PathExpr, Pattern, RhoType, Span, Stmt, StructDecl, StructField, Token, TraitDecl, TypeExpr, TypeParamBound, VariantPat } from "./compiler-types.js";
+import type { BlockExpr, CheckResult, ConstDecl, ConstParamDecl, EnumDecl, EnumVariant, Expr, ExternDecl, FnDecl, FnSignature, ForStmt, LetStmt, Module, Param, PathExpr, Pattern, RhoType, Span, Stmt, StructDecl, StructField, Token, TraitDecl, TypeExpr, TypeParamBound, VariantPat } from "./compiler-types.js";
 import {
   formatRhoType,
   formatTypeExpr,
@@ -141,6 +141,100 @@ export function formatTraitDecl(trait: TraitDecl): string {
     return `fn ${m.name}(${params})${ret};`;
   });
   return `trait ${trait.name} {${methods.length > 0 ? ` ${methods.join(" ")} ` : ""}}`;
+}
+
+// ---------------------------------------------------------------------------
+// A declaration's own generic parameters (the shadowing law)
+// ---------------------------------------------------------------------------
+
+/**
+ * One of a declaration's own generic parameters: a plain type parameter
+ * (`fn idt[P](x: P)`, `impl[T: Dtype] NdArray[T]`) or a `const` parameter
+ * (`fn twice[const N: i32]()`, `struct Board[const W: i32]`). The checker
+ * resolves the declaration's own parameters FIRST inside its signature and
+ * body — before any module-level item of the same name (the shadowing law
+ * the flattener's rewrite walk follows). The query surfaces answer through
+ * `ownGenericParamAt` when the word names one, so a same-named module item
+ * can never dress a parameter up as itself.
+ */
+export interface OwnGenericParam {
+  /** `const` parameters carry a declared type and a written spelling; a plain type parameter is a name alone. */
+  kind: "type" | "const";
+  name: string;
+  /** The `const` parameter's written spelling in the declaration's bracket list; undefined for a plain type parameter. */
+  nameSpan?: Span;
+  /** The `const` parameter's declared type (`i32`); undefined for a plain type parameter. */
+  type?: TypeExpr;
+  /**
+   * The declaration that owns the parameter, as its hover names it (`idt`,
+   * `NdArray[T]`) — a plain type parameter has no written spelling of its
+   * own in the AST, so the owner is the anchor.
+   */
+  ownerName: string;
+  /** Where the owner's definition anchors: the fn/struct/enum name span, or an impl header's target-type spelling. */
+  ownerAnchor: Span;
+}
+
+/** The word's match among a declaration's own parameter lists, if any. */
+function genericParamOf(
+  typeParams: string[] | undefined,
+  constParams: ConstParamDecl[] | undefined,
+  ownerName: string,
+  ownerAnchor: Span,
+  word: string,
+): OwnGenericParam | undefined {
+  // `typeParams` carries every generic name — the plain type parameters AND
+  // the `const` ones ("a name's const-ness is the membership in
+  // constParams") — so the const list decides the kind first.
+  const constParam = constParams?.find((p) => p.name === word);
+  if (constParam !== undefined) {
+    return { kind: "const", name: constParam.name, nameSpan: constParam.nameSpan, type: constParam.type, ownerName, ownerAnchor };
+  }
+  if (typeParams !== undefined && typeParams.includes(word)) {
+    return { kind: "type", name: word, ownerName, ownerAnchor };
+  }
+  return undefined;
+}
+
+/**
+ * The declaration's own generic parameter the word names at `offset`, or
+ * undefined. Free functions and impl/ext methods answer through their own
+ * type and `const` parameters (signature and body alike); an impl or ext
+ * header answers through the block's parameters for the positions outside
+ * its methods (a method's own parameters win inside the method — it may
+ * redeclare local names); a generic struct or enum answers through its own
+ * parameters across its span (a field or payload type naming one). A merged
+ * project's foreign items carry spans past the open file's end, so the
+ * containment checks never match another unit's declaration.
+ */
+export function ownGenericParamAt(module: Module, offset: number, word: string): OwnGenericParam | undefined {
+  for (const item of module.items) {
+    if (!spanContainsInclusive(item.span, offset)) continue;
+    if (item.kind === "FnDecl") {
+      const hit = genericParamOf(item.typeParams, item.constParams, item.name, item.nameSpan, word);
+      if (hit !== undefined) return hit;
+      continue;
+    }
+    if (item.kind === "ImplDecl" || item.kind === "ExtDecl") {
+      for (const method of item.methods) {
+        if (spanContainsInclusive(method.span, offset)) {
+          const hit = genericParamOf(method.typeParams, method.constParams, method.name, method.nameSpan, word);
+          if (hit !== undefined) return hit;
+          // Inside a method the method's own parameters are the only answer;
+          // the block's parameters do not shadow a method-local name here.
+          continue;
+        }
+      }
+      const hit = genericParamOf(item.typeParams, item.constParams, formatTypeExpr(item.targetType), item.targetType.span, word);
+      if (hit !== undefined) return hit;
+      continue;
+    }
+    if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
+      const hit = genericParamOf(item.typeParams, item.constParams, item.name, item.nameSpan, word);
+      if (hit !== undefined) return hit;
+    }
+  }
+  return undefined;
 }
 
 /**

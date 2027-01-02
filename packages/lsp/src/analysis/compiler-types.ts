@@ -35,6 +35,7 @@ export type IdentExpr = Compiler.IdentExpr;
 export type ImplDecl = Compiler.ImplDecl;
 export type LetStmt = Compiler.LetStmt;
 export type Module = Compiler.Module;
+export type ConstParamDecl = Compiler.ConstParamDecl;
 export type Param = Compiler.Param;
 export type PathExpr = Compiler.PathExpr;
 export type Pattern = Compiler.Pattern;

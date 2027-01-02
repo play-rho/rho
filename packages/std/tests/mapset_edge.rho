@@ -1,0 +1,228 @@
+// std collections edge driver: the builtin hash tables' iteration and
+// mutation laws held in code (spec/reference/types.md's hash-order law).
+// The charter's ORDER law: a Map or a Set iterates in slot order —
+// deterministic run for run — and keys(), values() and a for loop walk
+// THE SAME order, so the snapshots and the live loop agree pairwise. The
+// overwrite law: a set of an existing key changes no slot — including
+// mid-loop, where the fail-fast counter must stay silent. The rehash
+// law: growth past the load factor preserves nothing about the ORDER but
+// everything about the SET — every live key visited exactly once,
+// before and after. The Bytes-key law: equal content is one entry (the
+// mutate-after-insert face of the same law is broken on master — the
+// insert path aliases the caller's buffer, so a push to the caller's key
+// leaves the entry unreachable under both contents; diagnosed and
+// reported for the compiler lane, never pinned broken here). Set's
+// duplicate and remove/re-add faces ride the same table.
+// The suite's exit status is the verdict.
+import "std/test";
+
+fn main() -> i32 {
+  let mut s = test.suite();
+
+  // ------------------------------------------- the one-order law --
+  // keys(), values() and the for loop walk the same slot order: the
+  // loop's pairs agree elementwise with the two snapshots.
+  let mut m: Map[string, i32] = Map.new();
+  m.set("kilo", 1);
+  m.set("alpha", 2);
+  m.set("zulu", 3);
+  m.set("mike", 4);
+  m.set("bravo", 5);
+  let ks = m.keys();
+  let vs = m.values();
+  s.eq("the snapshot sizes agree", ks.len(), vs.len());
+  s.eq("five entries", 5, m.len());
+  let mut loopKeys: Array[string] = Array.new();
+  let mut loopVals: Array[i32] = Array.new();
+  for (k, v) in m {
+    loopKeys.push(k);
+    loopVals.push(v);
+  }
+  s.eq("the loop visits every entry", ks.len(), loopKeys.len());
+  let mut pairwise = true;
+  let mut sum = 0;
+  for i in 0..ks.len() {
+    if loopKeys[i] != ks[i] || loopVals[i] != vs[i] {
+      pairwise = false;
+    }
+    sum += vs[i];
+  }
+  s.isTrue("keys(), values() and the loop walk one order", pairwise);
+  s.eq("the values ride their keys", 15, sum);
+  // Deterministic run for run: a second walk of the same table answers
+  // the same order byte for byte.
+  let ks2 = m.keys();
+  let mut stable = ks.len() == ks2.len();
+  for i in 0..ks.len() {
+    if ks[i] != ks2[i] {
+      stable = false;
+    }
+  }
+  s.isTrue("slot order is stable across walks", stable);
+
+  // ---------------------------------------- the overwrite law --
+  // set of an existing key overwrites IN PLACE: same slot, same
+  // position, same len — the order the snapshots carry survives.
+  m.set("alpha", 20);
+  s.eq("an overwrite changes no len", 5, m.len());
+  let ksAfter = m.keys();
+  s.eq("an overwrite keeps the key count", ks.len(), ksAfter.len());
+  let mut sameOrder = true;
+  for i in 0..ks.len() {
+    if ks[i] != ksAfter[i] {
+      sameOrder = false;
+    }
+  }
+  s.isTrue("an overwrite keeps the slot order", sameOrder);
+  s.eq("the value moved under the same key", 20, m.getOr("alpha", 0 - 1));
+  // The positive face of fail-fast: overwriting the CURRENT key inside
+  // the loop changes no slot, so the walk completes without a trap.
+  let mut overwriteVisits = 0;
+  for (k, v) in m {
+    m.set(k, v + 1);
+    overwriteVisits += 1;
+  }
+  s.eq("an overwrite mid-loop iterates to the end", 5, overwriteVisits);
+  s.eq("every value moved once under the walk", 2, m.getOr("kilo", 0 - 1));
+
+  // ------------------------------------------- the rehash law --
+  // Growth preserves the SET, not the order: 200 keys across several
+  // rehashes, every one visited exactly once, keys() and the loop
+  // agreeing pairwise after the last growth.
+  let mut big: Map[i32, i32] = Map.new();
+  let mut expectedSum = 0;
+  for i in 0..200 {
+    big.set(i * 7 % 200, i * 3);
+    expectedSum += i * 3;
+  }
+  s.eq("200 distinct keys survive the rehashes", 200, big.len());
+  let mut bigSum = 0;
+  let mut bigVisits = 0;
+  for (k, v) in big {
+    bigSum += v;
+    bigVisits += 1;
+    // the key law rides along: each v sits under its own key
+    if big.getOr(k, 0 - 1) != v {
+      bigVisits = 0 - 1;
+    }
+  }
+  s.eq("every entry visited exactly once", 200, bigVisits);
+  s.eq("the values' set survives growth", expectedSum, bigSum);
+  let bks = big.keys();
+  let bvs = big.values();
+  s.eq("the snapshots ride the rehashes too", 200, bks.len());
+  let mut bigPairwise = true;
+  for i in 0..bks.len() {
+    if big.getOr(bks[i], 0 - 1) != bvs[i] {
+      bigPairwise = false;
+    }
+  }
+  s.isTrue("keys() and values() agree pairwise after growth", bigPairwise);
+
+  // ------------------------------------- remove and re-insert --
+  // A removal leaves the others' slots alone (open addressing's
+  // tombstone walk): the remaining walk is the old order minus one, and
+  // a re-inserted key lands somewhere legal — every live key visited
+  // exactly once afterwards.
+  m.remove("mike");
+  s.eq("a removal drops one entry", 4, m.len());
+  let ksGone = m.keys();
+  let mut mikeSeen = false;
+  for i in 0..ksGone.len() {
+    if ksGone[i] == "mike" {
+      mikeSeen = true;
+    }
+  }
+  s.isTrue("the removed key is gone from the snapshot", !mikeSeen);
+  let mut seen: Map[string, bool] = Map.new();
+  let mut twice = false;
+  let mut walk2 = 0;
+  for (k, v) in m {
+    walk2 += 1;
+    if seen.getOr(k, false) {
+      twice = true;
+    }
+    seen.set(k, true);
+  }
+  s.eq("the post-removal walk sees every live entry", 4, walk2);
+  s.isTrue("no key visited twice after a removal", !twice);
+  m.set("mike", 4);
+  s.eq("the re-inserted key answers again", 4, m.getOr("mike", 0 - 1));
+  s.eq("re-insert keeps the entry count", 5, m.len());
+
+  // ---------------------------------------------- the empty laws --
+  let empty: Map[i64, string] = Map.new();
+  s.eq("an empty table's snapshot is empty", 0, empty.keys().len());
+  let mut emptyVisits = 0;
+  for (k, v) in empty {
+    emptyVisits += 1;
+  }
+  s.eq("an empty loop body never runs", 0, emptyVisits);
+  let mut single: Map[bool, string] = Map.new();
+  single.set(true, "yes");
+  let mut singleVisits = 0;
+  for (k, v) in single {
+    singleVisits += 1;
+  }
+  s.eq("a one-key table iterates once", 1, singleVisits);
+
+  // -------------------------------------------- the Bytes keys --
+  // Equal content is one entry: a Bytes key hashes and compares by
+  // content, like a string key. (The mutate-after-insert face of this
+  // law — a push to the caller's key leaving the entry reachable under
+  // its old content, spec/reference/types.md's stored-copy rule — is
+  // broken on master: the insert path aliases the caller's buffer, so
+  // the entry turns unreachable under both contents. Diagnosed and
+  // reported; the face lands with the cure, it is never pinned broken.)
+  let mut bk1 = Bytes.new();
+  bk1.push(0x61);
+  bk1.push(0x62);
+  let mut bk2 = Bytes.new();
+  bk2.push(0x61);
+  bk2.push(0x62);
+  let mut bm: Map[Bytes, i32] = Map.new();
+  bm.set(bk1, 1);
+  bm.set(bk2, 2);
+  s.eq("equal Bytes content is one entry", 1, bm.len());
+  s.eq("the second store moved the value", 2, bm.getOr(bk2, 0 - 1));
+  let mut bk3 = Bytes.new();
+  bk3.push(0x61);
+  bk3.push(0x62);
+  s.eq("a third equal-content key finds the entry", 2, bm.getOr(bk3, 0 - 1));
+  s.isTrue("the entry answers has under equal content", bm.has(bk3));
+
+  // ------------------------------------------------- the Set faces --
+  let mut set1: Set[string] = Set.new();
+  set1.add("wasm");
+  set1.add("rho");
+  set1.add("wasm");
+  s.eq("a duplicate add is one element", 2, set1.len());
+  let mut setSum = 0;
+  let mut setVisits = 0;
+  let mut setSeen: Map[string, bool] = Map.new();
+  let mut setTwice = false;
+  for t in set1 {
+    setVisits += 1;
+    setSum += t.len();
+    if setSeen.getOr(t, false) {
+      setTwice = true;
+    }
+    setSeen.set(t, true);
+  }
+  s.eq("the set loop visits each element once", 2, setVisits);
+  s.isTrue("no element visited twice", !setTwice);
+  s.eq("the elements' lengths ride the walk", 7, setSum);
+  // remove then re-add: the element comes back, still one entry.
+  s.isTrue("remove answers presence", set1.remove("rho"));
+  s.isTrue("remove of an absent element answers false", !set1.remove("rho"));
+  s.eq("the removal drops the element", 1, set1.len());
+  set1.add("rho");
+  s.eq("the re-added element is one entry again", 2, set1.len());
+  // Empty set laws.
+  let set0: Set[i64] = Set.new();
+  s.eq("an empty set iterates nothing", 0, set0.len());
+
+  // ------------------------------------------------------- the report --
+  println(s.report());
+  s.exitCode()
+}

@@ -1508,6 +1508,48 @@ gatedDescribe("std second batch: unused imports stay out of the binary", () => {
     ]);
   });
 
+  it("driver: json's edge faces — the whitespace law's other three bytes, the BOM's four positions, the truncation arms between the cut rows", async () => {
+    const out = await driverLines("json_edge.rho");
+    assert.deepEqual(out.split("\n"), [
+      // The whitespace law: tab, LF, CR and the CRLF pair between every
+      // token class answer exactly the space spelling's parse (v4).
+      "w1={\"a\":[1,2]}",
+      "w2={\"a\":[1,2]}",
+      "w3={\"a\":[1,2]}",
+      "w4={\"a\":1}",
+      // All four kinds interleaved in one document, and a scalar trailed
+      // by every kind.
+      "w5=[true,false]",
+      "w6=7",
+      // The whitespace-only document refuses where the space spelling
+      // refuses: the empty input's law, positioned at the end.
+      "w7=ERR unexpected end of input@4",
+      // Whitespace inside the empty containers.
+      "w8=[] w9={}",
+      // The BOM's four faces: at the head it is the value slot's
+      // unexpected character; after a complete value it is trailing
+      // garbage; between tokens the grammar slot's own refusal; inside a
+      // string it is data (the three UTF-8 bytes round-trip).
+      "b1=ERR unexpected character@0",
+      "b2=ERR trailing characters after value@1",
+      "b3=ERR unexpected character@3",
+      "b4=\"a\\xef\\xbb\\xbfb\"",
+      // The truncation arms: the bare `{` (key slot EOF), the key's
+      // opening quote (unterminated string in the key slot), the complete
+      // key (the colon arm), the complete colon (the value slot's EOF arm
+      // at depth 1 — du3's arm at full depth), the comma then EOF (the
+      // next-key slot), and the array's comma then EOF (the value slot
+      // behind a comma, e16's trailing-comma twin without the closer).
+      "t1=ERR expected object key string@1",
+      "t2=ERR unterminated string@2",
+      "t3=ERR expected ':' after object key@4",
+      "t4=ERR unexpected end of input@5",
+      "t5=ERR expected object key string@7",
+      "t6=ERR unexpected end of input@3",
+      "",
+    ]);
+  });
+
   // ------------------------------------------------------------ base64 + hex --
   //
   // The two strict text codecs: RFC 4648 vectors and padding shapes,
@@ -2256,6 +2298,12 @@ gatedDescribe("std/xml", () => {
   it("the iterator adoption: for and the pull spelling walk one stream, and the stream ends once", async () => {
     const { rc, live } = await suiteDriver("xml_iter.rho");
     assert.equal(rc, 0, "xml_iter.rho: test.exitCode must be 0 — a check failed");
+    assert.equal(live, 0, "__rho_live_objects() must be 0 after main()");
+  });
+
+  it("the builtin hash tables' edge laws, held in code (mapset_edge.rho): one order for keys()/values()/for, the overwrite-in-place law mid-loop, the rehash set law, the remove/re-insert walk, the Bytes content key, Set's duplicates", async () => {
+    const { rc, live } = await suiteDriver("mapset_edge.rho");
+    assert.equal(rc, 0, "mapset_edge.rho: test.exitCode must be 0 — a check failed");
     assert.equal(live, 0, "__rho_live_objects() must be 0 after main()");
   });
 });

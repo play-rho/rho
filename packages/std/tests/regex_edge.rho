@@ -1,0 +1,114 @@
+// std/regex edge driver: the quantifier and alternation degeneracies the
+// vector table and the refusal ladder leave out — the zero bounds ({0},
+// {0,3}, {0,}: a zero minimum makes every repetition optional, so the
+// pattern matches empty everywhere and findAll's one-character advance
+// law bounds the empty matches), the empty alternation arms (a bare `|`,
+// a group of two empties, an empty arm inside a star: each compiles and
+// matches empty), the nested star (a star over a star over epsilon: the
+// NFA's epsilon closure folds it, so the scan terminates where a
+// backtracking engine loops), and the leftmost-first law an empty FIRST
+// arm spells (the empty arm wins wherever its continuation can complete).
+// JS asserts the exact lines.
+import "std/regex";
+
+// Every match of `re` in `s` as [start..end:text|...], "?" for group 0
+// when the row only needs the spans.
+fn showMatches(re: regex.Regex, s: string) -> string {
+  let ms = re.findAll(s);
+  let mut out = "[";
+  for i in 0..ms.len() {
+    if i > 0 {
+      out += "|";
+    }
+    let m = ms[i];
+    out += "${m.start}..${m.end}:${m.group( 0).unwrapOr("?")}";
+  }
+  out += "]";
+  out
+}
+
+// Compile or report: a refused pattern in these tables is a battery bug,
+// so the error line names it and the row still prints.
+fn rx(p: string) -> regex.Regex {
+  match regex.compile(p) {
+    Ok(re) => re,
+    Err(e) => {
+      println("UNEXPECTED COMPILE ERR ${e.msg}@${e.pos}");
+      rx("")
+    },
+  }
+}
+
+fn main() -> i32 {
+  // --- the zero bounds ---
+  // a{0}: the zero-minimum law. It matches the empty string at every
+  // position (isMatch answers true on any text), findAll walks one
+  // advance per empty match — four on "aaa" (0,1,2 and the end) — and
+  // group 0 is the empty text.
+  let z0 = rx("a{0}");
+  match z0.find("abc") {
+    Some(m) => println("z1=${z0.isMatch("aaa")} ${z0.isMatch("b")} n=${z0.findAll("aaa").len()} at=${m.start}..${m.end} g0=${m.group( 0).unwrapOr("?")}"),
+    None => println("z1=none"),
+  }
+  // a{0,3}: zero to three, greedy — the matches take up to three a's,
+  // and the empty matches ride findAll's advance law between them.
+  println("z2=${showMatches(rx("a{0,3}"), "aabaa")}");
+  // a{0,}: the unbounded-zero twin — exactly a*'s machine.
+  println("z3=${rx("a{0,}").isMatch("b")} n=${rx("a{0,}").findAll("aaa").len()}");
+  // The zero spellings compile where a reversed range refuses (r13 pins
+  // a{2,1}); the law is about the ORDER, not the size.
+  println("z4=${showMatches(rx("a{0,0}"), "ab")}");
+
+  // --- the empty alternation arms ---
+  // A bare `|`: two empty arms, matches empty at every position.
+  let bar = rx("|");
+  println("z5=${bar.isMatch("")} ${bar.isMatch("a")} n=${bar.findAll("ab").len()}");
+  // A group of two empties: the same machine behind a capture — group 1
+  // answers the empty text, never None.
+  match rx("(|)").find("") {
+    Some(m) => println("z6=g0=${m.group( 0).unwrapOr("?")} g1=${m.group( 1).unwrapOr("?")}"),
+    None => println("z6=none"),
+  }
+  // An empty arm inside a star: (a|)* swallows "aab" two letters at a
+  // time and still terminates.
+  println("z7=${showMatches(rx("(a|)*b"), "aab")}");
+  // The leftmost-first law with an empty FIRST arm: at "ax" the empty
+  // arm's continuation cannot complete at 0, so the `a` arm takes it and
+  // the match is the whole "ax"; at "x" the empty arm wins with x riding
+  // behind it.
+  match rx("(|a)x").find("ax") {
+    Some(m) => println("z8=g0=${m.group( 0).unwrapOr("?")}"),
+    None => println("z8=none"),
+  }
+  match rx("(|a)x").find("x") {
+    Some(m) => println("z9=g0=${m.group( 0).unwrapOr("?")}"),
+    None => println("z9=none"),
+  }
+  // An empty LAST arm: the greedy walk consumes a and b first, and the
+  // empty arm only ends the run — group 0 carries "ab", and group 1
+  // keeps the last CONSUMING iteration's text: the exit thread outranks
+  // the empty re-entry at the shared end position (leftmost-first order).
+  match rx("(a|b|)*").find("ab") {
+    Some(m) => println("z10=g0=${m.group( 0).unwrapOr("?")} g1=${m.group( 1).unwrapOr("?")}"),
+    None => println("z10=none"),
+  }
+
+  // --- the nested star: epsilon loops fold, the scan terminates ---
+  // (a*)*b: the shape that sends a backtracking engine exponential is a
+  // constant-factor fold here (regex_perf pins the timing; these rows pin
+  // the answers).
+  let nest = rx("(a*)*b");
+  println(
+    "z11=${nest.isMatch("aaab")} ${nest.isMatch("b")} ${nest.isMatch("ab")} ${nest.isMatch("aac")}",
+  );
+  // The star-over-star group content: the outer iteration's last inner
+  // run.
+  match rx("(a*)*b").find("xaab") {
+    Some(m) => println("z12=g0=${m.group( 0).unwrapOr("?")} g1=${m.group( 1).unwrapOr("?")}"),
+    None => println("z12=none"),
+  }
+  // Star over an optional group over a star: three stacked closures, one
+  // scan.
+  println("z13=${showMatches(rx("((a?)*)*b"), "aab")}");
+  0
+}

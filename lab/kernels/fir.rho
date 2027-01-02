@@ -6,6 +6,17 @@
 // add per tap, innermost tap index ascending. Rust and JavaScript (via
 // Math.fround) run the identical sequence, so the outputs are bit-identical.
 //
+// The outputs are independent chains: each output keeps its own strict
+// left-to-right tap chain (one f32 multiply and one f32 add per tap,
+// ascending tap index — the exact sequence the serial walk spells), and
+// four outputs ride one F32x4 accumulator so the four chains overlap: lane
+// j of the accumulator IS output idx+j's serial chain (one f32 multiply
+// and one f32 add per tap, in lane, ascending tap index), and the four
+// taps any step reads — xs[idx-k .. idx-k+3] — are contiguous, so the
+// step rides one window load. The per-lane order is untouched and the i64
+// accumulator's wrapping addition commutes, so the checksum is the serial
+// walk's own bits.
+//
 // The checksum sums the raw f32 bit patterns of the outputs, read as u32:
 // each output goes through the `f32.toBits()` intrinsic (a wasm
 // `i32.reinterpret_f32`, no arithmetic), and the i32 reading is widened to
@@ -44,13 +55,52 @@ fn fir_checksum(n_samples: i32) -> i64 {
     cs.push((n - 524288) as f32 * coeff_scale);
     k += 1;
   }
+  let xw = xs[0..total];
+  let cw = cs[0..taps];
   let mut sum: i64 = 0;
   let mut idx = taps - 1;
+  while idx + 4 <= total {
+    let mut accV = F32x4.splat(0.0);
+    let mut k2 = 0;
+    while k2 < taps {
+      accV = accV + F32x4.splat(cw[k2]) * xw.loadF32x4Unchecked(idx - k2);
+      k2 += 1;
+    }
+    let acc0 = accV.lane(0);
+    let acc1 = accV.lane(1);
+    let acc2 = accV.lane(2);
+    let acc3 = accV.lane(3);
+    let bits0 = acc0.toBits();
+    let mut b640: i64 = bits0 as i64;
+    if bits0 < 0 {
+      b640 += 4294967296;
+    }
+    sum += b640;
+    let bits1 = acc1.toBits();
+    let mut b641: i64 = bits1 as i64;
+    if bits1 < 0 {
+      b641 += 4294967296;
+    }
+    sum += b641;
+    let bits2 = acc2.toBits();
+    let mut b642: i64 = bits2 as i64;
+    if bits2 < 0 {
+      b642 += 4294967296;
+    }
+    sum += b642;
+    let bits3 = acc3.toBits();
+    let mut b643: i64 = bits3 as i64;
+    if bits3 < 0 {
+      b643 += 4294967296;
+    }
+    sum += b643;
+    idx += 4;
+  }
   while idx < total {
     let mut acc: f32 = 0.0;
     let mut k2 = 0;
     while k2 < taps {
-      acc = acc + cs.get(k2) * xs.get(idx - k2);
+      acc = acc + cw[k2] * xw[idx - k2];
       k2 += 1;
     }
     let bits = acc.toBits();

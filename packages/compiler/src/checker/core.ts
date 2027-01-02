@@ -1069,6 +1069,55 @@ export class Checker {
    */
   methodTemplateCache = new Map<string, MethodTemplate | null>();
   /**
+   * The mangled-key ownership bookkeeping behind `claimFnKey`. The method
+   * mangle `${type}__${method}` concatenates two identifiers, and rho's
+   * naming laws are lints (W0002), never refusals — an identifier may spell
+   * `__`, so two legal (type, method) pairs can spell one key (`A.f__g` and
+   * `A__f.g` both spell `A__f__g`), and a generic method's own-parameter
+   * tail joins the same way (`A.f[i32]` and a plain `A.f__i32` both spell
+   * `A__f__i32`). The maps give every DISTINCT method identity its own key:
+   * the natural spelling when no other identity holds it, a `$N`-suffixed
+   * mint when a foreign identity got there first (`$` cannot appear in an
+   * identifier or a type spelling, so a mint can never collide with a
+   * natural key or an overload suffix — those suffix type spellings, never
+   * a bare integer). Same-name members of ONE type keep the shared key the
+   * adoption carves ride (the iterator `next` carve, the Index overload
+   * join, the synthesized Show/Clone adoption): their identity is the same
+   * (type, name) pair, so `claimFnKey` answers the held natural key and the
+   * existing one-name guard reads exactly as before. Entries die with the
+   * checker.
+   */
+  fnKeyOwners = new Map<string, string>();
+  /** Each method identity's held key: the claim is stable for the compile. */
+  fnKeyClaims = new Map<string, string>();
+  /**
+   * The key a method identity registers under: the natural `${owner}__${name}`
+   * spelling when no foreign identity holds it, a `$N` mint when one does.
+   * The identity is the caller's method tuple spelled with `\u0000`
+   * separators (never confusable with a key spelling); the answer is stable
+   * per identity for the whole compile, so a re-materialization claims the
+   * same key its first registration took and the cache probes stay exact.
+   */
+  claimFnKey(identity: string, natural: string): string {
+    const held = this.fnKeyClaims.get(identity);
+    if (held !== undefined) return held;
+    const owner = this.fnKeyOwners.get(natural);
+    if (owner === undefined) {
+      this.fnKeyOwners.set(natural, identity);
+      this.fnKeyClaims.set(identity, natural);
+      return natural;
+    }
+    let n = 2;
+    let minted = `${natural}$${n}`;
+    while (this.fnKeyOwners.has(minted)) {
+      n += 1;
+      minted = `${natural}$${n}`;
+    }
+    this.fnKeyOwners.set(minted, identity);
+    this.fnKeyClaims.set(identity, minted);
+    return minted;
+  }
+  /**
    * Type-parameter bindings of the generic body currently being resolved
    * (`T` -> concrete type). Undefined outside generic instantiation contexts.
    */
@@ -1853,6 +1902,9 @@ export interface Checker {
   declaringEntries(entries: GenericImplEntry[], methodName: string, span: Span, base: string): GenericImplEntry[];
   genericParamsOf(base: string): string[];
   materializedMethod(mangled: string, key: string, methodName: string, nameSpan: Span): FnSignature | undefined;
+  /** The mangled key a method identity registers under (the collision-free
+   * mint of `claimFnKey`; the class comment carries the law). */
+  claimFnKey(identity: string, natural: string): string;
   ownerBoundsOf(template: MethodTemplate): { param: string; traits: { name: string; nameSpan: Span }[] }[];
   implHeaderSpelling(base: string, free: boolean[], fixed: (RhoType | undefined)[], params: string[]): string;
   implHeaderSpellingArgs(entry: GenericImplEntry, params: string[]): string;

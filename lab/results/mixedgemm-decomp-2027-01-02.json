@@ -1,0 +1,3605 @@
+{
+ "schema": "rho-numerics-ab/1",
+ "record": "mixedgemm-decomp",
+ "date": "2027-01-02",
+ "what": "the mixed-precision GEMM's float-row decomposition — the shipped walk's own phases (alloc, decode, multiply-and-store) at its own compact layout, per dtype, per engine, against the f32 kernel in the same windows; the fusion lever the contract allows priced directly (fusedB)",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "loadAverageAtStart": "4.47 3.99 3.27",
+ "loadAverageAtEnd": "3.24 3.74 3.28",
+ "laws": {
+  "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading per round; a round whose calibration ratio passes the burst bar is named poisoned while its samples still ride the min",
+  "exactness": "every arm prints one checksum line; arms whose program output is the stored C must agree byte-identically with the census row's own checksum at this shape before any timing; the probe arms (decode, wide-store, alloc) carry their own groups; live objects 0 after every V8 run"
+ },
+ "method": "the shipped gemm{F16,Bf16,F8e4m3,F8e5m2}Into walk decomposed at m=k=n=64 into allocOnly (the scratch Array.new + windows + release), decCompact (the shipped decode pass verbatim: two decodeRun calls at the contiguous shape) and mulCompact (the shipped MAC verbatim: tile + remainders, compact-A splats, strided B quads, the row's lane encode at the stores); storeOnly isolates the store walk, mulWide isolates the narrow-store tax inside the multiply by difference, fusedB spells the contract-legal fusion (B decoded on the fly inside the MAC, A from compact scratch) the store-then-reload question asks for; the f32 kernel rides the same windows as the denominator",
+ "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+ "runner": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 2400 -- node lab/mixedgemm-decomp.mjs",
+ "shapes": {
+  "f16": {
+   "reps": 40,
+   "v8": {
+    "seat": {
+     "group": "ck=84934656",
+     "minMs": {
+      "seat": 1.181541000000152
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.875,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.5054159999999683
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.874,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.2725000000000364
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.876,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.2030419999999822
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.873,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.181541000000152
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.874,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.19137499999988
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.873,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.259999999999991
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decCompact": {
+     "group": "ck=8701603741696",
+     "minMs": {
+      "decCompact": 0.22358299999996234
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.914,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.32145800000034797
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.23158299999977316
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.22358299999996234
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.907,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.2270829999997659
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.22520899999972244
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.917,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.23962499999970532
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decAlloc": {
+     "group": "ck=1116471296",
+     "minMs": {
+      "decAlloc": 0.3014579999999114
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.905,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3870830000000751
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.914,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.30825000000004366
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.906,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3014579999999114
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3059589999998025
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.31970900000033
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3379580000000715
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "mulCompact": {
+     "group": "ck=84934656",
+     "minMs": {
+      "mulCompact": 1.034624999999778
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.1457080000000133
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.0447920000001432
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.0357090000002245
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.0397910000001502
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.034624999999778
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.907,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.0388330000000678
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "allocOnly": {
+     "group": "ck=0",
+     "minMs": {
+      "allocOnly": 0.41249999999990905
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.5509590000001481
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.4228750000002037
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.44099999999980355
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.882,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.41249999999990905
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.4303749999999127
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.42079199999989214
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "storeOnly": {
+     "group": "ck=84934656",
+     "minMs": {
+      "storeOnly": 0.4712919999992664
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.7162090000001626
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.894,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.5019159999992553
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.48354100000051403
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4712919999992664
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4925839999996242
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.47508300000026793
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "mulWide": {
+     "group": "ck=4544075399168",
+     "minMs": {
+      "mulWide": 0.9156669999993028
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.9203750000006039
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.920708999999988
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.9192090000005919
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.9191250000003492
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.9176250000000437
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.9156669999993028
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "fusedB": {
+     "group": "ck=84934656",
+     "minMs": {
+      "fusedB": 2.8320000000003347
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 3.05383300000085
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.9665830000003552
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.915,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.8801669999993464
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.899,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 3.003958000000239
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.908,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.927082999999584
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.906,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.8320000000003347
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    }
+   },
+   "wasmtime": {
+    "seat": {
+     "group": "84934656",
+     "minMs": {
+      "seat": 5.396959
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "seat": 6.604208
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "seat": 5.396959
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "seat": 5.43025
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decCompact": {
+     "group": "8701603741696",
+     "minMs": {
+      "decCompact": 1.465875
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decCompact": 1.588125
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decCompact": 1.465875
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decCompact": 1.493583
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decAlloc": {
+     "group": "1135542272",
+     "minMs": {
+      "decAlloc": 1.908708
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decAlloc": 1.961958
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decAlloc": 1.908708
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decAlloc": 1.935625
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulCompact": {
+     "group": "84934656",
+     "minMs": {
+      "mulCompact": 3.468375
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulCompact": 3.6065
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulCompact": 3.468375
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulCompact": 3.514417
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "allocOnly": {
+     "group": "0",
+     "minMs": {
+      "allocOnly": 0.428167
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "allocOnly": 0.48375
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "allocOnly": 0.429459
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "allocOnly": 0.428167
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "storeOnly": {
+     "group": "84934656",
+     "minMs": {
+      "storeOnly": 0.816958
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "storeOnly": 0.855583
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "storeOnly": 0.825959
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "storeOnly": 0.816958
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulWide": {
+     "group": "4544075399168",
+     "minMs": {
+      "mulWide": 2.834583
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulWide": 2.975375
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulWide": 2.871458
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulWide": 2.834583
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "fusedB": {
+     "group": "84934656",
+     "minMs": {
+      "fusedB": 14.527958
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "fusedB": 14.875167
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "fusedB": 14.527958
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "fusedB": 14.784167
+       }
+      }
+     ],
+     "reps": 200
+    }
+   }
+  },
+  "bf16": {
+   "reps": 40,
+   "v8": {
+    "seat": {
+     "group": "ck=69337088",
+     "minMs": {
+      "seat": 0.8868750000001455
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.1462920000003578
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.908,
+       "poisoned": false,
+       "ms": {
+        "seat": 0.9126249999999345
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "seat": 0.8923329999997804
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "seat": 0.8923329999997804
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "seat": 0.8868750000001455
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "seat": 0.9257500000003347
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decCompact": {
+     "group": "ck=8701603741696",
+     "minMs": {
+      "decCompact": 0.16283300000031886
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.25929100000030303
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.1860000000006039
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.16766699999971024
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.1744170000001759
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.16283300000031886
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.16541700000016135
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decAlloc": {
+     "group": "ck=1116471296",
+     "minMs": {
+      "decAlloc": 0.24245799999880546
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.907,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.32491699999991397
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.25041699999928824
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.25616699999955017
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.2502500000009604
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.24245799999880546
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.26266599999871687
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "mulCompact": {
+     "group": "ck=69337088",
+     "minMs": {
+      "mulCompact": 0.7648330000010901
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.8722910000014963
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.918,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.8046250000006694
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.774290999999721
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.7648330000010901
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.7719579999993584
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.914,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.7730830000000424
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "allocOnly": {
+     "group": "ck=0",
+     "minMs": {
+      "allocOnly": 0.20933299999887822
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.31095900000036636
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.2181670000009035
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.21279200000026322
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.21141700000043784
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.21237500000097498
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.20933299999887822
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "storeOnly": {
+     "group": "ck=69337088",
+     "minMs": {
+      "storeOnly": 0.2553750000006403
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.886,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4429579999996349
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.26658300000053714
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.2586670000000595
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.26283300000068266
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.2555000000011205
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.914,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.2553750000006403
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "mulWide": {
+     "group": "ck=4544075399168",
+     "minMs": {
+      "mulWide": 0.7168750000000728
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.7168750000000728
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.914,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.7728330000009009
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.919,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.747665999999299
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.7553749999988213
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.7226250000003347
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.7313329999997222
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "fusedB": {
+     "group": "ck=69337088",
+     "minMs": {
+      "fusedB": 1.6006250000009459
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.905,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 1.6584579999998823
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 1.6592920000002778
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 1.6010419999984151
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 1.6006250000009459
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 1.7200830000001588
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.942,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 1.6399170000004233
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    }
+   },
+   "wasmtime": {
+    "seat": {
+     "group": "69337088",
+     "minMs": {
+      "seat": 4.442458
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "seat": 4.69725
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "seat": 4.53675
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "seat": 4.442458
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decCompact": {
+     "group": "8701603741696",
+     "minMs": {
+      "decCompact": 0.9325
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decCompact": 1.002375
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decCompact": 0.9325
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decCompact": 0.99275
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decAlloc": {
+     "group": "1135542272",
+     "minMs": {
+      "decAlloc": 1.310583
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decAlloc": 1.313875
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decAlloc": 1.363583
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decAlloc": 1.310583
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulCompact": {
+     "group": "69337088",
+     "minMs": {
+      "mulCompact": 3.233
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulCompact": 3.233
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulCompact": 3.275417
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulCompact": 3.272625
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "allocOnly": {
+     "group": "0",
+     "minMs": {
+      "allocOnly": 0.414541
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "allocOnly": 0.420375
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "allocOnly": 0.479458
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "allocOnly": 0.414541
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "storeOnly": {
+     "group": "69337088",
+     "minMs": {
+      "storeOnly": 0.728458
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "storeOnly": 0.859542
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "storeOnly": 0.728458
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "storeOnly": 0.814708
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulWide": {
+     "group": "4544075399168",
+     "minMs": {
+      "mulWide": 2.741458
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulWide": 2.903541
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulWide": 2.741458
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulWide": 2.742084
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "fusedB": {
+     "group": "69337088",
+     "minMs": {
+      "fusedB": 9.700375
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "fusedB": 10.481292
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "fusedB": 10.104417
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "fusedB": 9.700375
+       }
+      }
+     ],
+     "reps": 200
+    }
+   }
+  },
+  "f8e4m3": {
+   "reps": 40,
+   "v8": {
+    "seat": {
+     "group": "ck=401408",
+     "minMs": {
+      "seat": 1.0650000000005093
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.918,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.3875000000007276
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.902,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.1469579999993584
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.068250000000262
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.916,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.0692909999997937
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.0650000000005093
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.0651670000006561
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decCompact": {
+     "group": "ck=8701603741696",
+     "minMs": {
+      "decCompact": 0.2538750000003347
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.44800000000032014
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.4297499999993306
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.899,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.2653339999997115
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.915,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.2538750000003347
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.2602499999993597
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.904,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.26254100000005565
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decAlloc": {
+     "group": "ck=1116471296",
+     "minMs": {
+      "decAlloc": 0.3361250000016298
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.881,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.5463749999998981
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.4553329999998823
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.34683399999994435
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3432909999992262
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3361250000016298
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3396659999998519
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "mulCompact": {
+     "group": "ck=401408",
+     "minMs": {
+      "mulCompact": 0.9614170000004378
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.916,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.0488340000010794
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.9650000000001455
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.9635830000006536
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.9662499999994907
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.9614170000004378
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 0.9634580000001733
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "allocOnly": {
+     "group": "ck=0",
+     "minMs": {
+      "allocOnly": 0.36750000000029104
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.918,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.48699999999917054
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.3750839999993332
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.373249999998734
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.36758300000110466
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.3684999999986758
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "allocOnly": 0.36750000000029104
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "storeOnly": {
+     "group": "ck=401408",
+     "minMs": {
+      "storeOnly": 0.4245419999988371
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.7204169999986334
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.937,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4666250000009313
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4485420000000886
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4607079999987036
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4468329999999696
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.877,
+       "poisoned": false,
+       "ms": {
+        "storeOnly": 0.4245419999988371
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "mulWide": {
+     "group": "ck=4544075399168",
+     "minMs": {
+      "mulWide": 0.8644580000000133
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.8737499999988358
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.94,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.8865000000005239
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.898749999998472
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.8644580000000133
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.8649160000004485
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "mulWide": 0.8916659999995318
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "fusedB": {
+     "group": "ck=401408",
+     "minMs": {
+      "fusedB": 2.819167000001471
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.904,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.9927499999994325
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.9045420000002196
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 3.049166000000696
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.915,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.9734169999992446
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.855042000002868
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "fusedB": 2.819167000001471
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    }
+   },
+   "wasmtime": {
+    "seat": {
+     "group": "401408",
+     "minMs": {
+      "seat": 4.972375
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "seat": 5.013542
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "seat": 4.972375
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "seat": 5.105792
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decCompact": {
+     "group": "8701603741696",
+     "minMs": {
+      "decCompact": 1.097208
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decCompact": 1.25975
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decCompact": 1.341041
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decCompact": 1.097208
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decAlloc": {
+     "group": "1135542272",
+     "minMs": {
+      "decAlloc": 1.513333
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decAlloc": 1.611166
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decAlloc": 1.688833
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decAlloc": 1.513333
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulCompact": {
+     "group": "401408",
+     "minMs": {
+      "mulCompact": 3.379958
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulCompact": 3.476416
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulCompact": 3.414792
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulCompact": 3.379958
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "allocOnly": {
+     "group": "0",
+     "minMs": {
+      "allocOnly": 0.417208
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "allocOnly": 0.417208
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "allocOnly": 0.474667
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "allocOnly": 0.441417
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "storeOnly": {
+     "group": "401408",
+     "minMs": {
+      "storeOnly": 0.806666
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "storeOnly": 0.806666
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "storeOnly": 0.848208
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "storeOnly": 0.807125
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulWide": {
+     "group": "4544075399168",
+     "minMs": {
+      "mulWide": 2.741917
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulWide": 2.993917
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulWide": 2.741917
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulWide": 2.747041
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "fusedB": {
+     "group": "401408",
+     "minMs": {
+      "fusedB": 14.755916
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "fusedB": 14.995542
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "fusedB": 14.755916
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "fusedB": 14.989292
+       }
+      }
+     ],
+     "reps": 200
+    }
+   }
+  },
+  "f8e5m2": {
+   "reps": 40,
+   "v8": {
+    "seat": {
+     "group": "ck=331776",
+     "minMs": {
+      "seat": 1.0783750000009604
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.915,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.336250000000291
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.1450829999994312
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.0978329999998095
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.889,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.080167000000074
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.901,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.109707999999955
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.902,
+       "poisoned": false,
+       "ms": {
+        "seat": 1.0783750000009604
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decCompact": {
+     "group": "ck=8701603741696",
+     "minMs": {
+      "decCompact": 0.2835000000013679
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.914,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.4453749999993306
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.3872909999990952
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.2835000000013679
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.30033299999922747
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.909,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.2912919999980659
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.889,
+       "poisoned": false,
+       "ms": {
+        "decCompact": 0.3382499999970605
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "decAlloc": {
+     "group": "ck=1116471296",
+     "minMs": {
+      "decAlloc": 0.3666659999980766
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.5324999999975262
+       }
+      },
+      {
+       "round": 2,
+       "cal": 0.913,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.4827499999992142
+       }
+      },
+      {
+       "round": 3,
+       "cal": 0.919,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3872909999990952
+       }
+      },
+      {
+       "round": 4,
+       "cal": 0.911,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.3666659999980766
+       }
+      },
+      {
+       "round": 5,
+       "cal": 0.907,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.38704199999847333
+       }
+      },
+      {
+       "round": 6,
+       "cal": 0.91,
+       "poisoned": false,
+       "ms": {
+        "decAlloc": 0.38533300000199233
+       }
+      }
+     ],
+     "healthyRounds": 6,
+     "attempts": 6
+    },
+    "mulCompact": {
+     "group": "ck=331776",
+     "minMs": {
+      "mulCompact": 0.8152499999996508
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 0.912,
+       "poisoned": false,
+       "ms": {
+        "mulCompact": 1.1054579999981797
+       }
+      },
+      {
+       "round": 2,
+       "cal": 19.21,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.0807500000009895
+       }
+      },
+      {
+       "round": 3,
+       "cal": 19.194,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.0367499999993015
+       }
+      },
+      {
+       "round": 4,
+       "cal": 19.203,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.0335830000003625
+       }
+      },
+      {
+       "round": 5,
+       "cal": 19.179,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.0374160000028496
+       }
+      },
+      {
+       "round": 6,
+       "cal": 19.178,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.0357910000020638
+       }
+      },
+      {
+       "round": 7,
+       "cal": 19.203,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.1590419999993173
+       }
+      },
+      {
+       "round": 8,
+       "cal": 21.095,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.1775420000012673
+       }
+      },
+      {
+       "round": 9,
+       "cal": 19.255,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.032333999999537
+       }
+      },
+      {
+       "round": 10,
+       "cal": 19.15,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.034417000002577
+       }
+      },
+      {
+       "round": 11,
+       "cal": 19.214,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 1.0552500000012515
+       }
+      },
+      {
+       "round": 12,
+       "cal": 19.207,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 0.8275420000027225
+       }
+      },
+      {
+       "round": 13,
+       "cal": 19.192,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 0.8959590000013122
+       }
+      },
+      {
+       "round": 14,
+       "cal": 19.229,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 0.8194169999987935
+       }
+      },
+      {
+       "round": 15,
+       "cal": 19.182,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 0.8193329999994603
+       }
+      },
+      {
+       "round": 16,
+       "cal": 19.179,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 0.8152499999996508
+       }
+      },
+      {
+       "round": 17,
+       "cal": 19.2,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 0.8187080000061542
+       }
+      },
+      {
+       "round": 18,
+       "cal": 19.22,
+       "poisoned": true,
+       "ms": {
+        "mulCompact": 0.8521669999972801
+       }
+      }
+     ],
+     "healthyRounds": 1,
+     "attempts": 18
+    },
+    "allocOnly": {
+     "group": "ck=0",
+     "minMs": {
+      "allocOnly": 0.20604199999797856
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 19.172,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.49474999999802094
+       }
+      },
+      {
+       "round": 2,
+       "cal": 19.179,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.41558299999451265
+       }
+      },
+      {
+       "round": 3,
+       "cal": 19.217,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.418708000004699
+       }
+      },
+      {
+       "round": 4,
+       "cal": 19.174,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.4182079999955022
+       }
+      },
+      {
+       "round": 5,
+       "cal": 19.149,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.48120799999742303
+       }
+      },
+      {
+       "round": 6,
+       "cal": 20.287,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.4751670000041486
+       }
+      },
+      {
+       "round": 7,
+       "cal": 19.6,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.4312920000011218
+       }
+      },
+      {
+       "round": 8,
+       "cal": 19.147,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.41591600000538165
+       }
+      },
+      {
+       "round": 9,
+       "cal": 19.194,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.4142920000012964
+       }
+      },
+      {
+       "round": 10,
+       "cal": 19.52,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.42741599999862956
+       }
+      },
+      {
+       "round": 11,
+       "cal": 19.155,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.4365840000027674
+       }
+      },
+      {
+       "round": 12,
+       "cal": 19.167,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.20858299999963492
+       }
+      },
+      {
+       "round": 13,
+       "cal": 19.14,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.23179199999867706
+       }
+      },
+      {
+       "round": 14,
+       "cal": 20.55,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.2354159999958938
+       }
+      },
+      {
+       "round": 15,
+       "cal": 19.201,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.20604199999797856
+       }
+      },
+      {
+       "round": 16,
+       "cal": 19.159,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.25141599999915343
+       }
+      },
+      {
+       "round": 17,
+       "cal": 19.1,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.20887499999662396
+       }
+      },
+      {
+       "round": 18,
+       "cal": 19.231,
+       "poisoned": true,
+       "ms": {
+        "allocOnly": 0.20666699999856064
+       }
+      }
+     ],
+     "healthyRounds": 0,
+     "attempts": 18
+    },
+    "storeOnly": {
+     "group": "ck=331776",
+     "minMs": {
+      "storeOnly": 0.27733399999851827
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 19.191,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.7054999999963911
+       }
+      },
+      {
+       "round": 2,
+       "cal": 19.242,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.47149999999965075
+       }
+      },
+      {
+       "round": 3,
+       "cal": 19.227,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.5187090000035823
+       }
+      },
+      {
+       "round": 4,
+       "cal": 19.206,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.5577080000002752
+       }
+      },
+      {
+       "round": 5,
+       "cal": 19.188,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.47662499999569263
+       }
+      },
+      {
+       "round": 6,
+       "cal": 19.122,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.4969589999964228
+       }
+      },
+      {
+       "round": 7,
+       "cal": 19.216,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.48008399999525864
+       }
+      },
+      {
+       "round": 8,
+       "cal": 19.193,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.497125000008964
+       }
+      },
+      {
+       "round": 9,
+       "cal": 19.207,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.49362500000279397
+       }
+      },
+      {
+       "round": 10,
+       "cal": 19.202,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.4930000000022119
+       }
+      },
+      {
+       "round": 11,
+       "cal": 19.225,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.5154170000023441
+       }
+      },
+      {
+       "round": 12,
+       "cal": 19.195,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.28900000000430737
+       }
+      },
+      {
+       "round": 13,
+       "cal": 19.243,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.31679199999780394
+       }
+      },
+      {
+       "round": 14,
+       "cal": 19.252,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.3107919999893056
+       }
+      },
+      {
+       "round": 15,
+       "cal": 19.215,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.3121660000033444
+       }
+      },
+      {
+       "round": 16,
+       "cal": 19.194,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.2786250000062864
+       }
+      },
+      {
+       "round": 17,
+       "cal": 19.211,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.3447920000035083
+       }
+      },
+      {
+       "round": 18,
+       "cal": 19.258,
+       "poisoned": true,
+       "ms": {
+        "storeOnly": 0.27733399999851827
+       }
+      }
+     ],
+     "healthyRounds": 0,
+     "attempts": 18
+    },
+    "mulWide": {
+     "group": "ck=4544075399168",
+     "minMs": {
+      "mulWide": 0.6995409999944968
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 19.255,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9150420000078157
+       }
+      },
+      {
+       "round": 2,
+       "cal": 19.237,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9175000000104774
+       }
+      },
+      {
+       "round": 3,
+       "cal": 19.235,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9369169999990845
+       }
+      },
+      {
+       "round": 4,
+       "cal": 19.5,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9821250000095461
+       }
+      },
+      {
+       "round": 5,
+       "cal": 19.182,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9574169999978039
+       }
+      },
+      {
+       "round": 6,
+       "cal": 19.177,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9184580000001006
+       }
+      },
+      {
+       "round": 7,
+       "cal": 19.199,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9177909999998519
+       }
+      },
+      {
+       "round": 8,
+       "cal": 19.194,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9524999999994179
+       }
+      },
+      {
+       "round": 9,
+       "cal": 19.185,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9579170000070008
+       }
+      },
+      {
+       "round": 10,
+       "cal": 19.193,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9170000000012806
+       }
+      },
+      {
+       "round": 11,
+       "cal": 19.852,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.9303749999962747
+       }
+      },
+      {
+       "round": 12,
+       "cal": 19.223,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.7058749999996508
+       }
+      },
+      {
+       "round": 13,
+       "cal": 19.175,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.7797089999949094
+       }
+      },
+      {
+       "round": 14,
+       "cal": 19.229,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.6995840000017779
+       }
+      },
+      {
+       "round": 15,
+       "cal": 19.249,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.6995409999944968
+       }
+      },
+      {
+       "round": 16,
+       "cal": 19.173,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.7036249999946449
+       }
+      },
+      {
+       "round": 17,
+       "cal": 19.184,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.7263340000063181
+       }
+      },
+      {
+       "round": 18,
+       "cal": 19.204,
+       "poisoned": true,
+       "ms": {
+        "mulWide": 0.7212080000026617
+       }
+      }
+     ],
+     "healthyRounds": 0,
+     "attempts": 18
+    },
+    "fusedB": {
+     "group": "ck=331776",
+     "minMs": {
+      "fusedB": 2.777583000002778
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "cal": 19.175,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.9548329999961425
+       }
+      },
+      {
+       "round": 2,
+       "cal": 19.172,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.860499999995227
+       }
+      },
+      {
+       "round": 3,
+       "cal": 19.196,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.946750000002794
+       }
+      },
+      {
+       "round": 4,
+       "cal": 19.149,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 3.0904999999911524
+       }
+      },
+      {
+       "round": 5,
+       "cal": 19.15,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 3.0612919999985024
+       }
+      },
+      {
+       "round": 6,
+       "cal": 19.171,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.971125000010943
+       }
+      },
+      {
+       "round": 7,
+       "cal": 19.176,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.915999999997439
+       }
+      },
+      {
+       "round": 8,
+       "cal": 19.202,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.9077499999984866
+       }
+      },
+      {
+       "round": 9,
+       "cal": 19.185,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 3.0536659999925178
+       }
+      },
+      {
+       "round": 10,
+       "cal": 19.528,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 3.0309999999881256
+       }
+      },
+      {
+       "round": 11,
+       "cal": 19.321,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 3.1160839999938617
+       }
+      },
+      {
+       "round": 12,
+       "cal": 19.145,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.925082999994629
+       }
+      },
+      {
+       "round": 13,
+       "cal": 19.191,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.946165999994264
+       }
+      },
+      {
+       "round": 14,
+       "cal": 19.183,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.777583000002778
+       }
+      },
+      {
+       "round": 15,
+       "cal": 19.196,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.920249999995576
+       }
+      },
+      {
+       "round": 16,
+       "cal": 19.634,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 3.2472910000069533
+       }
+      },
+      {
+       "round": 17,
+       "cal": 19.477,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.9062919999996666
+       }
+      },
+      {
+       "round": 18,
+       "cal": 19.173,
+       "poisoned": true,
+       "ms": {
+        "fusedB": 2.84024999999383
+       }
+      }
+     ],
+     "healthyRounds": 0,
+     "attempts": 18
+    }
+   },
+   "wasmtime": {
+    "seat": {
+     "group": "331776",
+     "minMs": {
+      "seat": 4.947625
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "seat": 5.093125
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "seat": 5.049125
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "seat": 4.947625
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decCompact": {
+     "group": "8701603741696",
+     "minMs": {
+      "decCompact": 1.137625
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decCompact": 1.23125
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decCompact": 1.247292
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decCompact": 1.137625
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "decAlloc": {
+     "group": "1135542272",
+     "minMs": {
+      "decAlloc": 1.508292
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "decAlloc": 1.69075
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "decAlloc": 1.802083
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "decAlloc": 1.508292
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulCompact": {
+     "group": "331776",
+     "minMs": {
+      "mulCompact": 3.449875
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulCompact": 3.449875
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulCompact": 3.519292
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulCompact": 3.45425
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "allocOnly": {
+     "group": "0",
+     "minMs": {
+      "allocOnly": 0.423833
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "allocOnly": 0.423833
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "allocOnly": 0.427917
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "allocOnly": 0.429
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "storeOnly": {
+     "group": "331776",
+     "minMs": {
+      "storeOnly": 0.828375
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "storeOnly": 0.933042
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "storeOnly": 0.937375
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "storeOnly": 0.828375
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "mulWide": {
+     "group": "4544075399168",
+     "minMs": {
+      "mulWide": 2.743042
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "mulWide": 2.900917
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "mulWide": 2.783917
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "mulWide": 2.743042
+       }
+      }
+     ],
+     "reps": 200
+    },
+    "fusedB": {
+     "group": "331776",
+     "minMs": {
+      "fusedB": 15.547042
+     },
+     "rounds": [
+      {
+       "round": 1,
+       "ms": {
+        "fusedB": 15.547042
+       }
+      },
+      {
+       "round": 2,
+       "ms": {
+        "fusedB": 15.7
+       }
+      },
+      {
+       "round": 3,
+       "ms": {
+        "fusedB": 15.686792
+       }
+      }
+     ],
+     "reps": 200
+    }
+   }
+  },
+  "f32ref": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=4544075399168",
+    "minMs": {
+     "f32ref": 0.6617499999993015
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 19.187,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.7300830000021961
+      }
+     },
+     {
+      "round": 2,
+      "cal": 19.205,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6904590000049211
+      }
+     },
+     {
+      "round": 3,
+      "cal": 19.211,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.674749999991036
+      }
+     },
+     {
+      "round": 4,
+      "cal": 19.21,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6617499999993015
+      }
+     },
+     {
+      "round": 5,
+      "cal": 19.23,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.682583000001614
+      }
+     },
+     {
+      "round": 6,
+      "cal": 19.193,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.7589169999992009
+      }
+     },
+     {
+      "round": 7,
+      "cal": 19.175,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6618749999906868
+      }
+     },
+     {
+      "round": 8,
+      "cal": 19.178,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6929999999993015
+      }
+     },
+     {
+      "round": 9,
+      "cal": 19.207,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6627920000028098
+      }
+     },
+     {
+      "round": 10,
+      "cal": 20.438,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6672090000065509
+      }
+     },
+     {
+      "round": 11,
+      "cal": 19.222,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6914170000090962
+      }
+     },
+     {
+      "round": 12,
+      "cal": 19.18,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6823329999751877
+      }
+     },
+     {
+      "round": 13,
+      "cal": 19.187,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6820829999924172
+      }
+     },
+     {
+      "round": 14,
+      "cal": 19.109,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6710829999938142
+      }
+     },
+     {
+      "round": 15,
+      "cal": 19.261,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6829580000194255
+      }
+     },
+     {
+      "round": 16,
+      "cal": 19.292,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6847080000152346
+      }
+     },
+     {
+      "round": 17,
+      "cal": 19.25,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6813339999935124
+      }
+     },
+     {
+      "round": 18,
+      "cal": 19.216,
+      "poisoned": true,
+      "ms": {
+       "f32ref": 0.6665829999838024
+      }
+     }
+    ],
+    "healthyRounds": 0,
+    "attempts": 18
+   },
+   "wasmtime": {
+    "group": "4544075399168",
+    "minMs": {
+     "f32ref": 3.043916
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "f32ref": 3.282917
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "f32ref": 3.133875
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "f32ref": 3.043916
+      }
+     }
+    ],
+    "reps": 200
+   }
+  }
+ },
+ "decomposition": {
+  "f16": {
+   "v8": {
+    "usPerPass": {
+     "seat": 29.54,
+     "allocDiagnostic": 10.31,
+     "decodeIntoReadyScratch": 5.59,
+     "allocPlusDecode": 7.54,
+     "multiplyAndStore": 25.87,
+     "storeOnly": 11.78,
+     "multiplyWideStore": 22.89,
+     "fusedB": 70.8,
+     "f32ref": 16.54
+    },
+    "sumAllocPlusDecodeAndMultiply": 33.4,
+    "seatResidual": -3.86,
+    "fractionSeat": 1.7855,
+    "fractionSum": 2.019,
+    "regionFillTheElisionSaves": 8.37,
+    "narrowStoreTaxInMultiply": 2.97,
+    "fusedBOverSeat": 2.397
+   },
+   "wasmtime": {
+    "usPerPass": {
+     "seat": 26.98,
+     "allocDiagnostic": 2.14,
+     "decodeIntoReadyScratch": 7.33,
+     "allocPlusDecode": 9.54,
+     "multiplyAndStore": 17.34,
+     "storeOnly": 4.08,
+     "multiplyWideStore": 14.17,
+     "fusedB": 72.64,
+     "f32ref": 15.22
+    },
+    "sumAllocPlusDecodeAndMultiply": 26.89,
+    "seatResidual": 0.1,
+    "fractionSeat": 1.773,
+    "fractionSum": 1.7665,
+    "regionFillTheElisionSaves": -0.07,
+    "narrowStoreTaxInMultiply": 3.17,
+    "fusedBOverSeat": 2.692
+   }
+  },
+  "bf16": {
+   "v8": {
+    "usPerPass": {
+     "seat": 22.17,
+     "allocDiagnostic": 5.23,
+     "decodeIntoReadyScratch": 4.07,
+     "allocPlusDecode": 6.06,
+     "multiplyAndStore": 19.12,
+     "storeOnly": 6.38,
+     "multiplyWideStore": 17.92,
+     "fusedB": 40.02,
+     "f32ref": 16.54
+    },
+    "sumAllocPlusDecodeAndMultiply": 25.18,
+    "seatResidual": -3.01,
+    "fractionSeat": 1.3402,
+    "fractionSum": 1.5222,
+    "regionFillTheElisionSaves": 3.24,
+    "narrowStoreTaxInMultiply": 1.2,
+    "fusedBOverSeat": 1.805
+   },
+   "wasmtime": {
+    "usPerPass": {
+     "seat": 22.21,
+     "allocDiagnostic": 2.07,
+     "decodeIntoReadyScratch": 4.66,
+     "allocPlusDecode": 6.55,
+     "multiplyAndStore": 16.16,
+     "storeOnly": 3.64,
+     "multiplyWideStore": 13.71,
+     "fusedB": 48.5,
+     "f32ref": 15.22
+    },
+    "sumAllocPlusDecodeAndMultiply": 22.72,
+    "seatResidual": -0.51,
+    "fractionSeat": 1.4595,
+    "fractionSum": 1.4927,
+    "regionFillTheElisionSaves": 0.18,
+    "narrowStoreTaxInMultiply": 2.46,
+    "fusedBOverSeat": 2.184
+   }
+  },
+  "f8e4m3": {
+   "v8": {
+    "usPerPass": {
+     "seat": 26.63,
+     "allocDiagnostic": 9.19,
+     "decodeIntoReadyScratch": 6.35,
+     "allocPlusDecode": 8.4,
+     "multiplyAndStore": 24.04,
+     "storeOnly": 10.61,
+     "multiplyWideStore": 21.61,
+     "fusedB": 70.48,
+     "f32ref": 16.54
+    },
+    "sumAllocPlusDecodeAndMultiply": 32.44,
+    "seatResidual": -5.81,
+    "fractionSeat": 1.6094,
+    "fractionSum": 1.9608,
+    "regionFillTheElisionSaves": 7.13,
+    "narrowStoreTaxInMultiply": 2.42,
+    "fusedBOverSeat": 2.647
+   },
+   "wasmtime": {
+    "usPerPass": {
+     "seat": 24.86,
+     "allocDiagnostic": 2.09,
+     "decodeIntoReadyScratch": 5.49,
+     "allocPlusDecode": 7.57,
+     "multiplyAndStore": 16.9,
+     "storeOnly": 4.03,
+     "multiplyWideStore": 13.71,
+     "fusedB": 73.78,
+     "f32ref": 15.22
+    },
+    "sumAllocPlusDecodeAndMultiply": 24.47,
+    "seatResidual": 0.4,
+    "fractionSeat": 1.6335,
+    "fractionSum": 1.6076,
+    "regionFillTheElisionSaves": 0.01,
+    "narrowStoreTaxInMultiply": 3.19,
+    "fusedBOverSeat": 2.968
+   }
+  },
+  "f8e5m2": {
+   "v8": {
+    "usPerPass": {
+     "seat": 26.96,
+     "allocDiagnostic": 5.15,
+     "decodeIntoReadyScratch": 7.09,
+     "allocPlusDecode": 9.17,
+     "multiplyAndStore": 20.38,
+     "storeOnly": 6.93,
+     "multiplyWideStore": 17.49,
+     "fusedB": 69.44,
+     "f32ref": 16.54
+    },
+    "sumAllocPlusDecodeAndMultiply": 29.55,
+    "seatResidual": -2.59,
+    "fractionSeat": 1.6296,
+    "fractionSum": 1.786,
+    "regionFillTheElisionSaves": 3.07,
+    "narrowStoreTaxInMultiply": 2.89,
+    "fusedBOverSeat": 2.576
+   },
+   "wasmtime": {
+    "usPerPass": {
+     "seat": 24.74,
+     "allocDiagnostic": 2.12,
+     "decodeIntoReadyScratch": 5.69,
+     "allocPlusDecode": 7.54,
+     "multiplyAndStore": 17.25,
+     "storeOnly": 4.14,
+     "multiplyWideStore": 13.72,
+     "fusedB": 77.74,
+     "f32ref": 15.22
+    },
+    "sumAllocPlusDecodeAndMultiply": 24.79,
+    "seatResidual": -0.05,
+    "fractionSeat": 1.6254,
+    "fractionSum": 1.6289,
+    "regionFillTheElisionSaves": 0.27,
+    "narrowStoreTaxInMultiply": 3.53,
+    "fusedBOverSeat": 3.142
+   }
+  }
+ }
+}
