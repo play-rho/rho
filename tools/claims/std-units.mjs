@@ -154,6 +154,19 @@ const TOML_OUT = [
   "t7=null does not fit a TOML document",
   "t8=78",
   "t9=field 'x': missing",
+  // The hostile faces: ten thousand nested arrays round-trip
+  // byte-identically and two parses compare equal (ad1, ad2), two
+  // thousand nested inline literals format to 16009 bytes (ad3), ten
+  // thousand open arrays refuse as unterminated array at the input's
+  // end (ad4), a UTF-8 BOM refuses as the key grammar's bad key (ad5),
+  // and the lone duplicate among two thousand distinct keys refuses at
+  // its own line and column (ad6).
+  "ad1=true",
+  "ad2=true",
+  "ad3=16009",
+  "ad4=ERR unterminated array@1:10005",
+  "ad5=ERR bad key@1:1",
+  "ad6=ERR duplicate key@2001:4",
 ];
 
 export const stdUnits = [
