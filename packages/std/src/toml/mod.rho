@@ -550,15 +550,7 @@ impl TomlValue {
   /// law); the impl's own refusals (a missing or ill-shaped member) name
   /// the failing member, position 0 — a tree carries no document offsets.
   pub fn decode[T: json.FromJson](self) -> Result[T, ParseErr] {
-    match self.toTree() {
-      Ok(tree) => {
-        match T.fromJson(tree) {
-          Ok(t) => Ok(t),
-          Err(e) => Err(tomlErr(e.msg)),
-        }
-      },
-      Err(e) => Err(e),
-    }
+    self.toTree().andThen(fn(tree) => T.fromJson(tree).mapErr(fn(e) => tomlErr(e.msg)))
   }
 }
 

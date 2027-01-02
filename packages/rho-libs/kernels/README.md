@@ -174,20 +174,20 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 | kernels/cmath.macC128-f64 | n=4096 | 0.837x holds | v8 1.18x holds; wasmtime 1.30x holds | n/a | promise rows met |
 | kernels/cmath.magnitudeIntoC128-f64 | n=4096 | no reading | v8 2.56x holds; wasmtime 3.20x holds | n/a | promise rows met |
 | kernels/cmath.magnitudeC128-f64 | n=4096 | no reading | v8 2.34x holds; wasmtime 2.53x holds | n/a | promise rows met |
-| kernels/cmath.copyIntoC64-f32 | n=4096 | 0.057x holds | v8 0.230x holds; wasmtime 0.230x holds | n/a | promise rows met |
-| kernels/cmath.copyC64-f32 | n=4096 | 0.122x holds | v8 1.00x holds; wasmtime 1.00x holds | n/a | promise rows met |
-| kernels/cmath.negIntoC64-f32 | n=4096 | 0.061x holds | v8 0.213x holds; wasmtime 0.231x holds | n/a | promise rows met |
-| kernels/cmath.negC64-f32 | n=4096 | 0.130x holds | v8 1.04x holds; wasmtime 0.996x holds | n/a | promise rows met |
-| kernels/cmath.conjugateIntoC64-f32 | n=4096 | 0.059x holds | v8 0.237x holds; wasmtime 0.229x holds | n/a | promise rows met |
-| kernels/cmath.conjugateC64-f32 | n=4096 | 0.125x holds | v8 1.01x holds; wasmtime 0.984x holds | n/a | promise rows met |
-| kernels/cmath.realScaleIntoC64-f32 | n=4096 | 0.061x holds | v8 0.219x holds; wasmtime 0.230x holds | n/a | promise rows met |
-| kernels/cmath.realScaleC64-f32 | n=4096 | 0.124x holds | v8 0.985x holds; wasmtime 0.990x holds | n/a | promise rows met |
-| kernels/cmath.mulIntoC64-f32 | n=4096 | 0.029x holds | v8 0.358x holds; wasmtime 0.343x holds | n/a | promise rows met |
-| kernels/cmath.mulC64-f32 | n=4096 | 0.055x holds | v8 1.18x holds; wasmtime 1.12x holds | n/a | promise rows met |
-| kernels/cmath.macIntoC64-f32 | n=4096 | 0.355x holds | v8 0.918x holds; wasmtime 1.57x miss (wrapper-chain) | n/a | promise miss (memoryBound 1.57x) |
-| kernels/cmath.macC64-f32 | n=4096 | 0.075x holds | v8 1.20x holds; wasmtime 1.20x holds | n/a | promise rows met |
+| kernels/cmath.copyIntoC64-f32 | n=4096 | 0.057x holds | v8 0.231x holds; wasmtime 0.235x holds | n/a | promise rows met |
+| kernels/cmath.copyC64-f32 | n=4096 | 0.179x holds | v8 1.00x holds; wasmtime 1.00x holds | n/a | promise rows met |
+| kernels/cmath.negIntoC64-f32 | n=4096 | 0.061x holds | v8 0.214x holds; wasmtime 0.236x holds | n/a | promise rows met |
+| kernels/cmath.negC64-f32 | n=4096 | 0.130x holds | v8 1.04x holds; wasmtime 1.02x holds | n/a | promise rows met |
+| kernels/cmath.conjugateIntoC64-f32 | n=4096 | 0.059x holds | v8 0.238x holds; wasmtime 0.234x holds | n/a | promise rows met |
+| kernels/cmath.conjugateC64-f32 | n=4096 | 0.125x holds | v8 1.01x holds; wasmtime 1.01x holds | n/a | promise rows met |
+| kernels/cmath.realScaleIntoC64-f32 | n=4096 | 0.061x holds | v8 0.219x holds; wasmtime 0.235x holds | n/a | promise rows met |
+| kernels/cmath.realScaleC64-f32 | n=4096 | 0.124x holds | v8 0.987x holds; wasmtime 1.01x holds | n/a | promise rows met |
+| kernels/cmath.mulIntoC64-f32 | n=4096 | 0.029x holds | v8 0.359x holds; wasmtime 0.351x holds | n/a | promise rows met |
+| kernels/cmath.mulC64-f32 | n=4096 | 0.055x holds | v8 1.19x holds; wasmtime 1.15x holds | n/a | promise rows met |
+| kernels/cmath.macIntoC64-f32 | n=4096 | 0.373x holds | v8 0.855x holds; wasmtime 1.55x miss (wrapper-chain) | n/a | promise miss (memoryBound 1.55x) |
+| kernels/cmath.macC64-f32 | n=4096 | 0.075x holds | v8 1.20x holds; wasmtime 1.23x holds | n/a | promise rows met |
 | kernels/cmath.magnitudeIntoC64-f32 | n=4096 | no reading | v8 2.79x holds; wasmtime 2.74x holds | n/a | promise rows met |
-| kernels/cmath.magnitudeC64-f32 | n=4096 | no reading | v8 2.70x holds; wasmtime 2.91x holds | n/a | promise rows met |
+| kernels/cmath.magnitudeC64-f32 | n=4096 | no reading | v8 2.80x holds; wasmtime 2.52x holds | n/a | promise rows met |
 - `kernels/cmath.phaseIntoC128-f64` — no promise floor: the operation declares no design-record ratio floor — its readings ride the row's sizes block
 - `kernels/cmath.phaseC128-f64` — no promise floor: the operation declares no design-record ratio floor — its readings ride the row's sizes block
 - `kernels/cmath.phaseIntoC64-f32` — no promise floor: the operation declares no design-record ratio floor — its readings ride the row's sizes block

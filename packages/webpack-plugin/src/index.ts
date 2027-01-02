@@ -466,7 +466,19 @@ export function rhoWebpackPlugin(options: RhoWebpackPluginOptions = {}): {
         // editor problem matcher reading it) then points at the .rho line.
         compilation.hooks.finishModules.tap("@play-rho/webpack-plugin", (modules) => {
           for (const module of modules) {
-            const errors: readonly Error[] = (module as { errors?: readonly Error[] }).errors ?? [];
+            // `getErrors()` is the API webpack 5.114 names for this read —
+            // the old `errors` getter is deprecated there
+            // (DEP_WEBPACK_MODULE_ERRORS warns on every build whose modules
+            // carry errors). Older 5.x in the peer range answers only the
+            // getter, so the absent-API fallback stays; `getErrors()`
+            // returns undefined where the getter initialized an array, so
+            // the empty-list answer is spelled either way.
+            const mod = module as {
+              getErrors?: () => readonly Error[] | undefined;
+              errors?: readonly Error[];
+            };
+            const errors: readonly Error[] =
+              typeof mod.getErrors === "function" ? (mod.getErrors() ?? []) : (mod.errors ?? []);
             for (const error of errors) {
               const inner = (error as { error?: { loc?: unknown } }).error;
               if (inner !== undefined && inner !== null && typeof inner === "object") {

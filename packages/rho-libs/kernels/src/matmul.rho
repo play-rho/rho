@@ -136,6 +136,11 @@ fn mmShapeT(
 // defaults answering false so every narrow row keeps the generic scalar
 // tile. The generic caller checks the row's folded const and calls the
 // member; no dispatch remains in a monomorphized kernel.
+/// The vector-tile row hook of the matmul kernels: one impl per storage
+/// row decides whether that row's register tile is the vector walk. A
+/// caller checks `isVecRow` first and only then calls `vecTileInto`; the
+/// defaults answer false, so every row without an overriding impl keeps
+/// the generic scalar tile.
 pub trait MmVecRow {
   /// Whether this row's storage carries the vector tile (a const folded
   /// per instantiation).
@@ -165,36 +170,69 @@ pub trait MmVecRow {
 // scalar tile is those rows' walk; the narrow storages' widening has no
 // plain window face here, and the complex rows' interleaved pairs are
 // the tensor container's own law).
+/// The f64 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for f64 {}
 
+/// The f16 row adopts the defaults: the narrow storage's widening has no
+/// plain window face in this kernel.
 impl MmVecRow for f16 {}
 
+/// The bf16 row adopts the defaults: the narrow storage's widening has no
+/// plain window face in this kernel.
 impl MmVecRow for bf16 {}
 
+/// The markers.F8e4m3 row adopts the defaults: the narrow storage's
+/// widening has no plain window face in this kernel.
 impl MmVecRow for markers.F8e4m3 {}
 
+/// The markers.F8e5m2 row adopts the defaults: the narrow storage's
+/// widening has no plain window face in this kernel.
 impl MmVecRow for markers.F8e5m2 {}
 
+/// The i64 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for i64 {}
 
+/// The i32 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for i32 {}
 
+/// The i16 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for i16 {}
 
+/// The i8 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for i8 {}
 
+/// The byte row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for byte {}
 
+/// The u16 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for u16 {}
 
+/// The u32 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for u32 {}
 
+/// The u64 row adopts the defaults: no vector tile, the caller's scalar
+/// walk serves it.
 impl MmVecRow for u64 {}
 
+/// The complex.Complex128 row adopts the defaults: its interleaved pairs
+/// carry no vector tile in this kernel.
 impl MmVecRow for complex.Complex128 {}
 
+/// The complex.Complex64 row adopts the defaults: its interleaved pairs
+/// carry no vector tile in this kernel.
 impl MmVecRow for complex.Complex64 {}
 
+/// The f32 row carries the vector tile: under `simd` its members override
+/// the defaults with the register-tile walk (`mmVecTileF32`); without it
+/// the row answers false and the caller's scalar walk serves it.
 impl MmVecRow for f32 {
   #[cfg(simd)]
   fn isVecRow() -> bool {

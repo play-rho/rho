@@ -99,9 +99,10 @@ view is durable for its sake. A host that must hold a buffer across calls
 takes the numeric handle's `pin()` — it answers the long-lived view
 over a buffer nothing can resize, move or free, in a build whose linear
 memory cannot detach it; in a plain growing-memory build it answers
-`NdError.NotPinnable`, naming the build flag (the ABI reference states the
-rule the glue implements; the numeric surface record, section 17, states it
-for the numeric stack).
+`NdError.NotPinnable`, naming the build flag (the view rules in
+`spec/abi.md` state what the glue implements; the numeric surface's
+design record, `spec/internals/numeric-surface.md`, section 17, states
+them for the numeric stack).
 
 ### The window path: feeding a kernel from module memory, both directions
 

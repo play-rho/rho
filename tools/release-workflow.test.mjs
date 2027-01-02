@@ -235,7 +235,7 @@ describe("release workflow: a tag runs the full gate and proves its artifacts", 
     }
   });
 
-  it("the workflow header's checklist names the same twenty-five packages", () => {
+  it("the workflow header's checklist names the same twenty-six packages", () => {
     const text = workflowText();
     const header = text.slice(0, text.indexOf("name: Release"));
     for (const pkg of PUBLIC) {
@@ -244,7 +244,7 @@ describe("release workflow: a tag runs the full gate and proves its artifacts", 
         `the checklist header must name ${npmName(pkg)}`,
       );
     }
-    assert.match(header, /twenty-five/, "the header states the twenty-five-package publish");
+    assert.match(header, /twenty-six/, "the header states the twenty-six-package publish");
   });
 
   it("only this repository publishes", () => {

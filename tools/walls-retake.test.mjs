@@ -10,7 +10,10 @@ import {
   gateDecision,
   classifyRecordJson,
   coverageReport,
+  currencyReport,
+  currencyVerdicts,
   loadLedger,
+  loadLedgerDocument,
   runRow,
   writeSidecarAtomic,
   resolveHeadline,
@@ -156,6 +159,214 @@ describe("the walls ledger coverage law", () => {
       const problems = report.badRows.map((r) => r.problems).flat();
       assert.ok(problems.some((p) => p.includes("tools/nope.mjs does not exist")), "the missing script is named, not the flag");
       assert.ok(problems.every((p) => !p.includes("--expose-gc")), "a carried node flag never reads as the harness path");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// THE CURRENCY LAW. The coverage law above is structure; the currency law
+// is time. The recipe (lab/notes/wall-measurement-recipe.md) makes a row's
+// own staleness the re-take trigger — a legitimate optimizer/library change
+// moves the recorded face, and a row whose measured program or harness
+// bytes changed since its capture is STALE until re-taken — and the
+// numerics landing runbook named the gap: nothing machine-checked it. The
+// legs below hold the ledger's committed `currency` block to the
+// recomputation (the drift-check form: a stored verdict must re-derive
+// from the tree, exactly as the numerics gap-filing mapping must), and the
+// temp-repo pins prove the law's red forms end to end: anchor resolution
+// (the row's capture block, the record's 40-hex tree slot, the record's
+// landing commit), the ancestry demand an explicit anchor owes HEAD, the
+// input-drift naming through the import closure and the .rho literals, and
+// the re-take cure (a fresh capture block flips the row back to current).
+// The currency leg measures nothing and gates nothing — it hashes bytes —
+// so it runs on a loaded machine, which is the point: staleness never had
+// to wait for a quiet window to be seen.
+describe("the walls ledger currency law", () => {
+  const ledger = loadLedgerDocument();
+  const rows = ledger.rows;
+  const block = ledger.currency;
+
+  it("the committed currency block names exactly the rows the recomputation finds stale", () => {
+    assert.ok(block && typeof block === "object", "the ledger carries no currency block");
+    assert.equal(typeof block.law, "string", "the currency block names no law");
+    assert.match(block.recordedAt ?? "", /^\d{4}-\d{2}-\d{2}/, "the currency block names no recording date");
+    const report = currencyReport(rows);
+    assert.deepEqual(
+      currencyVerdicts(report),
+      [...(block.stale ?? [])].sort(),
+      "the committed currency block disagrees with the recomputation — a row went stale or current without the block moving; re-take the row or move the block in the same commit as the change",
+    );
+    const byRow = new Set(report.stale.map((s) => s.record));
+    for (const name of block.stale ?? []) {
+      assert.ok(byRow.has(name), `the block names ${name} stale but the tree does not`);
+    }
+  });
+
+  it("the block names only retake rows — a reason row's era law is its own currency", () => {
+    const withRetake = new Set(rows.filter((r) => r.retake).map((r) => r.record));
+    const foreign = (block?.stale ?? []).filter((name) => !withRetake.has(name));
+    assert.deepEqual(foreign, [], "the currency block names rows that carry no retake plan");
+  });
+
+  it("every retake row the recomputation finds current names a resolvable anchor", () => {
+    const report = currencyReport(rows);
+    for (const entry of report.current) {
+      assert.ok(entry.anchor?.tree, `${entry.record} reads current with no anchor tree`);
+    }
+  });
+});
+
+// The red-form pins, over a real temp repository: the law's verdicts must
+// come from git, not from shapes, so the pins take real commits and read
+// the report off them. One repo, three commits: the capture (harness v1,
+// its local import, its .rho program, the record), a post-capture edit of
+// the import (drift through the closure), and the never-committed record
+// (no capture facts at all).
+describe("the currency law's red forms", () => {
+const mkRepo = ({ withRecord = true } = {}) => {
+  const dir = mkdtempSync(join(tmpdir(), "rho-walls-currency-"));
+  const git = (args) =>
+    spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+  git(["init", "-b", "master"]);
+  git(["config", "user.email", "lane@example.test"]);
+  git(["config", "user.name", "currency pins"]);
+  mkdirSync(join(dir, "lab", "results"), { recursive: true });
+  writeFileSync(
+    join(dir, "lab", "h.mjs"),
+    [
+      'import { readFileSync } from "node:fs";',
+      'import { kernelName } from "./lib.mjs";',
+      "const program = readFileSync(new URL(\"./prog.rho\", import.meta.url), \"utf8\");",
+      "console.log(kernelName, program.length);",
+    ].join("\n"),
+  );
+  writeFileSync(join(dir, "lab", "lib.mjs"), 'export const kernelName = "mandel";\n');
+  writeFileSync(join(dir, "lab", "prog.rho"), "fn main() -> i32 { 0 }\n");
+  if (withRecord) {
+    writeFileSync(
+      join(dir, "lab", "results", "r.json"),
+      JSON.stringify({ date: "2027-01-02", wall_ms: 5 }),
+    );
+  }
+  git(["add", "lab"]);
+  git(["commit", "-m", "the capture"]);
+  return { dir, git };
+};
+
+  const row = { record: "r.json", retake: { command: ["node", "lab/h.mjs", "--out", "results/walls-retake/r.json"], out: "results/walls-retake/r.json" } };
+
+  it("a row captured at HEAD with its inputs intact reads current", () => {
+    const { dir, git } = mkRepo();
+    try {
+      const head = git(["rev-parse", "HEAD"]).stdout.trim();
+      const report = currencyReport([row], { repo: dir, head });
+      assert.equal(report.stale.length, 0, `stale: ${JSON.stringify(report.stale)}`);
+      assert.equal(report.current.length, 1);
+      assert.equal(report.current[0].anchor.form, "landing");
+      assert.equal(report.current[0].anchor.tree, head);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a post-capture edit of a closure import names the drifted file, not the harness", () => {
+    const { dir, git } = mkRepo();
+    try {
+      writeFileSync(join(dir, "lab", "lib.mjs"), 'export const kernelName = "fir";\n');
+      git(["add", "lab"]);
+      git(["commit", "-m", "the lever moves the import"]);
+      const head = git(["rev-parse", "HEAD"]).stdout.trim();
+      const report = currencyReport([row], { repo: dir, head });
+      assert.equal(report.current.length, 0, "a drifted row must not read current");
+      assert.equal(report.stale.length, 1);
+      assert.equal(report.stale[0].cause, "input-drift");
+      assert.deepEqual(report.stale[0].drifted, ["lab/lib.mjs"], "the drift names the changed import");
+      assert.equal(report.stale[0].anchor.tree, git(["rev-parse", "HEAD~1"]).stdout.trim(), "the anchor is the capture commit");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a fresh capture block is the re-take cure: the same drifted tree reads current again", () => {
+    const { dir, git } = mkRepo();
+    try {
+      writeFileSync(join(dir, "lab", "lib.mjs"), 'export const kernelName = "fir";\n');
+      git(["add", "lab"]);
+      git(["commit", "-m", "the lever moves the import"]);
+      const head = git(["rev-parse", "HEAD"]).stdout.trim();
+      const taken = {
+        ...row,
+        capture: { tree: head, date: "2027-01-03", load: 0.6 },
+      };
+      const report = currencyReport([taken], { repo: dir, head });
+      assert.equal(report.stale.length, 0, JSON.stringify(report.stale));
+      assert.equal(report.current[0].anchor.form, "row-capture");
+      assert.equal(report.current[0].anchor.load, 0.6);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an explicit anchor outside HEAD's history reads stale — the numerics ancestry form", () => {
+    const { dir, git } = mkRepo();
+    try {
+      const head = git(["rev-parse", "HEAD"]).stdout.trim();
+      git(["checkout", "--orphan", "stray"]);
+      git(["commit", "--allow-empty", "-m", "a lane that never merged"]);
+      const stray = git(["rev-parse", "HEAD"]).stdout.trim();
+      const taken = { ...row, capture: { tree: stray, date: "2027-01-03", load: 0.6 } };
+      const report = currencyReport([taken], { repo: dir, head });
+      assert.equal(report.stale[0]?.cause, "anchor-outside-history");
+      // and the record's own tree slot rides the same form
+      const record = JSON.parse(readFileSync(join(dir, "lab", "results", "r.json"), "utf8"));
+      record.tree = stray;
+      writeFileSync(join(dir, "lab", "results", "r.json"), JSON.stringify(record));
+      const report2 = currencyReport([row], { repo: dir, head: stray });
+      assert.equal(report2.stale.length, 0, "at the stray HEAD itself the anchor is equal, not outside");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a record with no capture facts at all reads stale — the law fails closed", () => {
+    // the record never entered history: the working tree carries it, no
+    // commit ever touched it, no capture block names a tree — the row
+    // cannot attribute its capture and reads stale
+    const { dir, git } = mkRepo({ withRecord: false });
+    try {
+      writeFileSync(
+        join(dir, "lab", "results", "r.json"),
+        JSON.stringify({ date: "2027-01-02", wall_ms: 5 }),
+      );
+      const head = git(["rev-parse", "HEAD"]).stdout.trim();
+      const report = currencyReport([row], { repo: dir, head });
+      assert.equal(report.current.length, 0);
+      assert.equal(report.stale[0]?.cause, "no-capture-facts");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a record-tree anchor pins the equality form: bytes at the stamp, not at HEAD", () => {
+    const { dir, git } = mkRepo();
+    try {
+      const capture = git(["rev-parse", "HEAD"]).stdout.trim();
+      const record = JSON.parse(readFileSync(join(dir, "lab", "results", "r.json"), "utf8"));
+      record.tree = capture;
+      writeFileSync(join(dir, "lab", "results", "r.json"), JSON.stringify(record));
+      git(["add", "lab"]);
+      git(["commit", "-m", "the record names its tree"]);
+      // a post-stamp edit drifts the row even though the anchor is in history
+      writeFileSync(join(dir, "lab", "prog.rho"), "fn main() -> i32 { 1 }\n");
+      git(["add", "lab"]);
+      git(["commit", "-m", "the program moves after the stamp"]);
+      const head2 = git(["rev-parse", "HEAD"]).stdout.trim();
+      const report = currencyReport([row], { repo: dir, head: head2 });
+      assert.equal(report.stale[0]?.cause, "input-drift");
+      assert.equal(report.stale[0]?.anchor.form, "record-tree");
+      assert.equal(report.stale[0]?.anchor.tree, capture);
+      assert.deepEqual(report.stale[0]?.drifted, ["lab/prog.rho"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -101,20 +101,20 @@ import "hex";
 /// first (e.g. u32Hex(-468965076) is "e40c292c"). The canonical spelling of
 /// a digest value; rho's decimal printing is signed and would not do.
 ///
-/// One line over std/hex's fixed-width spelling —
-/// `encodeI32(v, 8, false)`: a 32-bit pattern is never wider than eight
-/// digits, so the width floor always answers exactly eight, lower case.
-/// The two spellings agree on every value.
+/// One line over std/hex's fixed-width spelling — `encodeI32(v)`, whose
+/// defaults already answer the width floor and the case: a 32-bit pattern
+/// is never wider than eight digits, so the width floor always answers
+/// exactly eight, lower case. The two spellings agree on every value.
 pub fn u32Hex(v: i32) -> string {
-  hex.encodeI32(v, 8, false)
+  hex.encodeI32(v)
 }
 
 /// `v` as unsigned 64-bit hexadecimal, 16 lower-case digits, most
-/// significant first — one line over `hex.encodeI64(v, 16, false)`, the
-/// same fixed-width agreement law as u32Hex (a 64-bit pattern is never
-/// wider than sixteen digits).
+/// significant first — one line over `hex.encodeI64(v)`, whose defaults
+/// carry the same fixed-width agreement law as u32Hex (a 64-bit pattern is
+/// never wider than sixteen digits).
 pub fn u64Hex(mut v: i64) -> string {
-  hex.encodeI64(v, 16, false)
+  hex.encodeI64(v)
 }
 
 // ------------------------------------------------------------- FNV-1a --

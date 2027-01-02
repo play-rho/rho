@@ -138,6 +138,75 @@ describe("@play-rho/webpack-plugin: the host's mode decides debug", () => {
     }
   });
 
+  it("strict escalation through a real build: the option and RHO_STRICT=1 both fail the build at apply time with the law's full line", async () => {
+    const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-strict-"));
+    // The env spelling of the same demand: saved and restored around the
+    // in-process build, the way the CLI's tests spell it for spawns.
+    const savedStrict = process.env.RHO_STRICT;
+    try {
+      const entry = makeApp(src, "[build]\ndebug = true\n");
+
+      // The option spelling: apply() throws before any compile runs, the
+      // error carrying the warning law's full line under the `rho: ` voice
+      // the plugin spells for its apply-time errors.
+      await assert.rejects(
+        webpackBuild(entry, outDir("strict-option"), "production", { strict: true }),
+        (err) => {
+          assert.ok(err instanceof Error, "the refusal is the plugin's own Error");
+          assert.equal(
+            err.message,
+            "rho: release build with debug = true — the overflow checks and the shadow call stack run on every call, " +
+              "and the output is not the release shape; set debug = false in [profiles.release] or drop the override",
+            "the apply-time error is the warning law's full line under the rho: voice",
+          );
+          return true;
+        },
+        "strict: true fails the real build at apply time",
+      );
+
+      // The env spelling: RHO_STRICT=1 spells the same demand with no
+      // option spelled — the same refusal, the same words.
+      process.env.RHO_STRICT = "1";
+      await assert.rejects(
+        webpackBuild(entry, outDir("strict-env"), "production"),
+        (err) => {
+          assert.ok(err instanceof Error, "the refusal is the plugin's own Error");
+          assert.equal(
+            err.message,
+            "rho: release build with debug = true — the overflow checks and the shadow call stack run on every call, " +
+              "and the output is not the release shape; set debug = false in [profiles.release] or drop the override",
+            "the env spelling refuses with the option spelling's own words",
+          );
+          return true;
+        },
+        "RHO_STRICT=1 fails the real build at apply time",
+      );
+      // Restored: the same build warns instead — the escalation rides the
+      // env, never leaks past the test.
+      if (savedStrict === undefined) delete process.env.RHO_STRICT;
+      else process.env.RHO_STRICT = savedStrict;
+      const warned = await webpackBuild(entry, outDir("strict-off"), "production");
+      assert.deepEqual(warned.errors, [], `the restored build failed:\n${warned.errors.map((e) => e.message).join("\n")}`);
+      assert.match(
+        rhoLogLines(warned).join("\n"),
+        /rho: warning: release build with debug = true — .*set debug = false in \[profiles\.release\] or drop the override/,
+        "without the demand, the same shape warns and builds",
+      );
+
+      // Strict is an escalator, not a refusal hammer: a build whose shape
+      // trips no warning builds clean under the option.
+      const cleanSrc = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-strict-clean-"));
+      const clean = makeApp(cleanSrc);
+      const cleanJson = await webpackBuild(clean, outDir("strict-clean"), "production", { strict: true });
+      assert.deepEqual(cleanJson.errors, [], `the clean strict build failed:\n${cleanJson.errors.map((e) => e.message).join("\n")}`);
+      rmSync(cleanSrc, { recursive: true, force: true, maxRetries: 5 });
+    } finally {
+      if (savedStrict === undefined) delete process.env.RHO_STRICT;
+      else process.env.RHO_STRICT = savedStrict;
+      rmSync(src, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("the raw mode string selects [profiles.<mode>] when the manifest defines it; an explicit debug option beats every layer", async () => {
     const src = mkdtempSync(join(SCRATCH_ROOT, "rho-webpack-staging-"));
     try {

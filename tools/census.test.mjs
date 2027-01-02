@@ -148,6 +148,13 @@ const LAWFUL_LANE_WORDS = new Set([
   // harness's own record block.
   "lane-encode",
   "lane-store",
+  // The kernels' convert family spells the SIMD walk's per-lane kernels —
+  // the extends, splits and shuffles that act on the lanes — as chains
+  // interleaving in the engine's scheduler ("the two lane-kernel chains,
+  // one per quad"): the kernel is the walk's own vector arithmetic, not
+  // the work that built it — the same vectors-not-work lane sense the
+  // file's "lane kernels'" spelling already carries.
+  "lane-kernel",
 ]);
 
 const PATTERNS = [

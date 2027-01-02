@@ -1,0 +1,92 @@
+// title: Const generics: dimensions in the type
+
+// A const parameter — `[const N: i32]` — fixes a compile-time integer per
+// instantiation: one body compiles once per width the callers name, the
+// number reads as a value inside the body, and it lives in the type
+// outside it (`[f64; N]`, `Mat[2, 3]`), so the checker holds every shape
+// to its own width. A constant is never inferred — every call spells its
+// width in the `[...]` list — and no width ever rides as a runtime
+// argument, so there is no hand-maintained copy of the body per size.
+//
+// The program rides one window-sum body over two smoothing widths and
+// transposes two matrix shapes through one `Mat[R, C]` body.
+
+// One body over every width: N names the window's length in the type and
+// reads as a value inside.
+fn windowSum[const N: i32](w: [f64; N]) -> f64 {
+  let mut s = 0.0;
+  for v in w {
+    s += v;
+  }
+  s
+}
+
+// The smoother: the weights' width IS the window. The `for k, wk in w`
+// index form walks the fixed array — a computed `w[k]` would be a type
+// error, the element count is the type's own law.
+fn smooth[const N: i32](signal: Array[f64], w: [f64; N]) -> Array[f64] {
+  let n = signal.len();
+  let mut out = Array.new(n - N + 1, 0.0);
+  for i in 0..=n - N {
+    let mut acc = 0.0;
+    for k, wk in w {
+      acc += wk * signal[i + k];
+    }
+    out.set(i, acc / windowSum[N](w));
+  }
+  out
+}
+
+// The matrix: R and C are dimensions of the type. One transpose body
+// serves every shape and names the answer's shape Mat[C, R].
+struct Mat[const R: i32, const C: i32] {
+  d: Array[f64],
+}
+
+impl Mat[R, C] {
+  fn at(self, r: i32, c: i32) -> f64 {
+    self.d[r * C + c]
+  }
+
+  fn transpose(self) -> Mat[C, R] {
+    let mut t = Mat[C, R] { d: Array.new(R * C, 0.0) };
+    for r in 0..R {
+      for c in 0..C {
+        t.d[c * R + r] = self.at(r, c);
+      }
+    }
+    t
+  }
+}
+
+fn main() {
+  let signal: Array[f64] = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0];
+  let box3: [f64; 3] = [1.0, 1.0, 1.0];
+  let tri5: [f64; 5] = [1.0, 2.0, 3.0, 2.0, 1.0];
+
+  print("box-3: ");
+  for v in smooth[3](signal, box3) {
+    print("${v:.2} ");
+  }
+  println("");
+
+  print("tri-5: ");
+  for v in smooth[5](signal, tri5) {
+    print("${v:.2} ");
+  }
+  println("");
+
+  let m = Mat[2, 3] { d: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] };
+  let t = m.transpose();
+  println("2x3 transposed:");
+  for r in 0..3 {
+    let mut row = "";
+    for c in 0..2 {
+      if c > 0 {
+        row += " ";
+      }
+      row += "${t.at(r, c):.1}";
+    }
+    println("[${row}]");
+  }
+}

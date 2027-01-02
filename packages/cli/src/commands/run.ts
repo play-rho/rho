@@ -390,7 +390,7 @@ export async function runRun({ args, cmd }: CommandContext): Promise<void> {
     // manifest concept) could only be a silent no-op, so those refuse by
     // name. `--build-info` is a read, not a build shape — the section is
     // already in the bytes — so it stays welcome here.
-    for (const flag of ["--profile", "--debug", "--report", "--set", "--build-id", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
+    for (const flag of ["--profile", "--debug", "--report", "--set", "--build-id", "--opt", "--features", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS]) {
       if (flags.has(flag) || values.has(flag) || (flag === "--set" && multiValues.has("--set"))) {
         console.error(
           `error: ${flag} shapes compilation — '${displayPath(input)}' is already compiled; build with the flag first ('rho build'), then pass the module`,

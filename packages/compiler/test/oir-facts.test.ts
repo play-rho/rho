@@ -14,17 +14,30 @@ import type { IrFunc, IrInstr, IrModule } from "../src/ir.js";
  * no pass miscompiles."
  *
  * Two shapes of observability, per the seam's honesty:
- * - A lie a consumer READS must change the gate's outcome: the borrow
- *   elisions' verdicts (paramBorrowable "never" for a consuming callee
- *   miscompiles the RC discipline; "maybe" for a read-only callee loses
- *   the rewrite) and the bounds cross-check's refuse-only veto (a planted
- *   negative low end costs every rename the counting law made).
- * - A lie with no consumer yet (paramWrites, callFreeBetween, mayAlias,
- *   accessShape answer future slices' window law) must be visible at the
- *   query AND must not leak into any byte: the compiled module is
- *   byte-identical with and without the lie, which pins the seam's
- *   isolation until the slice that wires the consumer flips the assertion
- *   to the red form.
+ * - A lie a consumer READS must change the gate's outcome. Consumers have
+ *   landed for most of the summaries, and each carries its red-form proof
+ *   beside its gate: `paramWrites` at the hoist pass's stage-C judge (the
+ *   stale-header proof — oir-mutation.test.ts's first mutation) and at the
+ *   leaf inliner's admission (leaf-borrow-inline.test.ts's mutation pins);
+ *   `mayAlias` at the same judge's alias half and the bounds window's
+ *   refusal (oir-mutation.test.ts's third mutation, oir-bounds.test.ts's
+ *   and oir-window-elision.test.ts's alias pins); `rangeOf` at the bounds
+ *   pass's seed cross-check (the veto pin below and oir-mutation.test.ts's
+ *   second mutation). The borrow elisions' verdicts stay in this file
+ *   (paramBorrowable "never" for a consuming callee miscompiles the RC
+ *   discipline; "maybe" for a read-only callee loses the rewrite), as does
+ *   the bounds cross-check's refuse-only veto (a planted negative low end
+ *   costs every rename the counting law made).
+ * - A lie with no consumer through this seam yet (`callFreeBetween` — the
+ *   vectorizer's length judge reads the region walk directly, with its own
+ *   declared law — and `accessShape`) must be visible at the query AND
+ *   must not leak into any byte: the compiled module is byte-identical
+ *   with and without the lie, which pins the seam's isolation until a
+ *   slice wires the consumer and flips the assertion to the red form. The
+ *   consumed summaries keep a query-visible pin here too, on programs
+ *   whose compiles reach no consuming gate: the planted lie is readable at
+ *   the query and costs no byte where no gate fires — the red form lives
+ *   at the gate, named above.
  */
 
 /** Count calls whose helper name starts with `prefix` in one function's
@@ -432,8 +445,12 @@ describe("oir-facts: the planted-wrong-fact mutation tests", () => {
     await withCorruption(() => {
       __factsCorruption.paramWrites = () => "never";
     }, () => {
-      // The seam plants the lie (no consumer reads it yet — the numeric
-      // window law's slices wire that) and nothing leaks into the bytes.
+      // The seam plants the lie — its consumers (the hoist judge, the leaf
+      // inliner's admission, the bounds refusals) carry the red-form
+      // differentials in oir-mutation.test.ts and leaf-borrow-inline.test.ts
+      // — and this program's compile, which reaches no consuming gate,
+      // spells the same length: the query-visible lie costs no byte where
+      // no gate fires.
       const facts2 = oirFacts(module);
       assert.equal(facts2.paramWrites(mutate, 0), "never", "the lie is planted at the query");
       const lied = compile(MUTATING_SOURCE, { opt: "speed" });
@@ -441,7 +458,7 @@ describe("oir-facts: the planted-wrong-fact mutation tests", () => {
       assert.equal(
         lied.wasm!.length,
         clean.wasm!.length,
-        "no pass reads paramWrites yet: the corruption must not change a byte",
+        "the program reaches no consuming gate: the corruption must not change a byte",
       );
     });
   });
@@ -477,7 +494,7 @@ describe("oir-facts: the planted-wrong-fact mutation tests", () => {
       assert.equal(facts2.callFreeBetween(facts2.oirOf(main, pair[0]!)!, facts2.oirOf(main, pair[1]!)!), true, "the lie is planted");
       const lied = compile(COUNTING_SOURCE, { opt: "speed" });
       assert.equal(lied.ok, true);
-      assert.equal(lied.wasm!.length, clean.wasm!.length, "no consumer yet: no byte changes");
+      assert.equal(lied.wasm!.length, clean.wasm!.length, "no consumer reads this query through the seam (the vectorizer's judge walks the region directly): no byte changes");
     });
   });
 
@@ -509,7 +526,7 @@ describe("oir-facts: the planted-wrong-fact mutation tests", () => {
       assert.equal(facts2.mayAlias(heapValue!, heapValue!), false, "the lie is planted");
       const lied = compile(COUNTING_SOURCE, { opt: "speed" });
       assert.equal(lied.ok, true);
-      assert.equal(lied.wasm!.length, clean.wasm!.length, "no consumer yet: no byte changes");
+      assert.equal(lied.wasm!.length, clean.wasm!.length, "this program reaches no alias gate (the consumers' red forms live in oir-mutation.test.ts and oir-bounds.test.ts): no byte changes");
     });
   });
 
@@ -540,7 +557,7 @@ describe("oir-facts: the planted-wrong-fact mutation tests", () => {
       assert.equal(facts2.accessShape(loop!, recv!), "contiguous", "the lie is planted");
       const lied = compile(STRIDED_SOURCE, { opt: "speed" });
       assert.equal(lied.ok, true);
-      assert.equal(lied.wasm!.length, clean.wasm!.length, "no consumer yet: no byte changes");
+      assert.equal(lied.wasm!.length, clean.wasm!.length, "no consumer reads this query through the seam yet: no byte changes");
     });
   });
 });

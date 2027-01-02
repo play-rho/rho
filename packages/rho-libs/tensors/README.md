@@ -7,6 +7,20 @@ design record (`spec/internals/numeric-surface.md`, section 22) fixes the
 layout byte for byte; this README is the format's user-facing
 specification.
 
+In a rho project, add the package by name: `rho add` records the route the
+imports spell in the manifest's `[dependencies]` and installs the package
+through the project's package manager — the manual fallback is the same
+entry beside `npm install @rho-libs/tensors`.
+
+```sh
+rho add @rho-libs/tensors
+```
+
+```toml
+[dependencies]
+tensors = { package = "@rho-libs/tensors", version = "^0.1.0" }
+```
+
 A program imports the unit after installing the package:
 
 ```rho
@@ -36,10 +50,10 @@ Prints `4 cells, 144 bytes`.
 
 ## The layout
 
-Little-endian by the wasm memory law. A file opens with the fixed header,
+Little-endian, the wasm memory's own byte order. A file opens with the fixed header,
 then one self-describing record per tensor, then the payloads.
 
-| Field | Width | Law |
+| Field | Width | Rule |
 | --- | --- | --- |
 | magic | 8 bytes | the bytes `R H O T N S R 00` (`52 48 4F 54 4E 53 52 00`) |
 | version | 2 + 2 bytes | major, then minor, each `u16`; 0.1.0 writes 1.0 |
@@ -49,7 +63,7 @@ then one self-describing record per tensor, then the payloads.
 
 A tensor record (kind 1) carries, in order:
 
-| Field | Width | Law |
+| Field | Width | Rule |
 | --- | --- | --- |
 | dtype tag | 1 byte | the shared tag encoding (`f64` 0, `f32` 1, `f16` 2, `bf16` 3, `f8e4m3` 4, `f8e5m2` 5, `i64` 6, `i32` 7, `i16` 8, `i8` 9, `u64` 10, `u32` 11, `u16` 12, `byte` 13, `complex128` 14, `complex64` 15, `bool` 16) |
 | rank | 1 byte | at most the handle's cap of 8 |
@@ -63,19 +77,19 @@ A tensor record (kind 1) carries, in order:
 The quantization record (part of every record, so a record has one fixed
 shape a reader can skip whole):
 
-| Field | Width | Law |
+| Field | Width | Rule |
 | --- | --- | --- |
 | scheme | 1 byte | 0 none, 1 per-tensor, 2 per-channel, 3 packed-int4-signed, 4 packed-int4-unsigned |
 | axis | 4 bytes | `i32`, the per-channel axis |
 | block size | 4 bytes | `u32`, the 4-bit formats (a multiple of 2 up to the element count) |
 | scale dtype tag | 1 byte | the same tag encoding, or 255 absent |
-| zero-point dtype tag | 1 byte | the same tag encoding, or 255 absent (absent is the symmetric law) |
+| zero-point dtype tag | 1 byte | the same tag encoding, or 255 absent (absent is the symmetric default) |
 | scale payload offset | 8 bytes | `u64`, absolute |
 | scale payload length | 8 bytes | `u64`; the scale count times 4 (0.1.0 writes `f32` scales) |
 | zero-point payload offset | 8 bytes | `u64`, absolute |
 | zero-point payload length | 8 bytes | `u64` |
 | scale count | 4 bytes | `u32`: one per tensor, per channel along the axis, or per block |
-| rounding law | 1 byte | 0 = round to nearest, ties to even — the only member at publication; members append |
+| rounding rule | 1 byte | 0 = round to nearest, ties to even — the only member at publication; members append |
 
 **Payloads.** Each payload (the tensor's, the scales', the zero points')
 begins at an 8-aligned offset — zero padding before it. The payload bytes
@@ -95,7 +109,7 @@ written with a payload of length zero and reads back with its shape. A
 rank-0 tensor is written with a one-element payload. A reader always
 answers a contiguous handle.
 
-## The doors
+## The entry points
 
 `writeTensor`/`readTensor` for one array and the builder +
 `writeSet`/`readSet` pair for a named collection (a model's layers), each
@@ -119,8 +133,8 @@ write walks the handle's window in row-major order, one pass over its
 bytes; the read is one copy out of the file; the wrong tag names the tag.
 The typed half closes the round trip through the handle's checked
 `asArray[T]` when the dtype is known; the mask row (`bool`, tag 16) is a
-`Cell` row and not a dtype — a mask tensor rides the typed doors, and the
-erased-handle doors refuse it naming the tag.
+`Cell` row and not a dtype — a mask tensor rides the typed entry points, and the
+erased-handle entry points refuse it naming the tag.
 
 ## Untrusted input
 
@@ -210,17 +224,18 @@ Refused by absence — no function exists:
   nothing else. The external cross-check is a one-way test of the plain
   rows' payload encodings (the floats including `f16`, the signed and
   unsigned integers, `bool`, and the two complex rows) against committed
-  `.npy` files — written once by the pinned generator
+  `.npy` files — written once by the repo's generator
   `lab/tensors-npy-gen.py`, their hashes recorded in the directory's
   `SHA256SUMS` and verified by the suite — not a reader. The rows NumPy
   does not carry (`bf16`, the 8-bit floats, the quantization schemes) are
-  pinned by their golden round trips.
+  verified by their golden round trips.
 - **A compressed payload** is not a 0.1.0 record kind; a later minor may
   add it as a new record kind this reader skips by length.
-- **The file doors of the erased-handle pair** — the `AnyArray` doors run
+- **The file entry points of the erased-handle pair** — the `AnyArray`
+  entry points run
   over `Bytes`; a file goes through `std/fs`'s own read into `Bytes` first
-  (the typed doors carry the direct file spellings). The erased handle's
+  (the typed entry points carry the direct file spellings). The erased handle's
   own width table (`widthOfTag`) carries the Dtype rows it
   carries; the container's table already spells every row, and the two
-  complex rows reach the typed `as[T]` decode when the ndarray lane's byte
-  doors adopt them.
+  complex rows reach the typed `as[T]` decode when the ndarray package's byte
+  entry points adopt them.

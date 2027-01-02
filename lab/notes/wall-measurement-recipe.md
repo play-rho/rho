@@ -37,6 +37,14 @@ pnpm build && node lab/run.mjs --out results/<pass>.json
 - The quiet window is the bar for quoting walls without a load caveat: a
   number quoted outside `lab/results/` and the pages fed by it should come
   from a run that met the preconditions above, or must state its load.
+- A ledger row's currency is machine-checked, never assumed: `node
+  lab/walls-retake.mjs --currency` names every retake row whose measured
+  program or harness bytes drifted from its capture anchor (the row's own
+  `capture` block, the record's 40-hex tree slot, or the record's landing
+  commit), and `tools/walls-retake.test.mjs` holds `lab/walls-ledger.json`'s
+  committed `currency` block to exactly that set — a stale row is re-taken
+  under this recipe's gate or named in the block in the same commit, never
+  silently quoted on.
 
 ## Named budgets
 

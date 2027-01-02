@@ -231,6 +231,22 @@ quiet-machine walls re-take before quoting performance numbers publicly.
 
 ## 5. Gaps named (not invented, not filled)
 
+Re-entered 2027-01-02 (the parking lane's sweep, each gap re-checked
+against the current tree): gaps 1, 2, 3 and 5 are answered on master.
+Gap 1: the stamp file list lives in `docs/release-gates.md` ("The 0.1.0
+stamp's exact file list") — the promotion this gap asked for. Gap 2: the
+fresh-`[Unreleased]` fork resolved the way the fold prepared it — a
+fresh empty `[Unreleased]` restarts above the staged release, the site's
+pins re-keyed to the two-release shape in the same merge. Gap 3: the
+SECURITY flip's pair law has its row in the file-list table (the test
+moves in the same commit, or the metadata gate reds). Gap 5: the
+engine-matrix composite is green (readiness row I1, the first composite
+run recorded in its evidence cell). Gap 4 rides row O7 by design (the
+first-release review; `spec/versions.md`'s open-owner-decisions section
+holds it). Gap 6 stays open and now sits on the cut plan's
+open-questions list — the cut-day list the owner-decision ledger
+promised it to.
+
 1. **The stamp is not fully mechanical from the shipped docs.** The exact
    file list is spread across the workflow header's step 2–3, the
    release-gates doc's owner step 2 and the ledger's V4/V5/C4 rows, and no

@@ -17,6 +17,19 @@
  *    manifest in play.
  * 5. A rho.toml above the source shapes the build ([dependencies]), and the
  *    `config` option pins one for sources the walk cannot reach.
+ * 6. The `define` option rides the loader into the compile: constants land
+ *    in the module, the overlay over `[build.define]` is per key, and a
+ *    value that does not fit the declared type fails the build naming both
+ *    sides.
+ * 7. The source map: off is the plain shape, the default emits the
+ *    `<module>.wasm.map` side file the module's own section names.
+ * 8. A trapping module's release glue names the .rho frames through the
+ *    emitted map's offset table.
+ * 9. A mode-mapped profile that conflicts with `[build]` is a module build
+ *    failure carrying the profiles law's own words.
+ * 10. The `link` option is accepted and carried: a real build answers the
+ *     documented spelling with no refusal, one letter off is refused by
+ *     name with the known set.
  */
 
 import { describe, it } from "node:test";
@@ -79,6 +92,33 @@ function runBundle(outfile) {
 function rhoLogLines(json) {
   const group = json.logging?.["@play-rho/webpack-plugin"];
   return (group?.entries ?? []).map((entry) => entry.message ?? "");
+}
+
+/** The module's `sourceMappingURL` custom section, or undefined. */
+function sourceMappingURLSection(wasm) {
+  let i = 0;
+  const readU32 = () => {
+    let r = 0, s = 0;
+    for (;;) {
+      const b = wasm[i++];
+      r |= (b & 0x7f) << s;
+      s += 7;
+      if (!(b & 0x80)) return r;
+    }
+  };
+  i = 8; // past the magic and version
+  while (i < wasm.length) {
+    const id = wasm[i++];
+    const size = readU32();
+    const end = i + size;
+    if (id === 0) {
+      const nameLen = readU32();
+      const name = new TextDecoder().decode(wasm.subarray(i, i + nameLen));
+      if (name === "sourceMappingURL") return new TextDecoder().decode(wasm.subarray(i + nameLen, end));
+    }
+    i = end;
+  }
+  return undefined;
 }
 
 describe("@play-rho/webpack-plugin", () => {
@@ -359,6 +399,290 @@ describe("@play-rho/webpack-plugin", () => {
     }
   });
 
+  it("the link option is accepted and carried: a real build answers the documented spelling with no refusal, one letter off is refused by name", async () => {
+    // The `[link]` override spelling is accepted today and consumed by
+    // nothing — the option rides the known-key law's own list, carried for
+    // the separate-wasm linking the manifest's `[link]` table grows into
+    // (the same carried face the esbuild plugin pins). Acceptance is not
+    // absence: one letter off is the unknown-key refusal, the known set
+    // naming the carried spelling.
+    rhoWebpackPlugin({ link: { separate: ["wasm-legacy"] } });
+    assert.throws(
+      () => rhoWebpackPlugin({ linke: { separate: ["wasm-legacy"] } }),
+      /unknown rhoWebpackPlugin option 'linke' — known keys: externs, dts, config, mode, debug, features, link, define, strict, sourcemap/,
+      "the misspelling is refused by name, the known set spelled in full",
+    );
+    const out = outDir("link-carried");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+      const outfile = join(out, "app.mjs");
+      const json = await webpackBuild(join(dir, "app.mjs"), out, { link: { separate: ["wasm-legacy"] } });
+      assert.deepEqual(json.errors, [], `the build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
+      const run = runBundle(outfile);
+      assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, "", "the carried option changed nothing the program prints");
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the define option carries build-time constants into the module", async () => {
+    // The loader's own pass-through: the plugin's `define` table rides the
+    // loader options through getOptions into the shared host context and
+    // the compile, the same seam the vite and esbuild plugins spell. Each
+    // value is the raw text the compiler parses against the constant's
+    // declared type — a string const takes the bare word, an i32 the
+    // integer literal — and the module carries the build's values at every
+    // use site.
+    const out = outDir("define");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "app.rho"),
+        [
+          'const APP_ID: i32 = 0;',
+          'const WHO: string = "unset";',
+          "fn main() -> i32 {",
+          '  println("id=${APP_ID} who=${WHO}");',
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./app.rho";\nmain();\n');
+      const outfile = join(out, "app.mjs");
+      const json = await webpackBuild(join(dir, "app.mjs"), out, { define: { APP_ID: "7", WHO: "rho:webpack" } });
+      assert.deepEqual(json.errors, [], `the build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
+      const run = runBundle(outfile);
+      assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, "id=7 who=rho:webpack\n", "the module carries the build's own constants");
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("define layers over the manifest's [build.define] per key: the option's spelling wins, the manifest's own keys stand", async () => {
+    const out = outDir("define-layered");
+    try {
+      const dir = join(out, "proj", "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(out, "proj", "rho.toml"),
+        ['[package]', 'name = "proj"', 'version = "0.1.0"', "", "[build.define]", 'LIMIT = "3"', 'FROM_MANIFEST = "30"', "", ""].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "app.rho"),
+        [
+          "const LIMIT: i32 = 0;",
+          "const FROM_MANIFEST: i32 = 0;",
+          "const FROM_OPTION: i32 = 0;",
+          "fn main() -> i32 {",
+          '  println("limit=${LIMIT} manifest=${FROM_MANIFEST} option=${FROM_OPTION}");',
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./app.rho";\nmain();\n');
+      const outfile = join(out, "app.mjs");
+
+      // Without the option, the manifest's table alone decides.
+      const plain = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.deepEqual(plain.errors, [], `the plain build failed:\n${plain.errors.map((e) => e.message).join("\n")}`);
+      const plainRun = runBundle(outfile);
+      assert.equal(plainRun.status, 0, `the plain bundle failed:\n${plainRun.stderr || plainRun.stdout}`);
+      assert.equal(plainRun.stdout, "limit=3 manifest=30 option=0\n", "the manifest's [build.define] decides alone");
+
+      // With the option, the overlay is per key: LIMIT takes the option's
+      // spelling, FROM_MANIFEST keeps the manifest's, FROM_OPTION lands new.
+      const json = await webpackBuild(join(dir, "app.mjs"), out, { define: { LIMIT: "9", FROM_OPTION: "40" } });
+      assert.deepEqual(json.errors, [], `the layered build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
+      const run = runBundle(outfile);
+      assert.equal(run.status, 0, `the layered bundle failed:\n${run.stderr || run.stdout}`);
+      assert.equal(run.stdout, "limit=9 manifest=30 option=40\n", "the option layers over the manifest per key");
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a define value that does not fit the declared type fails the build naming both sides", async () => {
+    const out = outDir("define-mismatch");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "app.rho"), "const APP_ID: i32 = 0;\nfn main() -> i32 {\n  0\n}\n");
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./app.rho";\nvoid main;\n');
+      const json = await webpackBuild(join(dir, "app.mjs"), out, { define: { APP_ID: "not-a-number" } });
+      assert.ok(json.errors.length > 0, "the build carries the define's type refusal");
+      const text = json.errors.map((e) => e.message).join("\n");
+      assert.match(text, /E0211/, "the refusal names the define's type law");
+      assert.match(
+        text,
+        /build-time override 'APP_ID' = 'not-a-number' does not fit the declared type 'i32'/,
+        "the refusal names both sides — the constant and the raw text",
+      );
+      assert.match(text, /Module build failed/, "the refusal is the loader's own module build failure");
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("sourcemap: false builds clean and emits no map asset; the default emits <module>.wasm.map into the bundle's output", async () => {
+    const out = outDir("sourcemap");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+
+      // Off: the loader accepts the option (it rides the known-key law's
+      // own list — the same option the plugin validated and forwarded) and
+      // the compilation emits no map asset — the plain shape.
+      const off = await webpackBuild(join(dir, "app.mjs"), out, { sourcemap: false });
+      assert.deepEqual(off.errors, [], `the sourcemap-off build failed:\n${off.errors.map((e) => e.message).join("\n")}`);
+      assert.ok(!existsSync(join(out, "ok.wasm.map")), "sourcemap: false emitted a map asset anyway");
+
+      // On (the default): every .rho compile carries its Source Map v3 and
+      // the plugin's processAssets pass emits the side file the modules'
+      // sourceMappingURL sections name.
+      const on = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.deepEqual(on.errors, [], `the default build failed:\n${on.errors.map((e) => e.message).join("\n")}`);
+      const mapPath = join(out, "ok.wasm.map");
+      assert.ok(existsSync(mapPath), "the default build emitted no map asset");
+      const map = JSON.parse(readFileSync(mapPath, "utf8"));
+      assert.equal(map.version, 3, "the emitted asset is a Source Map v3 document");
+      assert.ok(
+        Array.isArray(map.sources) && map.sources.some((s) => String(s).includes("ok.rho")),
+        `the map names its .rho source: ${JSON.stringify(map.sources)}`,
+      );
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a trapping module's release glue names the .rho frames through the emitted map's offset table", async () => {
+    // The release shape is where the offset table is the trap path's only
+    // renderer (webpack "none" keys release — no debug carry rides the
+    // glue): the compile embeds the table into the generated module, the
+    // module's sourceMappingURL section names the side file, and the
+    // plugin's processAssets pass emits that file into the bundle's output.
+    const out = outDir("trap");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "trap.rho"),
+        [
+          "fn boom(xs: Array[i32], n: i32) -> i32 {",
+          "  if n == 0 {",
+          "    return xs[3];",
+          "  }",
+          "  let v = boom(xs, n - 1);",
+          "  return v + 1;",
+          "}",
+          "",
+          "pub fn go() -> i32 {",
+          "  let xs = Array.new[i32]();",
+          "  boom(xs, 2)",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "app.mjs"),
+        [
+          'import { go } from "./trap.rho";',
+          "try {",
+          "  go();",
+          '  console.log("no-trap");',
+          "} catch (err) {",
+          '  console.log("name=" + err.name);',
+          '  console.log("message=" + err.message);',
+          '  for (const line of String(err.stack ?? "").split("\\n")) {',
+          '    if (line.includes("trap.rho")) console.log("frame " + line.trim());',
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const outfile = join(out, "app.mjs");
+      const json = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.deepEqual(json.errors, [], `the build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
+
+      // The module itself carries the section; the emitted asset is the
+      // exact file it names.
+      const bundle = readFileSync(outfile, "utf8");
+      const base64 = bundle.match(/__fromBase64\("([A-Za-z0-9+/=]+)"\)/);
+      assert.ok(base64, "the glue embeds the compiled module as base64");
+      const wasmBytes = Buffer.from(base64[1], "base64");
+      assert.equal(wasmBytes.readUInt32LE(0), 0x6d736100, "the embedded bytes are the wasm module");
+      assert.equal(sourceMappingURLSection(wasmBytes), "trap.wasm.map", "the section names the emitted map");
+      const mapPath = join(out, "trap.wasm.map");
+      assert.ok(existsSync(mapPath), "the plugin emitted the map asset the section names");
+
+      // The emitted map reads through the runtime's independent decoder:
+      // the frame table is sorted and every row's source index is in range.
+      const { parseWasmSourceMap } = await import("../../runtime/dist/index.js");
+      const table = parseWasmSourceMap(readFileSync(mapPath, "utf8"));
+      assert.ok(table.frames.length > 0, `the map decodes to a frame table (${table.frames.length} rows)`);
+      let prevOffset = -1;
+      for (const row of table.frames) {
+        const offset = Array.isArray(row) ? row[0] : row.offset;
+        const source = Array.isArray(row) ? row[1] : row.source;
+        assert.ok(offset > prevOffset, "the rows are in offset order");
+        assert.ok(source >= 0 && source < table.sources.length, "every source index is in range");
+        prevOffset = offset;
+      }
+
+      // The release glue's trap path: the embedded table translates the
+      // engine's offsets into the .rho frames the stack names — the same
+      // rendering the vite browser leg reads out of a real DevTools pause.
+      const run = runBundle(outfile);
+      assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
+      assert.match(run.stdout, /name=RhoError/, "the release glue rethrows the source map's error class");
+      assert.match(run.stdout, /message=index 3 out of bounds \(length 0\)/, "the trap record's kind words");
+      assert.match(run.stdout, /frame at boom .*trap\.rho:3:12/, "the trapping frame names the .rho line:col");
+      assert.match(run.stdout, /frame at go .*trap\.rho:11:3/, "the entry frame names the call's line:col");
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a mode-mapped profile that conflicts with [build] is a module build failure carrying the profiles law's words", async () => {
+    // The per-file resolution can trip a line the root's did not: the
+    // manifest above the source layers [profiles.release] over a [build]
+    // whose keys collide across layers, and the loader surfaces the profiles
+    // module's own refusal words — a RhoCompileError, never a raw crash.
+    // (The harness's webpack mode "none" lands on release, so the release
+    // profile is the mode-mapped one.)
+    const out = outDir("profile-conflict");
+    try {
+      const dir = join(out, "proj", "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(out, "proj", "rho.toml"),
+        ["[package]", 'name = "proj"', 'version = "0.1.0"', "", "[build]", "max-pages = 4", "", "[profiles.release]", "fixed-memory = true", ""].join("\n"),
+      );
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      const json = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.ok(json.errors.length > 0, "the build carries the profile refusal");
+      const text = json.errors.map((e) => e.message).join("\n");
+      assert.match(text, /RhoCompileError/, "the refusal rides the loader's own error family");
+      assert.match(
+        text,
+        /profile 'release' sets fixed-memory, but \[build\] sets max-pages = 4 — fixed-memory pins the memory maximum at initial-pages; drop 'max-pages' from \[build\] or set it to the profile's initial-pages/,
+        "the profiles law's words, verbatim",
+      );
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
   it("dts: false skips the declarations beside the sources", async () => {
     const out = outDir("dts-off");
     try {
@@ -369,6 +693,87 @@ describe("@play-rho/webpack-plugin", () => {
       const json = await webpackBuild(join(dir, "app.mjs"), out, { dts: false });
       assert.deepEqual(json.errors, [], `the build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
       assert.ok(!existsSync(join(dir, "ok.rho.d.ts")), "the declarations were written anyway");
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a broken rho.toml above the source is a module build failure with the manifest loader's positioned message", async () => {
+    const out = outDir("broken-manifest");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      // The manifest above the file exists but does not parse: the loader's
+      // context arm surfaces the manifest loader's own user-facing error —
+      // the positioned parse message — as the module's build failure, never
+      // a raw crash.
+      writeFileSync(join(out, "rho.toml"), '[package]\nname "x"\n');
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+      const json = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.ok(json.errors.length > 0, "the build carries the manifest refusal");
+      const text = json.errors.map((e) => e.message).join("\n");
+      assert.match(text, /RhoCompileError/, "the refusal rides the loader's own error family");
+      assert.match(
+        text,
+        /rho\.toml:2:6: expected '=' after key 'name'/,
+        "the manifest loader's positioned parse message, verbatim",
+      );
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the typed options refuse their out-of-shape values before any compile runs", () => {
+    assert.throws(
+      () => rhoWebpackPlugin({ mode: "prod" }),
+      /rhoWebpackPlugin option 'mode' must be "dev", "release" or "auto", found "prod"/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ debug: "yes" }),
+      /rhoWebpackPlugin option 'debug' must be true, false or "full", found "yes"/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ define: 3 }),
+      /rhoWebpackPlugin option 'define' must be an object of NAME: value-string pairs, found number/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ define: ["APP_ID"] }),
+      /rhoWebpackPlugin option 'define' must be an object of NAME: value-string pairs/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ define: { APP_ID: 7 } }),
+      /rhoWebpackPlugin option 'define' values must be strings — the raw text the compiler parses against the constant's declared type \('APP_ID' carries number\)/,
+    );
+  });
+
+  it("sourcemap: false builds clean and emits no map asset; the default emits <module>.wasm.map into the bundle's output", async () => {
+    const out = outDir("sourcemap");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+
+      // Off: the loader accepts the option (it rides the known-key law's
+      // own list) and the compilation emits no map asset — the plain shape.
+      const off = await webpackBuild(join(dir, "app.mjs"), out, { sourcemap: false });
+      assert.deepEqual(off.errors, [], `the sourcemap-off build failed:\n${off.errors.map((e) => e.message).join("\n")}`);
+      assert.ok(!existsSync(join(out, "ok.wasm.map")), "sourcemap: false emitted a map asset anyway");
+
+      // On (the default): every .rho compile carries its Source Map v3 and
+      // the plugin's processAssets pass emits the side file the modules'
+      // sourceMappingURL sections name.
+      const on = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.deepEqual(on.errors, [], `the default build failed:\n${on.errors.map((e) => e.message).join("\n")}`);
+      const mapPath = join(out, "ok.wasm.map");
+      assert.ok(existsSync(mapPath), "the default build emitted no map asset");
+      const map = JSON.parse(readFileSync(mapPath, "utf8"));
+      assert.equal(map.version, 3, "the emitted asset is a Source Map v3 document");
+      assert.ok(
+        Array.isArray(map.sources) && map.sources.some((s) => String(s).includes("ok.rho")),
+        `the map names its .rho source: ${JSON.stringify(map.sources)}`,
+      );
     } finally {
       rmSync(out, { recursive: true, force: true, maxRetries: 5 });
     }

@@ -36,7 +36,9 @@ registerHooks({
  * `main`. Dispose answers only the spare slot — a run still in flight
  * settles normally and its worker re-parks — and `kill` is idempotent on an
  * already-stopped worker: the second call finds it stopped, changes
- * nothing, throws nothing.
+ * nothing, throws nothing. The interop boundary call rides the same pool
+ * under the same law, with its own four faces: the clean recycle, the call
+ * ceiling, a spawn that cannot start, and a script that fails to load.
  */
 
 /** The fake Worker: records the post, answers through test-driven events. */
@@ -489,6 +491,80 @@ describe("the interactive run through the pool", () => {
       }
     });
   });
+
+  it("the line ask's page-side failure answers EOF, not an error: the run carries on", async () => {
+    const { runInteractiveInWorker } = await import("../src/assets/runner.ts");
+    await withFakeWorker(async () => {
+      const run = runInteractiveInWorker(WASM, 5000, {
+        onLine: async () => {
+          throw new Error("the page's line source failed");
+        },
+      });
+      const worker = FakeWorker.last;
+      worker.onmessage?.({ data: { id: 0, kind: "line", printed: "name? " } });
+      await new Promise((resolve) => setTimeout(resolve, 0)); // the onLine chain's microtasks, then the reply's post
+      assert.deepEqual(
+        worker.posted,
+        { id: 0, kind: "line", text: null },
+        "a rejecting onLine answers EOF for the program — the page-side failure never becomes the run's error",
+      );
+      worker.answer(OK);
+      assert.deepEqual(await run, OK, "the run carries on past the failed line");
+      assert.equal(worker.terminated, false, "the clean run's worker is recycled");
+    });
+  });
+
+  it("a message with no result ends the run with the protocol refusal, and its worker still parks", async () => {
+    const { runInteractiveInWorker } = await import("../src/assets/runner.ts");
+    await withFakeWorker(async () => {
+      const run = runInteractiveInWorker(WASM, 5000, { onLine: async () => null });
+      const worker = FakeWorker.last;
+      // A worker message that is neither a line ask's reply carrier nor a
+      // result — protocol garbage — ends the run with the spelled refusal.
+      worker.onmessage?.({ data: { id: 0 } });
+      assert.deepEqual(
+        await run,
+        { ok: false, runtimeError: "the interactive run ended without a result" },
+        "the protocol refusal, spelled",
+      );
+      assert.equal(
+        worker.terminated,
+        false,
+        "the protocol refusal is not a killability failure — the worker answered, so it parks",
+      );
+      const next = runInteractiveInWorker(WASM, 5000, { onLine: async () => null });
+      assert.equal(FakeWorker.constructed, 1, "the next run rides the parked worker");
+      FakeWorker.last.answer(OK);
+      await next;
+    });
+  });
+
+  it("the interactive flavor refuses by name: a page without workers, and a script that fails to load", async () => {
+    const { runInteractiveInWorker } = await import("../src/assets/runner.ts");
+    // No Worker global at all (Node carries none natively — the browser
+    // floor's absence): the interactive refusal names its own flavor.
+    const noWorker = await runInteractiveInWorker(WASM, 5000, { onLine: async () => null });
+    assert.deepEqual(
+      noWorker,
+      { ok: false, runtimeError: "the interactive run needs workers, which this page does not have" },
+      "the no-worker refusal names the interactive flavor",
+    );
+    await withFakeWorker(async () => {
+      const run = runInteractiveInWorker(WASM, 5000, { onLine: async () => null });
+      const worker = FakeWorker.last;
+      worker.failScript();
+      assert.deepEqual(
+        await run,
+        { ok: false, runtimeError: "the interactive run's worker failed to load" },
+        "the failed-load refusal names the interactive flavor",
+      );
+      assert.equal(worker.terminated, true, "the killability law stops the failed worker");
+      const next = runInteractiveInWorker(WASM, 5000, { onLine: async () => null });
+      assert.equal(FakeWorker.constructed, 2, "the next run spawns fresh — the failed worker is never handed out");
+      FakeWorker.last.answer(OK);
+      await next;
+    });
+  });
 });
 
 describe("the interop boundary call through the pool", () => {
@@ -536,6 +612,63 @@ describe("the interop boundary call through the pool", () => {
       } finally {
         clock.restore();
       }
+    });
+  });
+
+  it("a spawn that cannot start the boundary worker refuses by its own name, and the pool stays alive", async () => {
+    const { callInWorker } = await import("../src/assets/interop.ts");
+    await withFakeWorker(async () => {
+      // The worker global present but every spawn throwing (a hostile
+      // embedder, a policy block): the pool's acquire answers undefined and
+      // the call refuses by name — the page shows the words, the program
+      // never runs in place.
+      const real = globalThis.Worker;
+      globalThis.Worker = class {
+        constructor() {
+          throw new Error("spawn refused");
+        }
+      };
+      let result;
+      try {
+        const call = { name: "add", params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }], args: [6, 7] };
+        result = await callInWorker(WASM, call, "pub fn add(a: i32, b: i32) -> i32 { a + b }");
+      } finally {
+        globalThis.Worker = real;
+      }
+      assert.deepEqual(
+        result,
+        { ok: false, runtimeError: "the boundary worker did not start" },
+        "the refusal spells its own face, resolved never rejected",
+      );
+
+      // A refused spawn touched no pool state: the next call spawns fresh
+      // and answers end to end.
+      const next = callInWorker(WASM, { name: "one", params: [], args: [] }, "pub fn one() -> i32 { 1 }");
+      assert.equal(FakeWorker.constructed, 1, "the pool rebuilt the spare lazily after the refused spawn");
+      FakeWorker.last.onmessage?.({ data: { id: 0, result: { ok: true, value: 1 } } });
+      assert.deepEqual(await next, { ok: true, value: 1 });
+    });
+  });
+
+  it("a boundary worker whose script fails refuses by its own name and is never recycled", async () => {
+    const { callInWorker } = await import("../src/assets/interop.ts");
+    await withFakeWorker(async () => {
+      const call = { name: "add", params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }], args: [6, 7] };
+      const run = callInWorker(WASM, call, "pub fn add(a: i32, b: i32) -> i32 { a + b }");
+      const deadWorker = FakeWorker.last;
+      deadWorker.failScript();
+      assert.deepEqual(
+        await run,
+        { ok: false, runtimeError: "the boundary worker failed to load" },
+        "the refusal spells its own face",
+      );
+      assert.equal(deadWorker.terminated, true, "the failed worker is stopped at the error");
+
+      const next = callInWorker(WASM, call, "pub fn add(a: i32, b: i32) -> i32 { a + b }");
+      assert.equal(FakeWorker.constructed, 2, "the pool spawned fresh — the failed worker is not handed out");
+      assert.notEqual(FakeWorker.last, deadWorker, "no later call inherits the worker that failed to load");
+      FakeWorker.last.onmessage?.({ data: { id: 0, result: { ok: true, value: 13 } } });
+      assert.deepEqual(await next, { ok: true, value: 13 });
     });
   });
 });

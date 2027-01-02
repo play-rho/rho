@@ -132,6 +132,7 @@ describe("publish gate", () => {
         "rho-libs/kernels",
         "rho-libs/ndarray",
         "rho-libs/nn",
+        "rho-libs/tensors",
         "rho-libs/web",
         "rho-libs/xml",
         "runtime",
@@ -502,7 +503,7 @@ describe("publish gate", () => {
 
 /**
  * The rho source packages the publication projection covers: @play-rho/std
- * and the thirteen @rho-libs libraries. Their tarballs may ride the npm-level
+ * and the fourteen @rho-libs libraries. Their tarballs may ride the npm-level
  * pack (the workflow's step today), and `rho pack` must stage the same
  * publication from rho.toml alone — the authored manifest and its source
  * root, with the npm manifest generated, never authored.

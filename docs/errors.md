@@ -624,7 +624,7 @@ main.rho:1:1: error[E0202]: import 'util' is ambiguous: it resolves to both 'uti
 
 `E0203` · project driver · import file spellings
 
-an import path spelled with the `.rho` extension — an import names a module, never a file, so the file spelling is refused outright (nothing is published, so there is no compatibility window)
+an import path spelled with the `.rho` extension — an import names a module, never a file, so the file spelling is refused outright
 
 **Cause.** the import spells `x.rho` where only module names are written: an import names a module — the file module `x.rho` or the directory module `x/` — and the `.rho` extension is the file spelling the module law retired
 

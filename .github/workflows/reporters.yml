@@ -40,9 +40,11 @@ jobs:
       - run: pnpm --filter @play-rho/cli build
 
       # The documents a CI consumer reads, written where the steps below
-      # and the artifact upload find them: the JUnit XML from the example
-      # project's test suite, the SARIF from linting the language's own
-      # std tree (the gate its suite runs, now with a machine face).
+      # and the artifact upload find them: the JUnit and JSON test
+      # documents from the example project's test suite, the SARIF and
+      # JSON lint documents from linting the same project's files (the
+      # runbook's own surfaces: the example project's test suite, its
+      # files under lint).
       - name: Produce the JUnit document
         run: |
           node packages/cli/dist/cli.js test --reporter junit examples/projects/geometry > junit.xml

@@ -75,6 +75,17 @@ fn hasSome[T](o: Option[T]) -> string {
   }
 }
 
+// repeat a string n times (the hostile fixtures' builder).
+fn rep(s: string, n: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    out += s;
+    i += 1;
+  }
+  out
+}
+
 // The manifest the tree conversions and encode/decode walk against.
 const manifestText: string = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\n\"@rho-libs/ini\" = { npm = \"^0.1.0\" }\n";
 
@@ -338,6 +349,75 @@ fn main() -> i32 {
     Ok(_) => "ok",
   };
   println("t9=${t9}");
+
+  // --- hostile: the depth law at scale ---
+  // Ten thousand nested arrays: parse, the canonical writer and the
+  // structural equality all walk explicit stacks, so the document
+  // round-trips byte-identically and two independent parses compare
+  // equal — the module header's DEPTH law pinned at a depth a
+  // call-stack walker could not survive.
+  let deepArr = "a = " + rep("[", 10000) + "1" + rep("]", 10000) + "\n";
+  match toml.parse(deepArr.intoBytes()) {
+    Ok(v) => {
+      println("ad1=${v.formatDoc() == deepArr}");
+      match toml.parse(deepArr.intoBytes()) {
+        Ok(v2) => {
+          println("ad2=${v.equal(v2)}");
+        },
+        Err(_) => {
+          println("ad2=err");
+        },
+      }
+    },
+    Err(e) => {
+      println("ad1=ERR ${e.msg}@${e.line}:${e.col}");
+    },
+  }
+  // The inline-table spelling rides the same machine's other frame arm:
+  // two thousand nested inline literals parse and format.
+  let deepInline = "a = " + rep("{ x = ", 2000) + "1" + rep(" }", 2000) + "\n";
+  match toml.parse(deepInline.intoBytes()) {
+    Ok(v) => {
+      println("ad3=${v.format().len()}");
+    },
+    Err(e) => {
+      println("ad3=ERR ${e.msg}@${e.line}:${e.col}");
+    },
+  }
+  // Ten thousand open arrays that never close refuse as "unterminated
+  // array" at the input's end (line 1, col 10005) — the frame machine's
+  // EOF arm at full depth, positioned, never a stack crash.
+  println("ad4=${doc("a = " + rep("[", 10000))}");
+  // A UTF-8 BOM is not whitespace to this unit: the bytes are valid UTF-8
+  // (U+FEFF), pass both document gates, and refuse as the key grammar's
+  // own error at line 1 col 1 — csv and ini skip one; toml takes raw
+  // bytes.
+  let mut bomDoc = Bytes.new();
+  bomDoc.push(0xEF);
+  bomDoc.push(0xBB);
+  bomDoc.push(0xBF);
+  let bomBody = "k = 1\n".intoBytes();
+  let mut bomI = 0;
+  while bomI < bomBody.len() {
+    bomDoc.push(bomBody[bomI]);
+    bomI += 1;
+  }
+  match toml.parse(bomDoc) {
+    Ok(_) => println("ad5=PARSED"),
+    Err(e) => println("ad5=ERR ${e.msg}@${e.line}:${e.col}"),
+  }
+  // Duplicate keys at scale: two thousand distinct keys parse, and the
+  // one duplicate refuses at ITS line and column — line 2001, at the '='
+  // the scanner sits on after the key — the full walk carrying the
+  // refusal, never the document's size hiding it.
+  let mut dupDoc = "";
+  let mut dupI = 0;
+  while dupI < 2000 {
+    dupDoc += "k${dupI} = ${dupI}\n";
+    dupI += 1;
+  }
+  dupDoc += "k0 = 999\n";
+  println("ad6=${doc(dupDoc)}");
 
   0
 }

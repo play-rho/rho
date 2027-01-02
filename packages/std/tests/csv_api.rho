@@ -84,6 +84,17 @@ fn hexDigit(v: i32) -> string {
   }
 }
 
+// repeat a string n times (the hostile fixtures' builder).
+fn rep(s: string, n: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n {
+    out += s;
+    i += 1;
+  }
+  out
+}
+
 // The "ok"/"err LINE:COL: msg" verdict for one parse.
 fn verdict(src: Bytes) -> string {
   let r = csv.parse(src);
@@ -293,5 +304,24 @@ fn main() -> i32 {
     },
     Err(e) => println("alloc ERR ${e.msg}"),
   }
+
+  // --- hostile: unterminated at scale, ragged at scale ---
+  // A quoted field that never closes, spanning five thousand embedded
+  // newlines, refuses at its OPENING quote's position (line 2, col 3) —
+  // the scanner walks the whole field and the error still names where the
+  // quote opened, never the input's end.
+  let untermScale = doc("a,b\n1,\"open" + rep("\n", 5000));
+  println("hs1=${verdict(untermScale)}");
+  // A ragged record after ten thousand conforming rows names ITS row: the
+  // record accounting rides the whole document, so the first deviation
+  // reads row 10002 with 3 fields against the header's 2.
+  let mut raggedScale = "h1,h2\n";
+  let mut ri = 0;
+  while ri < 10000 {
+    raggedScale += "1,2\n";
+    ri += 1;
+  }
+  raggedScale += "1,2,3\n";
+  println("hs2=${verdict(raggedScale.intoBytes())}");
   0
 }

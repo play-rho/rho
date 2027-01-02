@@ -22,11 +22,18 @@
  *
  * The owner and status columns are prose and stay hand-checked; the
  * columns this pin reads are the ones a descriptor carries in code.
+ * One prose law this pin still enforces, because a stale pointer here
+ * misdirects every reader of the gate: the page cites lab/results
+ * records as the faces the differential gate and the A/Bs read TODAY,
+ * and a cited record that carries a supersededBy header is a stale
+ * pointer the pin reds (the record's decision-history citations live
+ * in spec/internals/optimization-ir.md, which reads history on
+ * purpose and is out of this pin's scope).
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
@@ -125,6 +132,32 @@ describe("pipeline-passes: the spec table is the registry's", () => {
     for (const row of tableRows.slice(1)) {
       assert.ok(row[4].length > 0, `${row[0]}: the owner cell is empty`);
       assert.ok(row[5].length > 0, `${row[0]}: the status cell is empty`);
+    }
+  });
+
+  it("every lab/results record the page cites as a face answers fresh — a supersededBy header on a cited record reds", () => {
+    // The gate's comparison target is a record, and this page names the
+    // records the gate and the compile-time A/Bs read today. When a
+    // legitimate optimizer change re-records a face, the old file stays
+    // on disk (the record's decision history cites it) but carries a
+    // supersededBy header naming its successor — so a citation to it is
+    // a stale pointer, not history. This page's citations are all live
+    // pointers by role (the history page is optimization-ir.md), so
+    // every record the page names must answer fresh: the file exists,
+    // and no supersededBy header marks it moved.
+    const cited = [
+      ...new Set([...spec.matchAll(/lab\/results\/([A-Za-z0-9._-]+\.json)/g)].map((m) => m[1])),
+    ];
+    assert.ok(cited.length > 0, "the page must cite the records its gate and A/Bs read — the guard reads the citations");
+    for (const name of cited) {
+      const path = join(REPO, "lab", "results", name);
+      assert.ok(existsSync(path), `${name}: the page cites a record that does not exist`);
+      const record = JSON.parse(readFileSync(path, "utf8"));
+      assert.equal(
+        record.supersededBy,
+        undefined,
+        `${name}: the page cites it as a live face but the record carries a supersededBy header — re-voice the citation to the successor the header names`,
+      );
     }
   });
 });

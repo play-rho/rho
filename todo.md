@@ -104,11 +104,11 @@ structured-SSA substrate the cures are built on is item 184's.
   inline and read-only-parameter machinery on item 184's callee summaries,
   not a fifth copy of the summary. A loop bounded by a value the analysis
   cannot tie to a length gains a one-time prelude (`n <= x.len()`) that
-  proves every access in range, in place of the per-element check, the
-  first-trapping-site law preserved — a range fact on the loop tree. A cure
-  that would add a shape recognizer to a legacy pass is refused: the cure
-  waits for item 184's analysis it reads, and item 184's slices 1 and 2 are
-  the first of its slices to land. Each cure lands with its own A/B record
+   proves every access in range, in place of the per-element check, the
+   first-trapping-site law preserved — a range fact on the loop tree. A cure
+   that would add another shape recognizer beside the substrate's facts is
+   refused: the cure reads the facts layer's queries (item 184's slices 1
+   and 2 landed them). Each cure lands with its own A/B record
   under `lab/results/` and the reference run's shape as a pinned test.
 - **What a pass may assume.** Aliasing is never absent (the landed storage model): no pass
   assumes that two parameters, two handles or a handle and a slice name
@@ -149,10 +149,9 @@ structured-SSA substrate the cures are built on is item 184's.
   strided, transposed and small-integer paths.** Its remarks report every
   refusal reason and the reason text is part of the record.
 - **Differential tests** over the corpus at `--opt none`, `size` and
-  `speed`, SIMD on and off, the pipeline at its default and at `"oir"`:
-  every pass preserves trap parity, RC balance, deterministic output and
-  exact float/NaN behavior. A per-pass owner/status table is published in
-  the internal pipeline reference.
+  `speed`, SIMD on and off: every pass preserves trap parity, RC balance,
+  deterministic output and exact float/NaN behavior. A per-pass
+  owner/status table is published in the internal pipeline reference.
 
 **Acceptance.** The three shapes of the reference run time within the
 calibrated noise of their direct spellings on V8 and wasmtime, pinned by
@@ -294,6 +293,30 @@ public surface, and a gate that did not run must not read as green.
 - **The plant** — one switch forces a named kernel's scalar arm in place of
   its accelerated one (and the reverse); the gate fails on it, and the test
   of the gate is part of the gate.
+- **Optimization room** — the reported-only floors' state at the final
+  matrix take (rho-numerics/2, 2027-01-01, tree `c32637460`), each stated
+  with its measured number beside its bar in the owning README comparison:
+  - **The mixed-precision fractions** — the mixed gemm band reads
+    1.44–1.93x of the same-shape `f32` kernel against the 0.5–0.75
+    fractions (f16 1.83x/1.86x v8/wasmtime, bf16 1.44x/1.54x, f8e4m3
+    1.68x/1.77x, f8e5m2 1.74x/1.78x, i8 1.27x/1.93x, i16 1.28x/1.91x, all
+    at m=64,k=64,n=64). The dequantize-to-f32 fallthrough is the class:
+    the narrow-integer tile landed (the 9.8x–14.3x band the pre-take
+    readings carried is gone) and the fractions' room is the native-width
+    multiply-accumulate arms that never widen to f32.
+  - **The storage conversions** — the `Into` forms read 2.01–2.73x against
+    the 2.0x copy band (f32ToF16 2.66x v8 / 2.73x wasmtime, f16ToF32 2.58x
+    wasmtime, f32ToF8e4m3 2.42x/2.38x, f32ToF8e5m2 2.40x/2.43x, f8e5m2ToF32
+    2.007x v8, all at n=4096; the wrapper-chain filings ride the wasmtime
+    legs). The room is the vectorized-conversion spellings the design
+    record holds to 1.5x — the band that closes the gap is the conversion
+    arms' own.
+  - **The Rust-wasm band is met** — no row misses it on the settled tree:
+    the FFT compute row reads 0.97x/1.17x of the Rust reference at its two
+    point counts and `ndarray/numeric.matmul-f32` 0.234x at 64³ against
+    the 1.5x bar; the band's former room (the ~2.0x FFT, the ~2.8x
+    matmul-f32) is cured face, not open work.
+
 
 **Acceptance.** A single command re-takes every record for all kernels,
 ndarray paths and consumer migrations on both engines and both builds; the
