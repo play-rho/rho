@@ -240,6 +240,28 @@ describe("rho api diff: the versioning policy's classes", { skip: loadGateSkip()
       const run = spawnSync(process.execPath, [CLI, "api", "diff", from, junk], { encoding: "utf8" });
       assert.equal(run.status, 1);
       assert.ok(run.stderr.includes("no readable rho_abi section"), run.stderr);
+      // A bare no-section refusal keeps the producer cure; it does not
+      // repeat the head's own words in a parenthetical.
+      assert.ok(run.stderr.includes("'rho build' writes the section"), run.stderr);
+      assert.ok(!run.stderr.includes("(the module carries no rho_abi section)"), run.stderr);
+    });
+  });
+
+  it("a source file named on either side refuses with the build-first cure, exit 2", async () => {
+    await inScratch((dir) => {
+      const from = build(dir, "base", BASE);
+      writeFileSync(join(dir, "src.rho"), "fn main() -> i32 { 0 }\n");
+      const left = spawnSync(process.execPath, [CLI, "api", "diff", join(dir, "src.rho"), from], { encoding: "utf8" });
+      assert.equal(left.status, 2);
+      assert.ok(
+        left.stderr.startsWith(
+          `error: '${join(dir, "src.rho")}' is a source file, not a built module — 'rho api diff' reads the rho_abi section a build writes; build first ('rho build'), then pass the module`,
+        ),
+        left.stderr,
+      );
+      const right = spawnSync(process.execPath, [CLI, "api", "diff", from, join(dir, "src.rho")], { encoding: "utf8" });
+      assert.equal(right.status, 2);
+      assert.ok(right.stderr.includes("is a source file, not a built module"), right.stderr);
     });
   });
 

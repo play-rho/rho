@@ -40,6 +40,7 @@ import {
   findTokenAtOffset,
   findTraitDecl,
   formatTraitDecl,
+  ownGenericParamAt,
   signatureForFnDecl,
   type AstContext,
 } from "./locals.js";
@@ -666,6 +667,32 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
           range,
         };
       }
+    }
+  }
+
+  // The declaration's own generic parameters (the shadowing law): a word
+  // naming the enclosing declaration's own type or `const` parameter answers
+  // the parameter — before the context and module-level machinery that would
+  // read a same-named module item the checker does not read here. A body
+  // `let` of the same name stays the ordinary lexical winner (its own block
+  // below), so the early locals check only guards this branch.
+  const ownParam = ownGenericParamAt(doc.module, offset, word);
+  if (ownParam !== undefined) {
+    const enclosingFn = findEnclosingFn(doc.module, offset);
+    const shadowingLocal =
+      enclosingFn !== undefined && spanContainsInclusive(enclosingFn.body.span, offset)
+        ? visibleLocalAt(enclosingFn, offset, word, doc.analysis)
+        : undefined;
+    if (shadowingLocal === undefined) {
+      const code =
+        ownParam.kind === "const"
+          ? `(const parameter) ${ownParam.name}: ${formatTypeExpr(ownParam.type!)}`
+          : `(type parameter) ${ownParam.name}`;
+      const note =
+        ownParam.kind === "const"
+          ? `declared by '${ownParam.ownerName}' — every instantiation passes the constant the call site spells`
+          : `declared by '${ownParam.ownerName}' — resolved to the type argument each call site spells`;
+      return { contents: rhoMarkdown(code, note), range };
     }
   }
 

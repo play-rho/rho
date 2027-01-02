@@ -93,6 +93,7 @@ import {
   inlineVariableAction,
   organizeImportsOf,
   outgoingCallGroups,
+  ownGenericParamAt,
   prepareCallHierarchyAt,
   visibleLocalAt,
   constDeclSignature,
@@ -120,6 +121,7 @@ import {
   semanticTokensOf,
   selectionRangesAt,
   spanContains,
+  spanContainsInclusive,
   spanToRange,
   symbolQueryMatches,
   validateRenameName,
@@ -3576,6 +3578,27 @@ export class LspServer {
 
     const ctx = findAstContext(doc.module, offset);
 
+    // The declaration's own generic parameters (the shadowing law): a word
+    // naming the enclosing declaration's own type or `const` parameter
+    // resolves to that parameter — never to a same-named module item the
+    // checker would not read here. A body `let` of the same name stays the
+    // ordinary lexical winner, so the local-variables walk below keeps its
+    // answer inside the body.
+    const enclosingFn = findEnclosingFn(doc.module, offset);
+    const ownParam = ownGenericParamAt(doc.module, offset, word);
+    if (ownParam !== undefined) {
+      const shadowingLocal =
+        enclosingFn !== undefined && spanContainsInclusive(enclosingFn.body.span, offset)
+          ? visibleLocalAt(enclosingFn, offset, word, doc.analysis)
+          : undefined;
+      if (shadowingLocal === undefined) {
+        return {
+          uri: doc.uri,
+          range: spanToRange(doc.text, ownParam.nameSpan ?? ownParam.ownerAnchor),
+        };
+      }
+    }
+
     if (ctx !== undefined) {
       const loc = this.definitionFromContext(doc, ctx, word);
       if (loc !== null) return loc;
@@ -3586,7 +3609,6 @@ export class LspServer {
     }
 
     // Check lexical scope inside enclosing function for local `let` bindings, params, and pattern bindings.
-    const enclosingFn = findEnclosingFn(doc.module, offset);
     if (enclosingFn !== undefined) {
       const local = visibleLocalAt(enclosingFn, offset, word, doc.analysis);
       if (local !== undefined) {
@@ -3671,6 +3693,16 @@ export class LspServer {
         const traitDecl = findTraitDecl(doc.module, word);
         if (traitDecl !== undefined) {
           return { uri: doc.uri, range: spanToRange(doc.text, traitDecl.nameSpan) };
+        }
+        // A const-argument slot: a plain name in a type position names a
+        // constant when no type of the spelling exists — the same spelling
+        // may name either (`Pair[T]` a type, `Row[SIZE]` a constant), and
+        // the checker reads the slot's constant through the const-argument
+        // law. The constant's declaration is the definition, exactly what
+        // the hover fallback already answers.
+        const constArgDecl = findConstDecl(doc.module, word);
+        if (constArgDecl !== undefined) {
+          return { uri: doc.uri, range: spanToRange(doc.text, constArgDecl.nameSpan) };
         }
         return null;
       }
