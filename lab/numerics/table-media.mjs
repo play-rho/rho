@@ -403,7 +403,7 @@ bytesAllocRow({
   bound: "memory",
   copyAt: 3,
   initOverride: DEIN_INIT,
-  note: "the RGB plane pair: nine zero-fill swizzles and six ors per sixteen pixels under the default build; the plain twin reads the stride-3 cells",
+  note: "the RGB plane pair: nine zero-fill swizzles and six ors per sixteen pixels under the default build; the plain twin reads the stride-3 cells. The row declares copyAt: 3 — the pass reads the 3n-byte interleaved source and writes the three n-byte planes, three times the bytes the same-size copy moves, so its memoryBound floor joins the family copy op measured at three times the size, the same bytes the row moves (the declaration class the macInto rows spell beside)",
   plainBody: [
     "let mut i = 0;",
     "while i < n {",
@@ -442,7 +442,7 @@ bytesAllocRow({
   bound: "memory",
   copyAt: 3,
   initOverride: INTER_INIT,
-  note: "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them; the default build rides the same nine zero-fill swizzles and six ors per sixteen pixels as the deinterleave direction, its gather tables carried in a struct built once per call",
+  note: "the plane pair's reverse direction: the planes are filled once outside the rep loop (the deinterleave's own walk, the same fill every arm spells) and the pass rides on them; the default build rides the same nine zero-fill swizzles and six ors per sixteen pixels as the deinterleave direction, its gather tables carried in a struct built once per call. The row declares copyAt: 3 — the pass reads the three n-byte planes and writes the 3n-byte interleaved destination, three times the bytes the same-size copy moves, so its memoryBound floor joins the family copy op measured at three times the size, the same bytes the row moves (the declaration class the macInto rows spell beside)",
   sumLines: sumArray("dst", "3 * n", ckByte),
   plainBody: [
     "let mut i = 0;",
