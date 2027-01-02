@@ -108,7 +108,7 @@ fn exHexEncode() -> string {
   let mut b = Bytes.new();
   b.push(0x00);
   b.push(0xFF);
-  out += hex.encode(b, false) + "\n";
+  out += hex.encode(b) + "\n";
   out += hex.encode(b, true) + "\n";
   out += hex.encodeStr("rho", false) + "\n";
   out

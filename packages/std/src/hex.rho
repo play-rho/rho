@@ -32,12 +32,13 @@
 ///
 /// fn main() -> i32 {
 ///   // Two digits per byte, most significant nibble first; only the
-///   // ENCODER's case is selectable. encodeStr is the string flavor:
-///   // the UTF-8 bytes of "rho".
+///   // ENCODER's case is selectable. The common lower-case form omits
+///   // the flag; encodeStr is the string flavor: the UTF-8 bytes of
+///   // "rho".
 ///   let mut b = Bytes.new();
 ///   b.push(0x00);
 ///   b.push(0xFF);
-///   println(hex.encode(b, false));
+///   println(hex.encode(b));
 ///   println(hex.encode(b, true));
 ///   println(hex.encodeStr("rho", false));
 ///   0
@@ -105,12 +106,14 @@ pub fn digitChar(d: i32, upper: bool = false) -> i32 {
 // ------------------------------------------------------------- encode --
 
 /// `b` as lower-case ("00ff") or upper-case ("00FF") hex, two digits per
-/// byte, most significant nibble first.
+/// byte, most significant nibble first. `upper` defaults to false — the
+/// lower-case spelling every digest and escape encoder writes — so the
+/// common form is `hex.encode(b)`; pass `true` for the upper-case face.
 ///
 /// # Example
 ///
 /// Prints `00ff`, `00FF`, then `72686f`.
-pub fn encode(b: Bytes, upper: bool) -> string {
+pub fn encode(b: Bytes, upper: bool = false) -> string {
   let mut out = "";
   for byte in b {
     out += digitChar(byte >> 4 & 0xF, upper) as byte as char;
