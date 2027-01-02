@@ -743,7 +743,7 @@ modules section).
   no defaults — a call through a fn-typed value (`(i32) -> i32`) always
   passes every argument.
 - On an exported `pub fn` the declaration is honest in both directions: the
-  folded default VALUE rides the `rho_abi` section (ABI v4), the generated
+  folded default VALUE rides the `rho_abi` section (the export row's default record), the generated
   `.d.ts` spells the parameter optional (`width?: number`) in the raw and the
   glue flavor alike, and the glue's wrapper fills an omitted JS argument with
   the same constant the rho source's call sites inline. An export's default

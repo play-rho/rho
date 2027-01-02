@@ -317,7 +317,7 @@ a nightly measurement, judged by the regression flags, not by CI red.
 
 - The tier table and the probes: `packages/compiler/src/features.ts`.
 - The manifest's `features` key: `packages/cli/src/manifest.ts`.
-- The section recording (ABI v5, the feature block): `packages/compiler/src/wasm/emit.ts`, read by `packages/compiler/src/abi.ts`.
+- The section recording (the features record, kind 2): `packages/compiler/src/wasm/emit.ts`, read by `packages/compiler/src/abi.ts`.
 - The host probe and the named refusal: `packages/compiler/src/host.ts` (`RhoFeatureUnsupported`), and the generated glue's probe block in `packages/cli/src/glue.ts`.
 - Target selection from browserslist: `packages/cli/src/browserslist.ts` (the SIMD row pinned; the other tiers — the opt-in codegen ones and the reserved ones alike — are never auto-enabled by a browserslist, explicit configuration only).
 - The shared contract corpus and the drivers: `tools/browser-contract-corpus.mjs` (the boundary plans every browser leg asserts), `tools/firefox-driver.mjs` (the geckodriver transport), `tools/browser-contract-firefox.test.mjs` (the Firefox contract leg and the grid's Firefox row).

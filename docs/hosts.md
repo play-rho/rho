@@ -93,6 +93,12 @@ memory growing is only one of them:
 - **A freed block is reused by the next allocation of its class** — after
   your `release(view)` the allocator takes the block back, and a host that
   reads past `release` reads the next occupant's bytes.
+- **A heap reset ends every view** — the reset frees the very memory every
+  view wraps, so the call that would reset refuses by name while any view
+  is live.
+- **The instance's disposal ends every view** — the memory goes with the
+  instance a view wraps; a host holds the instance while any of its views
+  lives.
 
 A module built with `fixed-memory` has removed the first class only; no
 view is durable for its sake. A host that must hold a buffer across calls

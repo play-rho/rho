@@ -134,7 +134,7 @@ proving the installed flow end to end.
 
 ### Std and libraries
 
-- **The catalog** — `@play-rho/std` ships the default pure units and the system services; the thirteen `@rho-libs/*` packages install only when a program needs them, each naming exactly the catalog's dependencies; no builtin injection — an undeclared `std/...` import refuses naming `rho add @play-rho/std` (the hand entry plus `npm install` stays the fallback spelling).
+- **The catalog** — `@play-rho/std` ships the default pure units and the system services; the fourteen `@rho-libs/*` packages install only when a program needs them, each naming exactly the catalog's dependencies; no builtin injection — an undeclared `std/...` import refuses naming `rho add @play-rho/std` (the hand entry plus `npm install` stays the fallback spelling).
 - **Data formats** — `std/json` (a byte-cursor parser, a canonical writer, rho values carried both ways, non-finite floats serializing as `1e999` / `-1e999` — a constructed `NaN` included, never a plausible wrong number), `std/toml`, `@rho-libs/csv`, `@rho-libs/ini`, `@rho-libs/xml` (a lenient tokenizer), `std/base64`, `std/hex`.
 - **Regular expressions** — `std/regex`, a linear-time engine (no backtracking, no catastrophic cases) with character classes.
 - **Cryptography** — `@rho-libs/crypto`: SHA-256 and SHA-512 with their HMACs and a constant-time comparison; `std/securerandom` for the host's secure byte source.
@@ -313,7 +313,7 @@ proving the installed flow end to end.
 
 ### Packaging and interop
 
-- **The npm catalog** — `@play-rho/compiler`, `runtime`, `resolver`, `cli`, `std`, `lsp`, `playground`, the vite/esbuild/webpack plugins, the Node `register` hook and the prettier plugin, plus the thirteen `@rho-libs/*` libraries, all at one version; `rho.toml` is the authored authority and `rho sync` / `rho pack` generate its npm projection.
+- **The npm catalog** — `@play-rho/compiler`, `runtime`, `resolver`, `cli`, `std`, `lsp`, `playground`, the vite/esbuild/webpack plugins, the Node `register` hook and the prettier plugin, plus the fourteen `@rho-libs/*` libraries, all at one version; `rho.toml` is the authored authority and `rho sync` / `rho pack` generate its npm projection.
 - **npm dependencies in rho.toml** — `words = { npm = "^4.0.0" }` resolves through the nearest `node_modules`, and a registry dependency resolves its own transitive imports through pnpm's store layout (a package linked under `.pnpm` finds the packages installed beside its real tree); a package reachable through several routes loads once under one display root, so no binary carries a duplicated tree and no call answers a phantom ambiguity between identical units; a rho npm package ships `.rho` files at its package root; the compiler never fetches — a missing install is an error naming the command.
 - **The library story** — the standalone `--lib` package installs and typechecks offline (proven from a packed tarball into a bare consumer), the shared-core variant declares `@play-rho/runtime` as a dependency, and the publishing runbook in `docs/release-gates.md` walks pack, install and publish verification.
 - **TypeScript declarations** — `rho build --dts` generates `.d.ts` from the module's ABI section; `i64` crosses as `bigint` (decided by measurement), and the glue accepts safe integers for it.

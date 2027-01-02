@@ -426,7 +426,7 @@ isMatch over the classic killer (thirty a's, then b — the input that
 sends a backtracking engine down ~2^30 paths), and about 12 milliseconds
 per findAll over a 10000-character key=value haystack (2500 matches,
 each an allocated Match); tools/std-tests-text.test.mjs bounds all
-three generously (5 ms / 2 ms / 100 ms). The claimcheck probe pins the
+three generously (5 ms / 2 ms / 200 ms). The claimcheck probe pins the
 leak-free side. The stamp counter is i32: one Regex reused across more
 than 2^31 simulated positions would wrap it, which no test, bench or
 plausible program reaches.
