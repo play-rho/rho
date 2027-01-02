@@ -14,8 +14,7 @@ repository's Security tab:
 > https://github.com/play-rho/rho/security/advisories/new
 
 Never open a public issue, discussion or pull request for a security
-report. (This placeholder names the repository's own private channel; the
-owner can replace it with a direct contact once one exists.)
+report — the flow above is the repository's own private channel.
 
 Please include: the rho version or commit you ran, the host (Node, Chrome,
 the CLI command line), a reproducer — a `.rho` program, a `.wasm` file, or
@@ -23,11 +22,12 @@ a module/glue pair — and what you expected the boundary to refuse.
 
 ## Supported versions
 
-rho is pre-0.1.0: nothing is published, so there are no release lines to
-support. The only supported configuration is the current `master` — fixes
-land there. Once releases exist, this section names the lines that receive
-security fixes and the end of each line's window (the versioning policy is
-`spec/versions.md`).
+The supported line is `0.1.0`, the first published release (stamped
+2027-01-02 in the changelog): security fixes land on the `0.1.0` line as
+patch releases while it is current, and on `master`, where every fix lands
+before it ships. Once a later line exists, this section names the lines
+that receive security fixes and the end of each line's window (the
+versioning policy is `spec/versions.md`).
 
 ## What to expect
 
@@ -38,8 +38,8 @@ security fixes and the end of each line's window (the versioning policy is
 
 ## Disclosure
 
-Coordinated. Details stay private until a fix is on `master` (and in a
-release, once releases exist). A report that leads to a fix gets a pinned
+Coordinated. Details stay private until a fix is on `master` and in a
+release. A report that leads to a fix gets a pinned
 test, a `CHANGELOG.md` entry under `[Unreleased]`, and — when it touches
 the host boundary — an update to `spec/internals/security-review.md`'s findings.
 
