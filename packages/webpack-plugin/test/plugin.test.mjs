@@ -25,6 +25,8 @@
  *    `<module>.wasm.map` side file the module's own section names.
  * 8. A trapping module's release glue names the .rho frames through the
  *    emitted map's offset table.
+ * 9. A mode-mapped profile that conflicts with `[build]` is a module build
+ *    failure carrying the profiles law's own words.
  */
 
 import { describe, it } from "node:test";
@@ -612,6 +614,37 @@ describe("@play-rho/webpack-plugin", () => {
       assert.match(run.stdout, /message=index 3 out of bounds \(length 0\)/, "the trap record's kind words");
       assert.match(run.stdout, /frame at boom .*trap\.rho:3:12/, "the trapping frame names the .rho line:col");
       assert.match(run.stdout, /frame at go .*trap\.rho:11:3/, "the entry frame names the call's line:col");
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a mode-mapped profile that conflicts with [build] is a module build failure carrying the profiles law's words", async () => {
+    // The per-file resolution can trip a line the root's did not: the
+    // manifest above the source layers [profiles.release] over a [build]
+    // whose keys collide across layers, and the loader surfaces the profiles
+    // module's own refusal words — a RhoCompileError, never a raw crash.
+    // (The harness's webpack mode "none" lands on release, so the release
+    // profile is the mode-mapped one.)
+    const out = outDir("profile-conflict");
+    try {
+      const dir = join(out, "proj", "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(out, "proj", "rho.toml"),
+        ["[package]", 'name = "proj"', 'version = "0.1.0"', "", "[build]", "max-pages = 4", "", "[profiles.release]", "fixed-memory = true", ""].join("\n"),
+      );
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      const json = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.ok(json.errors.length > 0, "the build carries the profile refusal");
+      const text = json.errors.map((e) => e.message).join("\n");
+      assert.match(text, /RhoCompileError/, "the refusal rides the loader's own error family");
+      assert.match(
+        text,
+        /profile 'release' sets fixed-memory, but \[build\] sets max-pages = 4 — fixed-memory pins the memory maximum at initial-pages; drop 'max-pages' from \[build\] or set it to the profile's initial-pages/,
+        "the profiles law's words, verbatim",
+      );
     } finally {
       rmSync(out, { recursive: true, force: true, maxRetries: 5 });
     }
