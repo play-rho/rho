@@ -74,6 +74,23 @@ describe("release gate: the doc and the runner stay in lockstep", () => {
     assert.ok(doc.length >= 9, `the doc's gate table is suspiciously short: ${doc.length} rows`);
   });
 
+  it("the runbook is the one release document", () => {
+    // The readiness ledger retired at the cut: the runbook's gate list,
+    // readiness record, owner steps and stamp table carry the whole
+    // release law, and no second release document tracks the rows'
+    // current state beside it — the runner's report and the committed
+    // records are the sources of truth.
+    assert.ok(
+      !existsSync(join(ROOT, "docs", "RELEASE-READINESS.md")),
+      "docs/RELEASE-READINESS.md is retired — a release ledger must not return beside the runbook",
+    );
+    assert.doesNotMatch(
+      readFileSync(DOC, "utf8"),
+      /RELEASE-READINESS/,
+      "the runbook states the law itself; it must not point back at the retired ledger",
+    );
+  });
+
   it("tools/release-gate.mjs exists and lists at least the doc's gates", () => {
     assert.ok(existsSync(RUNNER), "tools/release-gate.mjs must exist");
     assert.ok(gates.length >= 9, `the runner lists ${gates.length} gates`);

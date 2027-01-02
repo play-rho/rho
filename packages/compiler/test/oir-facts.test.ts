@@ -1046,7 +1046,7 @@ fn main() -> i32 {
 });
 
 // ---------------------------------------------------------------------------
-// The through-write law's callback and cycle faces (lane-covwave6). The
+// The through-write law's callback and cycle faces. The
 // summary's unknown-callee rule is load-bearing in both directions: a
 // callee the module can name rides its own summary (the closure thunk's
 // push flips the caller), a call whose target the call graph cannot name

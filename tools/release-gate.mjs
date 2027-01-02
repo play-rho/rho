@@ -83,8 +83,8 @@ export function verifyNoSkippedLegs(out) {
  * it (`git merge-base --is-ancestor`), was taken on a different tree —
  * its numbers describe code HEAD may not contain — and reads red as
  * stale. Green can only be read from a record this tree's history
- * actually carries: the release ledger marks the numerical group green
- * only from a fresh record. The lawful cure of
+ * actually carries: the numerical gate reads green from nothing but a
+ * fresh record. The lawful cure of
  * a stale red is the re-take (a fresh census take through
  * lab/numerics/numerics-run.mjs, quiet-gated per
  * lab/notes/wall-measurement-recipe.md), never a stamp edit; a shallow checkout

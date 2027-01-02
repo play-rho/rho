@@ -23,10 +23,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
  * drift from the census rows, a committed record can't go stale against
  * its own readings, a stored gap filing can't contradict the deltas it
  * was generated from, and the plant can't stop breaching. The shipped-
- * surface review verdict (the release ledger's
- * I10 row) is held here too: the row cites the surface it speaks of,
- * and its green fill derives from a judge-clean, tree-stamped census
- * record — the take's own judge output, never a hand-written claim.
+ * surface review's standing law is held here too: the design record's
+ * reviewed sections (the coverage law and floors, the reduction order,
+ * the threads arms' thresholds) keep their `Testable form.` markers —
+ * the per-section testable forms every surface review walks.
  *
  * The live plant pins judge ratios between arms measured interleaved in
  * one process with the repo's calibration guard (a round past the burst
@@ -675,44 +675,20 @@ describe("numerics: the committed records are fresh and coherent", () => {
   });
 });
 
-describe("numerics: the shipped-surface review verdict (the release ledger's I10 row)", () => {
-  // The shipped surface is reviewed
-  // against the design record (`spec/internals/numeric-surface.md`).
-  // The review's verdict is a row of the release ledger
-  // (docs/RELEASE-READINESS.md, row I10), never prose beside the pins,
-  // and this pin holds that verdict cell to the surface it speaks of:
-  //
-  // - while the verdict reads pending-lane (the repo's named-pending
-  //   vocabulary), the row must cite the design record it reviews
-  //   against, the surface pins' own file and the stated-absence
-  //   catalog, and the named files must exist — a row citing absent
-  //   machinery would be a verdict nobody can re-run;
-  // - the design record must carry the reviewed sections with their
-  //   `Testable form.` markers (18's coverage law and floors, 19's
-  //   reduction order, 20's threads thresholds — every section the
-  //   review walks names what its claims reduce to);
-  // - when the verdict fills green (at the final matrix take), the cell
-  //   must cite the census record it reviewed WITH — a date and a tree
-  //   stamp — and this pin then loads that record and requires it
-  //   judge-clean (zero broken readings, zero unfiled misses) and
-  //   stamped with the cited tree, tying the green verdict mechanically
-  //   to the take's own judge output instead of to a hand-written
-  //   claim. The verdict therefore derives from the judge's output: the
-  //   fill is lawful only over a record the gate's own laws hold clean.
-  const LEDGER = join(root, "docs", "RELEASE-READINESS.md");
+describe("numerics: the shipped-surface review's standing law", () => {
+  // The shipped surface is reviewed against the design record
+  // (`spec/internals/numeric-surface.md`). The review's verdict rode the
+  // retired release ledger and left with it; the standing law this file
+  // holds is the review's own substrate: the design record's reviewed
+  // sections — the coverage law and floors, the reduction order, the
+  // threads arms' thresholds — must keep their `Testable form.` markers,
+  // the per-section testable forms every surface review walks. The
+  // judge-clean record law the verdict's green fill rode lives with the
+  // numerical gate itself (`lab/numerics/gate.mjs`, pinned in
+  // tools/release-gates.test.mjs): every committed census record judges
+  // clean on every gate run — zero broken readings, zero unfiled misses,
+  // fresh-stamped or red.
   const DESIGN = join(root, "spec", "internals", "numeric-surface.md");
-
-  const i10 = () => {
-    const line = readFileSync(LEDGER, "utf8")
-      .split("\n")
-      .find((l) => l.startsWith("| I10 |"));
-    assert.ok(line, "the release ledger carries the I10 shipped-surface review row");
-    return line;
-  };
-  const statusCell = (line) => {
-    const cells = line.split("|").map((c) => c.trim()).filter((c) => c.length > 0);
-    return cells[cells.length - 1] ?? "";
-  };
 
   it("the reviewed sections of the design record exist with their Testable-form markers", () => {
     const text = readFileSync(DESIGN, "utf8");
@@ -729,61 +705,6 @@ describe("numerics: the shipped-surface review verdict (the release ledger's I10
     assert.ok(
       markers >= 20,
       `the design record carries ${markers} "Testable form." markers — the per-section testable forms the review walks are missing`,
-    );
-  });
-
-  it("the I10 verdict row cites the surface it speaks of, and the machinery it names exists", () => {
-    const line = i10();
-    for (const cited of [
-      "spec/internals/numeric-surface.md",
-      "tools/numerics.test.mjs",
-      "lab/numerics/absences.mjs",
-      "lab/results/numerics-census.json",
-    ]) {
-      assert.ok(line.includes(cited), `the I10 row does not cite ${cited} — the review's surface naming drifted`);
-    }
-    const status = statusCell(line);
-    assert.match(
-      status,
-      /^(pending-lane|green|pending)\b/,
-      `the I10 row's status vocabulary (${status.slice(0, 40)}...) is not the ledger's own`,
-    );
-    if (status.startsWith("pending")) {
-      assert.match(
-        status,
-        /final matrix take|G15/,
-        "the pending verdict must name the window it waits on (the final matrix take, row G15's)",
-      );
-    }
-  });
-
-  it("a green verdict is filled only from a judge-clean census record stamped with the cited tree", () => {
-    const status = statusCell(i10());
-    if (!status.startsWith("green")) {
-      return; // pending-lane today: the green branch arms at the take
-    }
-    // The green fill's law: the cell cites the record's date and tree
-    // stamp; the committed census record carries the same stamp and
-    // judges clean under the gate's own finding laws — the verdict is
-    // the take's judge output read off the record, never a remark.
-    assert.match(status, /\d{4}-\d{2}-\d{2}/, "the green verdict must carry the reviewed take's date");
-    const tree = /([0-9a-f]{40})/.exec(status);
-    assert.ok(tree, "the green verdict must carry the reviewed take's tree stamp (40 hex)");
-    const record = JSON.parse(readFileSync(join(root, "lab", "results", "numerics-census.json"), "utf8"));
-    assert.equal(
-      record.tree,
-      tree[1],
-      "the green verdict's cited tree is the census record's own tree slot — the stamp the freshness law reads",
-    );
-    assert.deepEqual(
-      brokenReadings(record),
-      [],
-      "the green verdict's record carries broken wall readings — the judge's own finding class",
-    );
-    assert.deepEqual(
-      unfiledFindings(record),
-      [],
-      "the green verdict's record carries unfiled promise misses — the judge's own finding class",
     );
   });
 });
