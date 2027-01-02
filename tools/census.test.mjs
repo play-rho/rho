@@ -148,6 +148,11 @@ const LAWFUL_LANE_WORDS = new Set([
   // harness's own record block.
   "lane-encode",
   "lane-store",
+  // The kernels' storage-conversion walk names "the two lane-kernel
+  // chains (one per quad) interleave in the engine's scheduler" — kernel
+  // chains over the SIMD lanes, the same vectors-not-work lane sense the
+  // list already carries.
+  "lane-kernel",
 ]);
 
 const PATTERNS = [
