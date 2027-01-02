@@ -207,20 +207,26 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
     if wantValue {
       i = skipWs(b, i, n);
       let c = peekAt(b, i, n);
-      if c == 0x5B {
-        fObj.push(0);
-        parentsV.push(curV);
-        curV = Array.new();
-        i = skipWs(b, i + 1, n);
-        if peekAt(b, i, n) == 0x5D {
-          fObj.pop();
-          v = Json.Arr(curV);
-          curV = parentsV.pop();
-          i += 1;
-          wantValue = false;
-        }
-      } else {
-        if c == 0x7B {
+      // The value-start dispatch rides the lead byte's match — one arm
+      // per token face, the number arm's or-pattern spelling the minus
+      // sign beside the digit range (0x30..=0x39, the set
+      // text.isAsciiDigit accepts), the EOF and refusal faces the last
+      // two arms.
+      match c {
+        0x5B => {
+          fObj.push(0);
+          parentsV.push(curV);
+          curV = Array.new();
+          i = skipWs(b, i + 1, n);
+          if peekAt(b, i, n) == 0x5D {
+            fObj.pop();
+            v = Json.Arr(curV);
+            curV = parentsV.pop();
+            i += 1;
+            wantValue = false;
+          }
+        },
+        0x7B => {
           fObj.push(1);
           parentsM.push(curM);
           curM = Array.new();
@@ -240,7 +246,8 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
             fKey.push(materializeStr(b, kh.a, kh.bEnd, kh.decLen, n));
             i = kh.pos;
           }
-        } else if c == 0x22 {
+        },
+        0x22 => {
           let t = scanStr(b, i, n);
           if t.err != 0 {
             return Err(errJErr(t.err, t.errPos));
@@ -248,30 +255,32 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
           v = Json.Str(materializeStr(b, t.a, t.bEnd, t.decLen, n));
           i = t.i;
           wantValue = false;
-        } else if c == 0x74 {
+        },
+        0x74 => {
           if lit(b, i, n, 't', 'r', 'u', 'e') < 0 {
             return Err(errJErr(13, i));
           }
           v = Json.Bool(true);
           i += 4;
           wantValue = false;
-        } else if c == 0x66 {
+        },
+        0x66 => {
           if lit(b, i, n, 'f', 'a', 'l', 's', 'e') < 0 {
             return Err(errJErr(13, i));
           }
           v = Json.Bool(false);
           i += 5;
           wantValue = false;
-        } else if c == 0x6E {
+        },
+        0x6E => {
           if lit(b, i, n, 'n', 'u', 'l', 'l') < 0 {
             return Err(errJErr(13, i));
           }
           v = Json.Null;
           i += 4;
           wantValue = false;
-        } else if c == 0x2D || c >= 0x30 && c <= 0x39 {
-          // The digit test on the raw byte (0x30..0x39 — the same set
-          // text.isAsciiDigit accepts; -1, peekAt's EOF, fails it).
+        },
+        0x2D | 0x30..=0x39 => {
           let t = scanNum(b, i, n);
           if t.err != 0 {
             return Err(errJErr(t.err, t.errPos));
@@ -279,12 +288,9 @@ fn parseValue(b: Bytes, pos: i32, n: i32) -> Result[Parsed, JErr] {
           v = numValue(b, t, i);
           i = t.i;
           wantValue = false;
-        } else {
-          if c == -1 {
-            return Err(errJErr(1, i));
-          }
-          return Err(errJErr(2, i));
-        }
+        },
+        -1 => return Err(errJErr(1, i)),
+        _ => return Err(errJErr(2, i)),
       }
     } else {
       // v is complete: attach it to the innermost open container, closing

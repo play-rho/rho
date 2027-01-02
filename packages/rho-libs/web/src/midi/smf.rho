@@ -600,99 +600,109 @@ fn readTrack(b: Bytes, start: i32, end: i32) -> Result[Track, MidiErr] {
       return Err(MidiErr.Truncated(at));
     }
     let st = b[at];
-    if st == 0xFF {
-      // The meta event: FF, the type byte, the varint length, the data.
-      let next = at + 2;
-      if next > end {
-        return Err(MidiErr.Truncated(at));
-      }
-      let metaType = b[at + 1];
-      if metaType > 127 {
-        return Err(MidiErr.BadData(at + 1));
-      }
-      let dl = varlenAt(b, next)?;
-      let dataAt = dl.1;
-      if dataAt + dl.0 > end {
-        return Err(MidiErr.Truncated(dataAt));
-      }
-      let data = sliceOf(b, dataAt, dl.0);
-      let mut body = Bytes.new(dataAt + dl.0 - at);
-      body.push(0xFF);
-      body.push(metaType);
-      body.extendFrom(varlenBytes(dl.0));
-      body.extendFrom(data);
-      trk.pushRaw(delta, Kind.Meta(metaType, data), body);
-      at = dataAt + dl.0;
-      running = 0 - 1;
-    } else if st == 0xF0 {
-      // The SysEx event: F0, the varint length, the payload — its last
-      // byte the F7 terminator when the file carries it.
-      at += 1;
-      let sl = varlenAt(b, at)?;
-      let dataAt = sl.1;
-      if dataAt + sl.0 > end {
-        return Err(MidiErr.Truncated(dataAt));
-      }
-      let data = sliceOf(b, dataAt, sl.0);
-      let payloadLen = if sl.0 > 0 && data[sl.0 - 1] == 0xF7 { sl.0 - 1 } else { sl.0 };
-      let payload = sliceOf(data, 0, payloadLen);
-      let mut body = Bytes.new(dataAt + sl.0 - at + 1);
-      body.push(0xF0);
-      body.extendFrom(varlenBytes(sl.0));
-      body.extendFrom(data);
-      trk.pushRaw(delta, Kind.SysExF0(payload), body);
-      at = dataAt + sl.0;
-      running = 0 - 1;
-    } else if st == 0xF7 {
-      // The escape event: F7, the varint length, the raw bytes.
-      at += 1;
-      let sl = varlenAt(b, at)?;
-      let dataAt = sl.1;
-      if dataAt + sl.0 > end {
-        return Err(MidiErr.Truncated(dataAt));
-      }
-      let data = sliceOf(b, dataAt, sl.0);
-      let mut body = Bytes.new(dataAt + sl.0 - at + 1);
-      body.push(0xF7);
-      body.extendFrom(varlenBytes(sl.0));
-      body.extendFrom(data);
-      trk.pushRaw(delta, Kind.SysExF7(data), body);
-      at = dataAt + sl.0;
-      running = 0 - 1;
-    } else if st >= 0x80 {
-      // A channel message at full status. F1..FE are the system
-      // statuses no SMF event carries.
-      if st >= 0xF1 {
-        return Err(MidiErr.BadStatus(at));
-      }
-      let n = dataBytes(st);
-      if at + 1 + n > end {
-        return Err(MidiErr.Truncated(at));
-      }
-      let spelled = sliceOf(b, at, 1 + n);
-      let m = decode(spelled)?;
-      trk.pushRaw(delta, Kind.Channel(m), spelled);
-      at += 1 + n;
-      running = st;
-    } else {
-      // The running-status spelling: the last channel status speaks.
-      // The decode sees status + data; the body keeps the file's own
-      // short spelling — the write's byte-exact truth.
-      if running < 0 {
-        return Err(MidiErr.BadStatus(at));
-      }
-      let n = dataBytes(running);
-      if at + n > end {
-        return Err(MidiErr.Truncated(at));
-      }
-      let mut spelled = Bytes.new(1 + n);
-      spelled.push(running);
-      for k in 0..n {
-        spelled.push(b[at + k]);
-      }
-      let m = decode(spelled)?;
-      trk.pushRaw(delta, Kind.Channel(m), sliceOf(b, at, n));
-      at += n;
+    // The event dispatch rides the status byte's match — the meta,
+    // SysEx and escape faces name their literal bytes, the channel
+    // face rides the 0x80 guard, and the catch-all is the
+    // running-status spelling (every status byte below 0x80).
+    match st {
+      0xFF => {
+        // The meta event: FF, the type byte, the varint length, the data.
+        let next = at + 2;
+        if next > end {
+          return Err(MidiErr.Truncated(at));
+        }
+        let metaType = b[at + 1];
+        if metaType > 127 {
+          return Err(MidiErr.BadData(at + 1));
+        }
+        let dl = varlenAt(b, next)?;
+        let dataAt = dl.1;
+        if dataAt + dl.0 > end {
+          return Err(MidiErr.Truncated(dataAt));
+        }
+        let data = sliceOf(b, dataAt, dl.0);
+        let mut body = Bytes.new(dataAt + dl.0 - at);
+        body.push(0xFF);
+        body.push(metaType);
+        body.extendFrom(varlenBytes(dl.0));
+        body.extendFrom(data);
+        trk.pushRaw(delta, Kind.Meta(metaType, data), body);
+        at = dataAt + dl.0;
+        running = 0 - 1;
+      },
+      0xF0 => {
+        // The SysEx event: F0, the varint length, the payload — its last
+        // byte the F7 terminator when the file carries it.
+        at += 1;
+        let sl = varlenAt(b, at)?;
+        let dataAt = sl.1;
+        if dataAt + sl.0 > end {
+          return Err(MidiErr.Truncated(dataAt));
+        }
+        let data = sliceOf(b, dataAt, sl.0);
+        let payloadLen = if sl.0 > 0 && data[sl.0 - 1] == 0xF7 { sl.0 - 1 } else { sl.0 };
+        let payload = sliceOf(data, 0, payloadLen);
+        let mut body = Bytes.new(dataAt + sl.0 - at + 1);
+        body.push(0xF0);
+        body.extendFrom(varlenBytes(sl.0));
+        body.extendFrom(data);
+        trk.pushRaw(delta, Kind.SysExF0(payload), body);
+        at = dataAt + sl.0;
+        running = 0 - 1;
+      },
+      0xF7 => {
+        // The escape event: F7, the varint length, the raw bytes.
+        at += 1;
+        let sl = varlenAt(b, at)?;
+        let dataAt = sl.1;
+        if dataAt + sl.0 > end {
+          return Err(MidiErr.Truncated(dataAt));
+        }
+        let data = sliceOf(b, dataAt, sl.0);
+        let mut body = Bytes.new(dataAt + sl.0 - at + 1);
+        body.push(0xF7);
+        body.extendFrom(varlenBytes(sl.0));
+        body.extendFrom(data);
+        trk.pushRaw(delta, Kind.SysExF7(data), body);
+        at = dataAt + sl.0;
+        running = 0 - 1;
+      },
+      _ if st >= 0x80 => {
+        // A channel message at full status. F1..FE are the system
+        // statuses no SMF event carries.
+        if st >= 0xF1 {
+          return Err(MidiErr.BadStatus(at));
+        }
+        let n = dataBytes(st);
+        if at + 1 + n > end {
+          return Err(MidiErr.Truncated(at));
+        }
+        let spelled = sliceOf(b, at, 1 + n);
+        let m = decode(spelled)?;
+        trk.pushRaw(delta, Kind.Channel(m), spelled);
+        at += 1 + n;
+        running = st;
+      },
+      _ => {
+        // The running-status spelling: the last channel status speaks.
+        // The decode sees status + data; the body keeps the file's own
+        // short spelling — the write's byte-exact truth.
+        if running < 0 {
+          return Err(MidiErr.BadStatus(at));
+        }
+        let n = dataBytes(running);
+        if at + n > end {
+          return Err(MidiErr.Truncated(at));
+        }
+        let mut spelled = Bytes.new(1 + n);
+        spelled.push(running);
+        for k in 0..n {
+          spelled.push(b[at + k]);
+        }
+        let m = decode(spelled)?;
+        trk.pushRaw(delta, Kind.Channel(m), sliceOf(b, at, n));
+        at += n;
+      },
     }
   }
   if at != end {

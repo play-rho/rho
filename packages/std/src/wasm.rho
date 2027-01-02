@@ -1058,25 +1058,32 @@ fn readDefault(mut r: Reader) -> Option[AbiDefault] {
       floatValue: 0.0,
       strValue: "",
     };
-    if name == "bool" {
-      d.intValue = r.byte();
-    } else if name == "i64" {
-      d.intValue = r.s64();
-    } else if name == "f32" {
-      d.floatValue = r.f32();
-    } else if name == "f64" {
-      d.floatValue = r.f64();
-    } else if name == "u32" {
-      // The u32 default spells its bit pattern; the s32 decode arrives
-      // sign-extended, so the negative half adds 2^32 back — the all-ones
-      // word fills 4294967295, never -1.
-      let w = r.s32();
-      d.intValue = w;
-      if w < 0 {
-        d.intValue = d.intValue + 4294967296;
-      }
-    } else {
-      d.intValue = r.s32();
+    match name {
+      "bool" => {
+        d.intValue = r.byte();
+      },
+      "i64" => {
+        d.intValue = r.s64();
+      },
+      "f32" => {
+        d.floatValue = r.f32();
+      },
+      "f64" => {
+        d.floatValue = r.f64();
+      },
+      "u32" => {
+        // The u32 default spells its bit pattern; the s32 decode arrives
+        // sign-extended, so the negative half adds 2^32 back — the all-ones
+        // word fills 4294967295, never -1.
+        let w = r.s32();
+        d.intValue = w;
+        if w < 0 {
+          d.intValue = d.intValue + 4294967296;
+        }
+      },
+      _ => {
+        d.intValue = r.s32();
+      },
     }
     if r.failed {
       return None;

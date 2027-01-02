@@ -506,15 +506,13 @@ pub enum Msg {
 }
 
 // The channel message's data-byte count for a status byte, 0 for a
-// status outside 0x80..=0xEF.
+// status outside 0x80..=0xEF. The high nibble's own table, spelled as
+// the match the status law reads.
 fn dataBytes(status: i32) -> i32 {
-  let high = status & 0xF0;
-  if high == 0xC0 || high == 0xD0 {
-    1
-  } else if high == 0x80 || high == 0x90 || high == 0xA0 || high == 0xB0 || high == 0xE0 {
-    2
-  } else {
-    0
+  match status & 0xF0 {
+    0xC0 | 0xD0 => 1,
+    0x80 | 0x90 | 0xA0 | 0xB0 | 0xE0 => 2,
+    _ => 0,
   }
 }
 
@@ -762,21 +760,17 @@ pub fn decode(b: Bytes) -> Result[Msg, MidiErr] {
     return Err(MidiErr.BadData(2));
   }
   let ch = st & 0x0F;
-  let high = st & 0xF0;
-  if high == 0x80 {
-    Ok(Msg.NoteOff(ch, b[1], b[2]))
-  } else if high == 0x90 {
-    Ok(Msg.NoteOn(ch, b[1], b[2]))
-  } else if high == 0xA0 {
-    Ok(Msg.PolyKey(ch, b[1], b[2]))
-  } else if high == 0xB0 {
-    Ok(Msg.ControlChange(ch, b[1], b[2]))
-  } else if high == 0xC0 {
-    Ok(Msg.ProgramChange(ch, b[1]))
-  } else if high == 0xD0 {
-    Ok(Msg.ChannelPressure(ch, b[1]))
-  } else {
-    Ok(Msg.PitchBend(ch, b[2] << 7 | b[1] as i32))
+  // The channel dispatch rides the high nibble's match — every status
+  // that reaches here passed the 0x80..=0xEF gate above, so the
+  // catch-all is exactly the pitch-bend face.
+  match st & 0xF0 {
+    0x80 => Ok(Msg.NoteOff(ch, b[1], b[2])),
+    0x90 => Ok(Msg.NoteOn(ch, b[1], b[2])),
+    0xA0 => Ok(Msg.PolyKey(ch, b[1], b[2])),
+    0xB0 => Ok(Msg.ControlChange(ch, b[1], b[2])),
+    0xC0 => Ok(Msg.ProgramChange(ch, b[1])),
+    0xD0 => Ok(Msg.ChannelPressure(ch, b[1])),
+    _ => Ok(Msg.PitchBend(ch, b[2] << 7 | b[1] as i32)),
   }
 }
 
