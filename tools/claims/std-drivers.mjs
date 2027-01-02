@@ -236,6 +236,10 @@ const REGEX_OUT = [
   "r34=err program too large (10000 instruction cap)@23",
   "ok100=true ok100five=true",
   "r35=err program too large (10000 instruction cap)@10001",
+  // The count wall's inside edge: a{999} compiles (999 copies, about a
+  // fifth of the instruction cap) and answers exactly its run — the
+  // bounded-copy machine one step under the wall r17 refuses at.
+  "r36=0..999",
   "anchor lone=[0..0:] end=[2..2:] empty=[0..0:] onText=[]",
   "anchor stack=[0..0:] endstack=[2..2:]",
   "anchor mid=[] midEnd=[]",
