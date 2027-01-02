@@ -297,12 +297,27 @@ by side until the gate cleared:
    dominating-condition queries. The parameter-bound tax's cure is the
    range-fact law's route B: a loop whose bound the analysis cannot tie
    to a length (a plain parameter, ascending step +1, natural latches
-   only, no break and no return, a constant seed — zero or a positive
-   equivalent range — a body holding nothing but element accesses,
-   length reads and scalar arithmetic) gains a ONE-TIME prelude at
-   entry — `bound <=_s recv.len()`, or the min-length decision chain
-   when the frame walks two receivers — proving every access in range
-   once, in place of the per-element check. The prelude preserves the
+   only, no break and no return, a seed the chain names — a constant
+   (zero or a positive equivalent range) or one loop-invariant row the
+   splice point holds, its root defined outside the loop; a body holding
+   nothing but element accesses, length reads and scalar arithmetic)
+   gains a ONE-TIME prelude at entry — `bound <=_s recv.len()`, or the
+   min-length decision chain when the frame walks two receivers —
+   proving every access in range once, in place of the per-element
+   check. The invariant seed's chain reads the seed's row once and
+   spells the checked spelling's three regimes — the negative seed's
+   own first-access trap (the record's index word the seed itself), a
+   seed past the length trapping on the seed when the walk runs, an
+   in-range seed trapping on the length when the walk reaches it. A
+   frame's SECOND receiver rides its own counter when that counter is
+   the loop's +1 twin: a carried value stepping exactly +1 on every
+   natural latch from the same seed the induction seeds from, so both
+   counters hold one value at every iteration and one chain prices
+   every window (`dst[k] = src[i]`, both walking `lo`). Counters whose
+   seeds the value graph cannot equate — the merge loop's `i` and `k`
+   after a body that steps them on different branches — refuse the
+   twin and keep the checks: equal seeds are the chain's own law, and
+   the shape where they only look equal is the miscompile. The prelude preserves the
    first-trapping-site law exactly: a trapping input traps with the
    checked spelling's stdout bytes, exit face and trap record (the
    chain spells the checked spelling's first out-of-range access —
@@ -314,9 +329,9 @@ by side until the gate cleared:
    could write the receiver through an aliasing parameter (the callee
    summaries; an unknown callee and an indirect call count as writes),
    any reassignment of a slice row. A bound the body itself redefines, a
-   non-monotone induction, a negative seed, a body holding any other
-   call — every shape whose first out-of-range access the chain cannot
-   spell — refuses the prelude whole and keeps the checks. When in doubt
+   non-monotone induction, a negative CONSTANT seed, a body holding any
+   other call — every shape whose first out-of-range access the chain
+   cannot spell — refuses the prelude whole and keeps the checks. When in doubt
    the checks stay: a missed elimination is a missed optimization, a
    wrong one is a miscompile — the facts layer's corruption seam plants
    wrong facts and the mutation tests hold every plant observable at the

@@ -1828,3 +1828,259 @@ fn main() -> i32 {
     }
   });
 });
+
+describe("oir-bounds: the invariant-seed prelude (the seed-slot chain and the +1 twins)", () => {
+  /** The parameter-seeded walk: the induction seeds from one loop-invariant
+   * parameter row (`let mut i = lo; while i < n`). The len/bound/seed
+   * parameters place the three regimes the chain spells: the negative
+   * seed's own first-access trap, the seed past the length, the in-range
+   * walk crossing the length. */
+  const SEED_PARAM_GET = (len: number, lo: number, n: number): string => `fn sumFrom(a: Array[i32], lo: i32, n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = lo;
+  while i < n {
+    s += a.get(i);
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(${len}, 3);
+  print(sumFrom(a, ${lo}, ${n}));
+  0
+}`;
+
+  const SEED_PARAM_INCLUSIVE = (len: number, lo: number, n: number): string => `fn sumFrom(a: Array[i32], lo: i32, n: i32) -> i32 {
+  let mut s = 0;
+  let mut i = lo;
+  while i <= n {
+    s += a.get(i);
+    i += 1;
+  }
+  s
+}
+
+fn main() -> i32 {
+  let a: Array[i32] = Array.new(${len}, 3);
+  print(sumFrom(a, ${lo}, ${n}));
+  0
+}`;
+
+  it("a parameter-seeded walk gains the seed-slot chain and renames (the checks leave)", async () => {
+    const speed = compile(SEED_PARAM_GET(8, 2, 8), { opt: "speed" });
+    assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+    const fn = speed.ir!.funcs.find((f) => f.name === "sumFrom")!;
+    assert.equal(countCalls(fn, "rho_array_get_unchecked"), 1, "the access renamed under the seed chain");
+    assert.equal(countCalls(fn, "rho_array_get"), 0, "no checked site stays");
+    assert.equal(countCalls(fn, "rho_array_len"), 1, "the chain reads the length once");
+    assert.equal(countCalls(fn, "__rho_trap"), 3, "the three regimes' arms are spelled once, outside the loop");
+    // The in-range run answers the checked oracle byte for byte.
+    const oracle = compile(SEED_PARAM_GET(8, 2, 8), { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(speed.wasm!);
+    assert.equal(a.ended, "returned");
+    assert.equal(b.ended, "returned");
+    assert.equal(a.out, b.out, "stdout bytes identical");
+    assert.equal(b.live, 0, "leak-free");
+  });
+
+  it("the seed chain's trap regimes agree with the checked spelling record for record", async () => {
+    const cases: [string, number, number, number, number][] = [
+      // [name, len, lo, bound, expectedIndexWord]
+      ["negative seed traps on the seed", 4, -3, 9, -3],
+      ["seed past the length traps on the seed", 4, 6, 9, 6],
+      ["in-range seed crosses the length", 4, 2, 9, 4],
+      ["seed equal to the length", 4, 4, 9, 4],
+    ];
+    for (const [name, len, lo, n, idx] of cases) {
+      const oracle = compile(SEED_PARAM_GET(len, lo, n), { opt: "none" });
+      const speed = compile(SEED_PARAM_GET(len, lo, n), { opt: "speed" });
+      assert.equal(oracle.ok, true);
+      assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+      const a = await runModule(oracle.wasm!);
+      const b = await runModule(speed.wasm!);
+      assert.equal(a.ended, "trap", name);
+      assert.equal(b.ended, "trap", name);
+      assert.equal(a.out, b.out, `${name}: pre-trap stdout agrees bit for bit`);
+      assert.deepEqual(b.record, a.record, `${name}: the record's words agree`);
+      assert.equal(b.record![0], 1, `${name}: the kind word is the dense-index trap`);
+      assert.equal(b.record![1], idx, `${name}: the index word is ${idx}`);
+      assert.equal(b.record![2], len, `${name}: the length word is the receiver's`);
+    }
+  });
+
+  it("empty seeded ranges never trap through the seed chain (both directions)", async () => {
+    const cases: [string, number, number, number][] = [
+      ["bound == seed", 4, 5, 5],
+      ["bound < seed", 4, 5, 3],
+      ["negative seed, bound below it", 4, -2, -5],
+    ];
+    for (const [name, len, lo, n] of cases) {
+      const oracle = compile(SEED_PARAM_GET(len, lo, n), { opt: "none" });
+      const speed = compile(SEED_PARAM_GET(len, lo, n), { opt: "speed" });
+      assert.equal(oracle.ok, true);
+      assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+      const a = await runModule(oracle.wasm!);
+      const b = await runModule(speed.wasm!);
+      assert.equal(a.ended, "returned", `${name}: the oracle returns`);
+      assert.equal(b.ended, "returned", `${name}: no trap through the seed chain`);
+      assert.equal(a.out, b.out, `${name}: stdout bytes identical`);
+      assert.equal(b.live, 0, `${name}: leak-free`);
+    }
+  });
+
+  it("the inclusive spelling rides the same chain (the compare's own shape)", async () => {
+    for (const [name, len, lo, n] of [
+      ["in-range inclusive", 4, 2, 9],
+      ["inclusive empty", 4, 6, 5],
+    ] as const) {
+      const oracle = compile(SEED_PARAM_INCLUSIVE(len, lo, n), { opt: "none" });
+      const speed = compile(SEED_PARAM_INCLUSIVE(len, lo, n), { opt: "speed" });
+      assert.equal(oracle.ok, true);
+      assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+      const a = await runModule(oracle.wasm!);
+      const b = await runModule(speed.wasm!);
+      assert.equal(a.ended, b.ended, name);
+      assert.equal(a.out, b.out, `${name}: stdout bytes identical`);
+      if (b.record !== undefined) assert.deepEqual(b.record, a.record, `${name}: the record agrees`);
+      if (b.ended === "returned") assert.equal(b.live, 0, `${name}: leak-free`);
+    }
+  });
+
+  /** The twin-counter walk: `dst[k] = src[i]`, both counters stepping +1
+   * from the same seed — the chain prices both windows, the first trap
+   * ordering by the lengths (equal indexes at equal iterations). */
+  const SEED_TWINS = (lenDst: number, lenSrc: number, lo: number, mid: number): string => `fn copyWindow(mut dst: Array[i32], src: Array[i32], lo: i32, mid: i32) -> i32 {
+  let mut i = lo;
+  let mut k = lo;
+  while i < mid {
+    dst[k] = src[i];
+    i += 1;
+    k += 1;
+  }
+  dst.get(0)
+}
+
+fn main() -> i32 {
+  let d: Array[i32] = Array.new(${lenDst}, 0);
+  let s: Array[i32] = Array.new(${lenSrc}, 7);
+  println("before");
+  print(copyWindow(d, s, ${lo}, ${mid}));
+  println("after");
+  0
+}`;
+
+  it("twin counters share one chain: both windows rename, the first trap orders by the lengths", async () => {
+    const speed = compile(SEED_TWINS(8, 8, 2, 6), { opt: "speed" });
+    assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+    const fn = speed.ir!.funcs.find((f) => f.name === "copyWindow")!;
+    assert.equal(countCalls(fn, "rho_array_set_unchecked"), 1, "the store renamed under the shared-seed chain");
+    assert.equal(countCalls(fn, "rho_array_get_unchecked"), 1, "the load renamed");
+    assert.equal(countCalls(fn, "rho_array_set"), 0, "no checked site stays");
+    assert.equal(countCalls(fn, "rho_array_len"), 2, "the chain reads both lengths once");
+    assert.equal(countCalls(fn, "__rho_trap"), 6, "the shared-seed decision's arms");
+    // The trap parity: the shorter receiver traps first, at its own length.
+    for (const [name, ld, ls, lo, mid, idx, len] of [
+      ["dst shorter traps first", 4, 8, 2, 9, 4, 4],
+      ["src shorter traps first", 8, 4, 2, 9, 4, 4],
+      ["equal lens tie to the body-first receiver", 4, 4, 2, 9, 4, 4],
+      ["negative seed traps on the seed at the body-first access", 8, 8, -2, 5, -2, 8],
+    ] as const) {
+      const oracle = compile(SEED_TWINS(ld, ls, lo, mid), { opt: "none" });
+      const cured = compile(SEED_TWINS(ld, ls, lo, mid), { opt: "speed" });
+      assert.equal(oracle.ok, true);
+      assert.equal(cured.ok, true, JSON.stringify(cured.diagnostics));
+      const a = await runModule(oracle.wasm!);
+      const b = await runModule(cured.wasm!);
+      assert.equal(a.ended, "trap", name);
+      assert.equal(b.ended, "trap", name);
+      assert.equal(a.out, b.out, `${name}: pre-trap stdout agrees`);
+      assert.deepEqual(b.record, a.record, `${name}: the record agrees word for word`);
+      assert.equal(b.record![1], idx, `${name}: the index word is ${idx}`);
+      assert.equal(b.record![2], len, `${name}: the length word is the trapping receiver's`);
+    }
+    // The in-range run answers the checked oracle byte for byte, leak-free.
+    const oracle = compile(SEED_TWINS(8, 8, 2, 6), { opt: "none" });
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(speed.wasm!);
+    assert.equal(a.ended, "returned");
+    assert.equal(b.ended, "returned");
+    assert.equal(a.out, b.out, "stdout bytes identical");
+    assert.equal(b.live, 0, "leak-free");
+  });
+
+  /** The diverged counters: `dst[k] = src[j]` with j seeded mid and k
+   * seeded lo — the indexes are NOT equal per iteration, so the
+   * shared-seed chain would name the wrong records. The prelude refuses
+   * whole and the checks stay. */
+  const SEED_DIVERGED = `fn copyTail(mut dst: Array[i32], src: Array[i32], lo: i32, mid: i32, hi: i32) -> i32 {
+  let mut j = mid;
+  let mut k = lo;
+  while j < hi {
+    dst[k] = src[j];
+    j += 1;
+    k += 1;
+  }
+  dst.get(0)
+}
+
+fn main() -> i32 {
+  let d: Array[i32] = Array.new(8, 0);
+  let s: Array[i32] = Array.new(8, 7);
+  print(copyTail(d, s, 0, 2, 6));
+  0
+}`;
+
+  it("diverged counter seeds keep the checks (the shared-seed law's refusal)", async () => {
+    const speed = compile(SEED_DIVERGED, { opt: "speed" });
+    assert.equal(speed.ok, true, JSON.stringify(speed.diagnostics));
+    const fn = speed.ir!.funcs.find((f) => f.name === "copyTail")!;
+    const unchecked = countCalls(fn, "rho_array_get_unchecked") + countCalls(fn, "rho_array_set_unchecked");
+    assert.equal(unchecked, 0, "no access renamed — the counters' seeds differ");
+    assert.equal(countCalls(fn, "rho_array_len"), 0, "no prelude spelled");
+    const checked = countCalls(fn, "rho_array_get") + countCalls(fn, "rho_array_set");
+    assert.ok(checked >= 1, "the checked helpers stay");
+    const oracle = compile(SEED_DIVERGED, { opt: "none" });
+    assert.equal(oracle.ok, true);
+    const a = await runModule(oracle.wasm!);
+    const b = await runModule(speed.wasm!);
+    assert.equal(a.ended, "returned");
+    assert.equal(b.ended, "returned");
+    assert.equal(a.out, b.out, "stdout bytes identical");
+    assert.equal(b.live, 0, "leak-free");
+  });
+
+  it("the seed lever off keeps the checks and answers the cured build exactly", async () => {
+    // The lever's off spelling (ProjectOptions.boundsSeedOpt): the seed
+    // chain refuses, the twin counters are not computed — the loop's reads
+    // stay the checked helpers and nothing splices. The constant-seed
+    // control (the equivalent range) still renames with the lever off —
+    // the lever gates only the invariant-seed extension, never the
+    // constant chains. In-range stdout byte-identical.
+    const off = compile(SEED_PARAM_GET(8, 2, 8), { opt: "speed", boundsSeedOpt: false });
+    assert.equal(off.ok, true, JSON.stringify(off.diagnostics));
+    const offFn = off.ir!.funcs.find((f) => f.name === "sumFrom")!;
+    assert.equal(countCalls(offFn, "rho_array_get_unchecked"), 0, "the lever off: no access renamed under the seed chain");
+    assert.equal(countCalls(offFn, "rho_array_len"), 0, "the lever off: no prelude spelled");
+    assert.ok(countCalls(offFn, "rho_array_get") >= 1, "the checked read stays in the loop");
+    // The control's seed is a true body constant (`let mut i = 0`) — a
+    // caller-passed 0 rides a parameter row and is the invariant-seed
+    // shape, which the lever off refuses.
+    const control = compile(SEED_WHILE(8, 8), { opt: "speed", boundsSeedOpt: false });
+    assert.equal(control.ok, true, JSON.stringify(control.diagnostics));
+    const controlFn = control.ir!.funcs.find((f) => f.name === "sumFrom")!;
+    assert.ok(
+      countCalls(controlFn, "rho_array_get_unchecked") >= 1,
+      "the seed-0 control still renames with the lever off",
+    );
+    const cured = compile(SEED_PARAM_GET(8, 2, 8), { opt: "speed" });
+    assert.equal(cured.ok, true);
+    const a = await runModule(off.wasm!);
+    const b = await runModule(cured.wasm!);
+    assert.equal(a.out, b.out, "the checked and cured sides print the same bytes");
+    assert.equal(a.status, b.status);
+    assert.equal(b.live, 0);
+  });
+});

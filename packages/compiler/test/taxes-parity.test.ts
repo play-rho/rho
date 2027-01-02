@@ -355,8 +355,8 @@ interface TimedArm {
   liveObjects(): number;
 }
 
-async function timedArm(source: string, name: string): Promise<TimedArm> {
-  const result = compile(source);
+async function timedArm(source: string, name: string, opts?: Parameters<typeof compile>[1]): Promise<TimedArm> {
+  const result = compile(source, opts);
   if (!result.ok) {
     throw new Error(`${name} failed to compile: ${result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("; ")}`);
   }
@@ -1034,6 +1034,182 @@ describe("taxes: the cured shapes ride parity with their direct spellings on was
       await pinWasmtimeRatio(t, WT_TRAIT, TRAIT_HELP, {
         failure: "the wasmtime trait-call shape — the flat-leaf inline has stopped folding this shape",
         record: "lab/results/taxes-cure2.json's wasmtime leg (the mono-trait-call shape is cure 2's row)",
+      });
+    },
+  );
+});
+// ---------------------------------------------------------------------------
+// The invariant-seed prelude's ratio pins (the seed-slot chain and the +1
+// twin counters — oir/bounds.ts route B's seed extension). The pin reads
+// the CURED build (the lever's default on state) against the CHECKED
+// build (ProjectOptions.boundsSeedOpt: false) in one interleaved window:
+// the cure must keep winning its shapes' measured bands (floor under the
+// record's readings, never an absolute wall), so a cure that stops
+// firing reds exactly as on a quiet machine. The shapes are the A/B
+// record's (lab/seedprelude-ab.mjs; lab/results/seedprelude-*.json): the
+// twin-counter copy window (the merge tails' `dst[k] = src[i]`) and the
+// census sort row's own plain twin (the copy-back pass the record's row
+// rides). The single-receiver reduction walk joins no pin: the
+// vectorizer's own min-bound conjunct carries it in both states (the
+// record's walk face reads 1.00x — the honest row that states the
+// bounds delta is invisible where the vectorizer already widened).
+// ---------------------------------------------------------------------------
+
+const SEED_COPYWIN = `
+fn copyWindow(mut dst: Array[f32], src: Array[f32], lo: i32, n: i32) -> unit {
+  let mut i = lo;
+  let mut k = lo;
+  while i < n {
+    dst[k] = src[i] + 1.0;
+    i += 1;
+    k += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = 65536;
+  let src: Array[f32] = Array.new(n, 0.5);
+  let mut dst: Array[f32] = Array.new(n, 0.0);
+  let mut r = 0;
+  while r < 200 {
+    copyWindow(dst, src, 0, n);
+    r += 1;
+  }
+  let mut ck: i64 = 0;
+  let mut cki = 0;
+  while cki < n {
+    ck = ck + (dst[cki].toBits() as i64);
+    cki += 1;
+  }
+  println("ck=\${ck}");
+  0
+}
+`;
+
+const SEED_SORT_TWIN = `
+fn mergeSortInto(mut a: Array[f64], mut tmp: Array[f64], lo: i32, hi: i32) -> unit {
+  if hi - lo <= 1 {
+    return;
+  }
+  let mid = (lo + hi) / 2;
+  mergeSortInto(a, tmp, lo, mid);
+  mergeSortInto(a, tmp, mid, hi);
+  let mut i = lo;
+  let mut j = mid;
+  let mut k = lo;
+  while i < mid && j < hi {
+    if a[i] <= a[j] {
+      tmp[k] = a[i];
+      i += 1;
+    } else {
+      tmp[k] = a[j];
+      j += 1;
+    }
+    k += 1;
+  }
+  while i < mid {
+    tmp[k] = a[i];
+    i += 1;
+    k += 1;
+  }
+  while j < hi {
+    tmp[k] = a[j];
+    j += 1;
+    k += 1;
+  }
+  k = lo;
+  while k < hi {
+    a[k] = tmp[k];
+    k += 1;
+  }
+}
+
+fn main() -> i32 {
+  let n = 4096;
+  let dataA: Array[f64] = Array.new(n, 1.25);
+  let tmp: Array[f64] = Array.new(n, 0.0);
+  let mut r = 0;
+  while r < 40 {
+    mergeSortInto(dataA, tmp, 0, n);
+    r += 1;
+  }
+  let mut ck: i64 = 0;
+  let mut ckk = 0;
+  while ckk < n {
+    ck = ck + dataA[ckk].toBits();
+    ckk += 1;
+  }
+  println("ck=\${ck}");
+  0
+}
+`;
+
+/** The seed-cure pin: the cured build must keep its measured win over the
+ * checked one — the inverse direction of the parity pins (here the
+ * checked arm is the slow side and a cure that stopped firing drops the
+ * ratio to 1.0). One re-measure on a breach; the assert lands only on a
+ * clock re-validated quiet. */
+async function pinSeedCureFloor(
+  t: TestContext,
+  curedArm: TimedArm,
+  checkedArm: TimedArm,
+  law: { floor: number; measured: string; failure: string; record: string },
+): Promise<void> {
+  assert.equal(curedArm.line(), checkedArm.line(), `${law.failure}: the arms must answer one checksum`);
+  assert.equal(curedArm.liveObjects(), 0, `${law.failure}: the cured arm runs leak-free`);
+  assert.equal(checkedArm.liveObjects(), 0, `${law.failure}: the checked arm runs leak-free`);
+  const probe = () => {
+    curedArm.run();
+    checkedArm.run();
+  };
+  const first = await interleavedMinOfRounds(t, [curedArm, checkedArm], probe);
+  if (first === undefined) return; // the churn gate skipped
+  // The ratio reads the CHECKED arm over the CURED one — the cure's win
+  // (the win's decay toward 1.0 is the failure this pin exists to see).
+  let ratio = first.mins[1]! / first.mins[0]!;
+  if (ratio < law.floor) {
+    const again = await interleavedMinOfRounds(t, [curedArm, checkedArm], probe);
+    if (again === undefined) return;
+    if (revalidateWallPin(t, probe, Math.min(...first.readings[0]!), ...first.readings, ...again.readings)) return;
+    ratio = Math.min(first.mins[1]!, again.mins[1]!) / Math.min(first.mins[0]!, again.mins[0]!);
+  } else if (revalidateWallPin(t, probe, Math.min(...first.readings[0]!), ...first.readings)) {
+    return;
+  }
+  assert.ok(
+    ratio >= law.floor,
+    `${law.failure}: the cured build reads only ${ratio.toFixed(2)}x its checked state (floor ${law.floor}; the record's reading ${law.measured}) — the seed-slot chain or the twin counters stopped firing this shape; the A/B record lives in ${law.record}`,
+  );
+}
+
+describe("taxes: the invariant-seed prelude keeps its measured wins", () => {
+  it(
+    "the twin-counter copy window times under its checked state (the shared-seed chain)",
+    async (t) => {
+      if (skipOnLoadedMachine(t)) return;
+      if (skipOnSaturatedMachine(t)) return;
+      const cured = await timedArm(SEED_COPYWIN, "seed-copywin-cured");
+      const checked = await timedArm(SEED_COPYWIN, "seed-copywin-checked", { boundsSeedOpt: false });
+      await pinSeedCureFloor(t, cured, checked, {
+        floor: 1.8,
+        measured: "2.42x",
+        failure: "the twin-counter copy window",
+        record: "lab/results/seedprelude-<date>.json (lab/seedprelude-ab.mjs is the record's runner)",
+      });
+    },
+  );
+
+  it(
+    "the sort twin's copy-back pass times under its checked state (the census sort row's window)",
+    async (t) => {
+      if (skipOnLoadedMachine(t)) return;
+      if (skipOnSaturatedMachine(t)) return;
+      const cured = await timedArm(SEED_SORT_TWIN, "seed-sort-cured");
+      const checked = await timedArm(SEED_SORT_TWIN, "seed-sort-checked", { boundsSeedOpt: false });
+      await pinSeedCureFloor(t, cured, checked, {
+        floor: 1.1,
+        measured: "1.21x",
+        failure: "the sort twin's copy-back window",
+        record: "lab/results/seedprelude-<date>.json (lab/seedprelude-ab.mjs is the record's runner)",
       });
     },
   );

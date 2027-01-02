@@ -263,6 +263,18 @@ export interface ProjectOptions {
    */
   boundsPreludeOpt?: boolean;
   /**
+   * Internal switch for the invariant-seed prelude (default on): the
+   * seed-slot chain and the +1 twin counters of route B (oir/bounds.ts) —
+   * a loop whose counter seeds from one loop-invariant row
+   * (`for i in lo..hi`, the merge tails' `dst[k] = src[i]`) gains the
+   * one-time chain spelled against that row, the checked spelling's three
+   * trap regimes included, and its per-element checks rename away. Test
+   * code and the lab A/B harness pass false to keep the constant-seed
+   * chains alone, so both sides of the cure's A/B record ride one
+   * compiler.
+   */
+  boundsSeedOpt?: boolean;
+  /**
    * Internal switch for the read-only user call's borrowed rewrite (default
    * on): the callee whose first parameter the escape analysis proves never
    * stored enters `borrowedRecv` and every dup-shaped call site names the
