@@ -411,6 +411,10 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     let push: Extract<IrInstr, { k: "call" }> | undefined;
     let pushPos = -1;
     let stepWrites = 0;
+    /** The body position of the instruction that writes the counter (the
+     * step's storeLocal, or the direct binop spelling) — the order law's
+     * subject below. */
+    let stepPos = -1;
     let stepBinDirect: Extract<IrInstr, { k: "binop" }> | undefined;
     for (let bIdx = 0; bIdx < loop.body.length; bIdx++) {
       const b = loop.body[bIdx]!;
@@ -421,12 +425,14 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
         continue;
       }
       if (b.k === "storeLocal" && b.dst === counter) {
+        if (stepPos < 0) stepPos = bIdx;
         stepWrites++;
         continue;
       }
       if (b.k === "binop" && b.dst === counter) {
         // The direct-store step spelling (the materializer writes the
         // counter's slot in place). Its +1 meaning is priced below.
+        if (stepPos < 0) stepPos = bIdx;
         stepWrites++;
         stepBinDirect = b;
         continue;
@@ -454,6 +460,17 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
       }
     }
     if (push === undefined || stepWrites !== 1) return;
+    // The order law: the store's index is a copy of the counter taken AT the
+    // push's position, so the copy means "the push's index" only when the
+    // step runs after the push in every iteration (flat body, so list order
+    // is execution order) — the canonical spelling, where the pre-step
+    // counter equals the array's current length. A step BEFORE the push
+    // makes the copy read the post-step value while the push still lands at
+    // the pre-step index: every store one element late, element 0 never
+    // written, the last store past the capacity (measured on the
+    // step-first fill: fill(5) read 60 against the push semantics' 150).
+    // The order refuses the rewrite and the pushes stay.
+    if (stepPos < pushPos) return;
     const pushBase = STRIDE_OF_PUSH.get(baseName(push.func));
     if (pushBase === undefined || pushBase !== stride) return;
     if (push.args.length !== 2) return;

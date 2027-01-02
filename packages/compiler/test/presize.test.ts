@@ -638,6 +638,81 @@ fn main() -> i32 { 0 }
 `;
     assert.equal(fired(src), false);
   });
+
+  it("refuses the step-before-push order (the store's index is the counter the push site reads)", () => {
+    // The rewrite's store index is a copy of the counter taken AT the push's
+    // position, so the shape only means "store at the push's index" when the
+    // counter's step runs AFTER the push in every iteration — the canonical
+    // spelling, where the copy reads the pre-step counter and the pre-step
+    // counter equals the array's current length. With the step first
+    // (`i += 1; a.push(v)`), the push still lands at the array's current
+    // length (the PRE-step counter), but a copy at the push site reads the
+    // post-step value: every store one element late, element 0 never
+    // written, the last store one past the capacity. The order refuses the
+    // rewrite and the pushes stay.
+    const src = `fn fill(n: i32) -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    i += 1;
+    a.push(i * 10);
+  }
+  a.len()
+}
+fn main() -> i32 { 0 }
+`;
+    assert.equal(fired(src), false, "the step-first order keeps its pushes");
+  });
+});
+
+describe("presize: the step-before-push order runs the push semantics exactly", () => {
+  // The wrong-code face the refusal answers: a counting loop whose step
+  // precedes the push builds the same length (one push per iteration, the
+  // length equal to the bound at exit) but stores each value at the
+  // pre-step counter's index. The rewritten module must compute the exact
+  // push semantics — this pin reded on the tree that copied the counter at
+  // the push site (values shifted one slot up, element 0 stale, the last
+  // store past the capacity).
+  it("the step-first fill sums exactly and holds its exact length", async () => {
+    const src = `fn fill(n: i32) -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    i += 1;
+    a.push(i * 10);
+  }
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    s += a.get(j);
+    j += 1;
+  }
+  s * 100 + a.len()
+}
+fn main() -> i32 { println("\${fill(5)}"); 0 }
+`;
+    // pushes 10..50 (five elements at indices 0..4): 150 * 100 + 5
+    const out = await runMain(src);
+    assert.equal(out.trim(), "15005");
+  });
+
+  it("the step-first fill's element 0 and last element carry the first and last pushed values", async () => {
+    const src = `fn fill(n: i32) -> i32 {
+  let mut a: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    i += 1;
+    a.push(i * 10);
+  }
+  a.get(0) * 100000 + a.get(1) * 10000 + a.get(2) * 1000 + a.get(3) * 100 + a.get(4) * 10 + a.len()
+}
+fn main() -> i32 { println("\${fill(5)}"); 0 }
+`;
+    // [10, 20, 30, 40, 50], length 5: 10*100000 + 20*10000 + 30*1000
+    //   + 40*100 + 50*10 + 5 = 1234505
+    const out = await runMain(src);
+    assert.equal(out.trim(), "1234505");
+  });
 });
 
 describe("presize: the LCG unroll composition, proven", () => {
