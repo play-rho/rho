@@ -1,0 +1,124 @@
+// std/json edge driver: the adversarial faces the positive driver's
+// tables leave out — the whitespace law's other three bytes (tab, LF, CR
+// and the CRLF pair sit between every token class exactly like the space
+// v4 pins), the BOM's four faces (U+FEFF is not whitespace to this unit:
+// at the head it refuses where it sits, after a complete value it is
+// trailing garbage, between tokens it refuses, inside a string it is
+// data), and the truncation classes whose EOF arm no earlier row spells
+// (the bare `{`, the key cut before its colon, the colon with no value
+// behind it, the comma cut before the next key, the array comma cut
+// before its value). JS asserts the exact lines.
+import "std/json";
+
+// Render Bytes on one line: printable ASCII as-is, whitespace and the
+// BOM's bytes as escapes, everything else as \xXX (so no case ever hides
+// behind an unprintable byte — the BOM riding a string shows as its
+// three UTF-8 bytes).
+fn show(b: Bytes) -> string {
+  let mut out = "";
+  for i in 0..b.len() {
+    let c = b[i];
+    if c >= 0x20 && c < 0x7F {
+      out = out + "${c as byte as char}";
+    } else {
+      if c == 0x0A {
+        out = out + "\\n";
+      } else {
+        if c == 0x09 {
+          out = out + "\\t";
+        } else {
+          if c == 0x0D {
+            out = out + "\\r";
+          } else {
+            let hi = c >> 4 & 0xF;
+            let lo = c & 0xF;
+            out = out + "\\x${hexDigit(hi)}${hexDigit(lo)}";
+          }
+        }
+      }
+    }
+  }
+  out
+}
+
+fn hexDigit(v: i32) -> string {
+  if v < 10 {
+    "${(0x30 + v) as byte as char}"
+  } else {
+    "${(0x61 + v - 10) as byte as char}"
+  }
+}
+
+// parse, serialize canonically through the byte shower; "ERR msg@pos" on
+// failure.
+fn canon(s: string) -> string {
+  let r = json.parse(s.intoBytes());
+  match r {
+    Ok(v) => {
+      let out = show(v.serialize());
+      out
+    },
+    Err(e) => {
+      let out = "ERR ${e.errMsg()}@${e.errPos()}";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // --- the whitespace law: the four RFC-8259 layout bytes between every
+  // token class. v4 in json_api pins the space; these rows hold tab, LF,
+  // CR and the CRLF pair to the same answers.
+  println("w1=${canon("{\t\"a\"\t:\t[1,\t2]\t}")}");
+  println("w2=${canon("{\n\"a\"\n:\n[1,\n2]\n}")}");
+  println("w3=${canon("{\r\"a\"\r:\r[1,\r2]\r}")}");
+  println("w4=${canon("{\r\n\"a\"\r\n:\r\n1\r\n}")}");
+  // All four kinds interleaved in one document — order and repetition
+  // are free.
+  println("w5=${canon(" [\r\t\n true ,\n\t false ] ")}");
+  // Whitespace between the value and the end: a scalar trailed by every
+  // kind (the tail walk skipWs rides).
+  println("w6=${canon("7 \t\r\n")}");
+  // A whitespace-only document: tab/newline/CR refuse where the space
+  // spelling e13 refuses — the empty input's law, not a special case.
+  println("w7=${canon("\t\r\n ")}");
+  // Whitespace inside the empty containers.
+  println("w8=${canon("[ \t\r\n ]")} w9=${canon("{ \t\r\n }")}");
+
+  // --- the BOM's four faces: U+FEFF is valid UTF-8 and >= 0x20, so it
+  // passes the document gates and hits the grammar where it stands (the
+  // unit takes raw bytes — no BOM skip, unlike csv and ini which skip
+  // one at the head; malformed_api's j5 pins the head refusal for the
+  // number spelling, these rows hold every position class).
+  // At the head: the value slot sees a character no value starts with.
+  println("b1=${canon("\u{feff}1")}");
+  // After a complete value: the trailing-garbage arm, at the BOM.
+  println("b2=${canon("1\u{feff}")}");
+  // Between tokens: the grammar slot's own refusal, at the BOM's position.
+  println("b3=${canon("[1,\u{feff}2]")}");
+  // Inside a string: data — the byte pass-through law (raw bytes >= 0x20
+  // ride unvalidated), so the BOM's three UTF-8 bytes round-trip.
+  println("b4=${canon("\"a\u{feff}b\"")}");
+
+  // --- the truncation classes: each open token stream cut exactly at the
+  // EOF, one row per refusal arm the positive driver's cut rows leave
+  // out. json_api's e-series pins `[1,2` (a value then EOF), `{"a":1`
+  // (a member then EOF) and the deep hostile rows pin the same arms at
+  // full depth; these are the arms between them.
+  // `{` then EOF: the key slot's EOF arm.
+  println("t1=${canon("{")}");
+  // The key's opening quote then EOF: the unterminated-string arm inside
+  // the key slot.
+  println("t2=${canon("{\"")}");
+  // A complete key then EOF: the colon arm.
+  println("t3=${canon("{\"a\"")}");
+  // A complete colon then EOF: the value slot's EOF arm at depth 1 (the
+  // deep hostile du3 rides the same arm at 10000).
+  println("t4=${canon("{\"a\":")}");
+  // A completed member, comma, then EOF: the next-key slot's EOF arm.
+  println("t5=${canon("{\"a\":1,")}");
+  // An array's comma then EOF: the value slot's EOF arm behind a comma
+  // (e16 pins the trailing comma WITH a closer; this is the cut spelling).
+  println("t6=${canon("[1,")}");
+  0
+}
