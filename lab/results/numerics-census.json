@@ -11,16 +11,16 @@
   "lab/results/kernelcons.json, lab/results/nnmig.json (the two divergent consumer records)"
  ],
  "date": "2027-01-02",
- "tree": "e661f89605031276433054adf6e38ff208abb58f",
+ "tree": "69b9e05566a8b00c56009b9cd630fb80ed3790e4",
  "machine": {
   "node": "v26.15.0",
   "platform": "darwin arm64",
   "cpus": 12,
   "cpu": "Apple M4 Pro"
  },
- "loadAverageAtStart": "4.29 12.37 11.23",
+ "loadAverageAtStart": "6.65 14.15 14.30",
  "method": "lab/numerics/numerics-run.mjs — the census: every row of the operation table (the whole public kernel + ndarray surface in the tree today, plus the FFT compute row) measured as: the library call under the default build (the accelerated arm), the SAME driver under features:[] (the SIMD-off twin; the arms are bit-identical by construction and the run proves it), the in-driver plain-loop twin of the same work, the hand-written JS TypedArray arm riding the same V8 rounds (fround at every f32 rounding step — the conservative exact spelling: it can only make the JS baseline harder to beat), and for the compute rows the Rust-to-wasm reference (its own module and flags under baselines.rust; both engines). One timed run = one main() call = the fixed fill + reps passes + one checksum line; the checksum is the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output, byte-identical across every arm, build and engine — and the cumulative rows (whose passes evolve their state across passes: the complex mac rows, the in-place decay, the defilter add) carry repsLocked so both engines' legs run the SAME rep count, the like-with-like clause the cross-engine law reads under. The threads-path rows take their own leg: each family's serial / shared copy-free / copying-pool triple (numeric-surface section 20) in one threads module over the shared arena — instantiated in-process against one shared WebAssembly.Memory with two worker threads, the arms riding the same interleaved calibrated rounds at one rep count, the checksums read from the region cells against the JS replica of the kernel's exact association and re-proven at the config's rep count; the copying fold's per-worker order is that leg's own stated checksum; the wasmtime leg cannot carry a shared memory (the engine matrix's threads row), so these rows' readings are V8-row facts and the entries say so. Sizes: the bulk shapes both engines (elementwise 4096; gemm 64^3; convolution 64^2; the FFT 4096 and 65536), the small/medium/tail sweep (8, 16, 64, 128, 1000, 2050, 4095) and the nonsquare/remainder shapes on the V8 leg for the family representatives (--sweep all widens to every row; the 2-D families' second bulk cube rides both engines); the threads rows ride their section 20 shapes on the V8 leg alone",
- "methodNote": "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved; a memory-bound row whose one pass moves a declared multiple of the size's bytes each way — the RGB plane pair's copyAt: 3, n pixels read and 3n bytes written — joins the copy measured at that width, the same take and protocols, so the baseline moves what the row moves); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree 0dfa63130d5ad4292dc6242f0c9b6c828d8b3de4 (the structured-SSA final pipeline — the record header's tree slot names the same commit mechanically and the release gate's freshness law reads it; the harness's own header strings are the only edits beside it, none of them pipeline source); the --rows merge form re-took the rows macIntoC64-f32, magnitudeC64-f32, copyC64-f32 in one window and merged them into this record in place — every other row, the copy references their joins read and the consumer section stay the base record's own, the header (date, tree, load average, machine, baselines) re-stamps from the merge take, and the contract regenerated over the whole record through the same derivation the full take runs; the lane-floorrows reconciliation (2027-01-02, on tree e661f89605031276433054adf6e38ff208abb58f) transplanted the four re-judged rows kernels/conv.convolveF64-f64, kernels/cmath.magnitudeC128-f64, lab/kernels.fft-f64, ndarray/numeric.sort-f64 from the lane-floorrows --rows merge take on tree 9524c860bf2b902895543d01499d271043dfb121 (the sort row under the re-spelled JS parity baseline the design record names — the hand-written merge sort) into this record in place and re-derived the whole contract through the same derivation the full take runs, under the reviewed floor laws (the acceleration bar is a number per compute-width family: f64 2.2x, the two-lane SIMD width plus the measured amortization band; f32-class 2.5x unchanged) and the reviewed classifier (a widened walk is not a refusal — the memoryBound refusal reads the speedup); the cmath f32 memory-bound pair stays the base record's coherent calm-window take (kernels/cmath.macIntoC64-f32's arms and its copy baseline from one window, its filing re-deriving under the reviewed predicate) — the lane-floorrows take's own macIntoC64 face (1.5707, its arms riding the prior take's copy wall) does not land; every other row, the copy references, the consumer section and the baselines stay the base record's own; the lane-floorrows reconciliation (2027-01-02, on tree e661f89605031276433054adf6e38ff208abb58f) transplanted the four re-judged rows kernels/conv.convolveF64-f64, kernels/cmath.magnitudeC128-f64, lab/kernels.fft-f64, ndarray/numeric.sort-f64 from the lane-floorrows --rows merge take on tree 9524c860bf2b902895543d01499d271043dfb121 (the sort row under the re-spelled JS parity baseline the design record names — the hand-written merge sort) into this record in place and re-derived the whole contract through the same derivation the full take runs, under the reviewed floor laws (the acceleration bar is a number per compute-width family: f64 2.2x, the two-lane SIMD width plus the measured amortization band; f32-class 2.5x unchanged) and the reviewed classifier (a widened walk is not a refusal — the memoryBound refusal reads the speedup); the cmath f32 memory-bound pair stays the base record's coherent calm-window take (kernels/cmath.macIntoC64-f32's arms and its copy baseline from one window, its filing re-deriving under the reviewed predicate) — the lane-floorrows take's own macIntoC64 face (1.5707, its arms riding the prior take's copy wall) does not land; every other row, the copy references, the consumer section and the baselines stay the base record's own",
+ "methodNote": "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved; a memory-bound row whose one pass moves a declared multiple of the size's bytes each way — the RGB plane pair's copyAt: 3, n pixels read and 3n bytes written — joins the copy measured at that width, the same take and protocols, so the baseline moves what the row moves); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree 69b9e05566a8b00c56009b9cd630fb80ed3790e4 (the structured-SSA final pipeline — the record header's tree slot names the same commit mechanically and the release gate's freshness law reads it; the harness's own header strings are the only edits beside it, none of them pipeline source); the --rows merge form re-took the rows convolveF64 in one window and merged them into this record in place — every other row, the copy references their joins read and the consumer section stay the base record's own, the header (date, tree, load average, machine, baselines) re-stamps from the merge take, and the contract regenerated over the whole record through the same derivation the full take runs",
  "laws": {
   "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
   "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
@@ -3441,21 +3441,21 @@
       "wasmtime": {
        "reps": 1000,
        "minMs": {
-        "kernels": 22.866,
-        "scalar": 48.792
+        "kernels": 21.255,
+        "scalar": 49.105
        },
        "rounds": [
         {
          "ms": {
-          "kernels": 23.0625,
-          "scalar": 48.791542
+          "kernels": 21.504959,
+          "scalar": 49.402417
          },
          "counted": true
         },
         {
          "ms": {
-          "scalar": 49.174833,
-          "kernels": 22.8665
+          "scalar": 49.104875,
+          "kernels": 21.255208
          },
          "counted": true
         }
@@ -3465,40 +3465,40 @@
      "reps": 50,
      "checksum": "ck=77194512362897408",
      "minMs": {
-      "kernels": 1.2218,
-      "scalar": 2.5321,
-      "plain": 7.0155,
-      "js": 4.074
+      "kernels": 1.0597,
+      "scalar": 2.5593,
+      "plain": 7.1811,
+      "js": 4.218
      },
      "rounds": [
       {
        "ms": {
-        "scalar": 2.538250000000062,
-        "plain": 7.266458000000057,
-        "js": 4.073957999999948,
-        "kernels": 1.2217500000001564
+        "scalar": 2.7371669999999995,
+        "plain": 7.26883399999997,
+        "js": 4.5977080000000115,
+        "kernels": 1.0596669999999904
        },
-       "cal": 0.954,
+       "cal": 0.998,
        "counted": true
       },
       {
        "ms": {
-        "plain": 7.032000000000153,
-        "js": 4.215125000000171,
-        "kernels": 1.2338340000001153,
-        "scalar": 2.532083000000057
+        "plain": 7.26095799999996,
+        "js": 4.545624999999973,
+        "kernels": 1.1321669999999813,
+        "scalar": 2.559333000000038
        },
-       "cal": 0.932,
+       "cal": 0.997,
        "counted": true
       },
       {
        "ms": {
-        "js": 5.3444580000000315,
-        "kernels": 1.2648749999998472,
-        "scalar": 2.5598339999996824,
-        "plain": 7.015457999999853
+        "js": 4.218000000000075,
+        "kernels": 1.1124999999999545,
+        "scalar": 2.6423340000000053,
+        "plain": 7.1811250000000655
        },
-       "cal": 0.968,
+       "cal": 0.993,
        "counted": true
       }
      ],
@@ -3506,17 +3506,17 @@
      "attempts": 3,
      "calibrationRatios": [
       {
-       "ratio": 0.954,
+       "ratio": 0.998,
        "verdict": "healthy",
        "counted": true
       },
       {
-       "ratio": 0.932,
+       "ratio": 0.997,
        "verdict": "healthy",
        "counted": true
       },
       {
-       "ratio": 0.968,
+       "ratio": 0.993,
        "verdict": "healthy",
        "counted": true
       }
@@ -72600,7 +72600,7 @@
     "op": "convolveF64",
     "dtype": "f64",
     "class": "Accelerated",
-    "verdict": "promise-miss",
+    "verdict": "promise-holds",
     "floors": {
      "parity:v8:n=4096": {
       "value": 1.1,
@@ -72608,7 +72608,7 @@
       "floor": "parity",
       "engine": "v8",
       "sizeKey": "n=4096",
-      "ratio": 0.6215,
+      "ratio": 0.6068,
       "verdict": "holds"
      },
      "acceleration:v8:n=4096": {
@@ -72617,12 +72617,9 @@
       "floor": "acceleration",
       "engine": "v8",
       "sizeKey": "n=4096",
-      "ratio": 2.0724,
-      "verdict": "miss",
-      "higherIsBetter": true,
-      "gaps": [
-       "widened-below-bar"
-      ]
+      "ratio": 2.4151,
+      "verdict": "holds",
+      "higherIsBetter": true
      },
      "acceleration:wasmtime:n=4096": {
       "value": 2.2,
@@ -72630,12 +72627,9 @@
       "floor": "acceleration",
       "engine": "wasmtime",
       "sizeKey": "n=4096",
-      "ratio": 2.1338,
-      "verdict": "miss",
-      "higherIsBetter": true,
-      "gaps": [
-       "wrapper-chain"
-      ]
+      "ratio": 2.3103,
+      "verdict": "holds",
+      "higherIsBetter": true
      }
     }
    },
@@ -78515,7 +78509,6 @@
     "kernels/bytes.copyInto-byte:smallArray:v8:n=8",
     "kernels/bytes.addInto-byte:smallArray:v8:n=8",
     "kernels/gemm.matmulIntoF32-f32:smallArray:v8:m=8,k=8,n=8",
-    "kernels/conv.convolveF64-f64:acceleration:wasmtime:n=4096",
     "kernels/cmath.macIntoC64-f32:memoryBound:wasmtime:n=4096",
     "kernels/convert.f16ToF32-f32:storageConversion:wasmtime:n=4096",
     "kernels/convert.f32ToF16-f16:storageConversion:wasmtime:n=4096",
@@ -78538,7 +78531,6 @@
     "kernels/intvector.addInto-i32:smallArray:v8:n=8"
    ],
    "widened-below-bar": [
-    "kernels/conv.convolveF64-f64:acceleration:v8:n=4096",
     "lab/kernels.fft-f64:acceleration:v8:points=4096",
     "lab/kernels.fft-f64:acceleration:v8:points=65536"
    ]
