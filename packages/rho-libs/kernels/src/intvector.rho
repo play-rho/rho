@@ -300,8 +300,44 @@ pub fn addInto(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> Result[unit
   if out.len() < n {
     return Err(vector.KerErr.BufferTooSmall(n, out.len()));
   }
-  addCore(out, a, b);
+  if n == 8 {
+    // The small-array selection: the eight cells answer through the tiny
+    // arm below — two direct lane adds, no loop machinery. The checks
+    // above proved the eight cells exist in all three arrays, so every
+    // unchecked window is provably in bounds; the per-cell chain is the
+    // same exact i32 addition in the order the generic walk runs, so the
+    // cells are the generic arm's exactly. The tiny arm's body stays
+    // inside the inline pass's entry budget, so the selection folds into
+    // the caller as one moved-argument chain — the measured cheapest of
+    // the shapes (the ladder lives in lab/smallarray-decompose.mjs).
+    addTiny8(out, a, b);
+  } else {
+    addCore(out, a, b);
+  }
   Ok(())
+}
+
+// The small-array arm behind `addInto`'s size selection (the selection's
+// comment above spells the shape law).
+#[cfg(simd)]
+fn addTiny8(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> unit {
+  out.storeI32x4Unchecked(0, a.loadI32x4Unchecked(0) + b.loadI32x4Unchecked(0));
+  out.storeI32x4Unchecked(4, a.loadI32x4Unchecked(4) + b.loadI32x4Unchecked(4));
+}
+
+// The baseline arm of the small-array pair (see the core-arm comment):
+// under a build whose features list omits `simd` the tiny selection
+// answers with the same eight direct scalar adds.
+#[cfg(not(simd))]
+fn addTiny8(mut out: Array[i32], a: Array[i32], b: Array[i32]) -> unit {
+  out[0] = a[0] + b[0];
+  out[1] = a[1] + b[1];
+  out[2] = a[2] + b[2];
+  out[3] = a[3] + b[3];
+  out[4] = a[4] + b[4];
+  out[5] = a[5] + b[5];
+  out[6] = a[6] + b[6];
+  out[7] = a[7] + b[7];
 }
 
 // The two arms behind `addInto` (the core-arm comment above): the window

@@ -761,8 +761,43 @@ pub fn matmulIntoF32(
   if k == 0 {
     return Ok(());
   }
+  if m <= 8 && k <= 8 && n <= 8 {
+    // The small-array selection: the plain i-k-j walk, one IEEE multiply
+    // and one IEEE add per term in k-ascending order — the exact chain
+    // the tile walk lands per cell through its lanes. At the smallest
+    // cube the tile machinery (the column tiling, the per-tile
+    // accumulator resets, the quad splits, the remainder walks) costs
+    // more than the product itself, so the whole-product spelling runs
+    // instead; the tiles above this size keep the register walk.
+    matmulTinyF32(out, a, b, m, k, n);
+    return Ok(());
+  }
   matmulF32Core(out, a, b, m, k, n);
   Ok(())
+}
+
+// The small-array arm behind `matmulIntoF32`'s size selection: the plain
+// i-k-j walk over the caller's zero-filled output (the same walk the
+// scalar baseline arm spells, and the SIMD tile walk's exact per-cell
+// chain), no tile machinery.
+fn matmulTinyF32(mut out: Array[f32], a: Array[f32], b: Array[f32], m: i32, k: i32, n: i32) -> unit {
+  let mut i = 0;
+  while i < m {
+    let aBase = i * k;
+    let oBase = i * n;
+    let mut p = 0;
+    while p < k {
+      let v = a[aBase + p];
+      let bBase = p * n;
+      let mut j = 0;
+      while j < n {
+        out[oBase + j] = out[oBase + j] + v * b[bBase + j];
+        j += 1;
+      }
+      p += 1;
+    }
+    i += 1;
+  }
 }
 
 /// The f32 twin of matmul: a fresh `m x n` row-major product of `a` (m x

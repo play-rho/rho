@@ -272,8 +272,38 @@ pub fn copyInto(mut dst: Array[f64], src: Array[f64]) -> Result[unit, KerErr] {
   if dst.len() < n {
     return Err(KerErr.BufferTooSmall(n, dst.len()));
   }
-  copyCore(dst, src);
+  if n == 8 {
+    copyTiny8(dst, src);
+  } else {
+    copyCore(dst, src);
+  }
   Ok(())
+}
+
+// The small-array arm behind `copyInto`'s size selection (the same law
+// `addTiny8`'s comment spells): eight cells ride four direct lane copies,
+// no loop machinery. The wrapper's check proved the eight cells exist in
+// both arrays, so the unchecked windows are provably in bounds.
+#[cfg(simd)]
+fn copyTiny8(mut dst: Array[f64], src: Array[f64]) -> unit {
+  dst.storeF64x2Unchecked(0, src.loadF64x2Unchecked(0));
+  dst.storeF64x2Unchecked(2, src.loadF64x2Unchecked(2));
+  dst.storeF64x2Unchecked(4, src.loadF64x2Unchecked(4));
+  dst.storeF64x2Unchecked(6, src.loadF64x2Unchecked(6));
+}
+
+// The baseline arm of the small-array pair: the same eight cells moved by
+// the scalar walk, spelled out.
+#[cfg(not(simd))]
+fn copyTiny8(mut dst: Array[f64], src: Array[f64]) -> unit {
+  dst[0] = src[0];
+  dst[1] = src[1];
+  dst[2] = src[2];
+  dst[3] = src[3];
+  dst[4] = src[4];
+  dst[5] = src[5];
+  dst[6] = src[6];
+  dst[7] = src[7];
 }
 
 // The two arms behind `copyInto` (the core-arm comment above): the window
@@ -617,8 +647,45 @@ pub fn axpyInto(
   if out.len() < n {
     return Err(KerErr.BufferTooSmall(n, out.len()));
   }
-  axpyCore(out, alpha, x, y);
+  if n == 8 {
+    // The small-array selection (the same law `addInto`'s comment spells):
+    // eight cells through the tiny arm — four direct lane steps, no loop
+    // machinery; the lane multiply lands, then the lane add, one IEEE
+    // round each, the generic walk's exact chain per cell. The arm's body
+    // rides above the inline pass's entry budget with its windows spelled
+    // in, so it stays the one real call at this size — the measured
+    // cheapest of this signature's shapes (the folded layers price
+    // higher; the ladder lives in lab/smallarray-decompose.mjs).
+    axpyTiny8(out, alpha, x, y);
+  } else {
+    axpyCore(out, alpha, x, y);
+  }
   Ok(())
+}
+
+// The small-array arm behind `axpyInto`'s size selection (the selection's
+// comment above spells the shape law).
+#[cfg(simd)]
+fn axpyTiny8(mut out: Array[f64], alpha: f64, x: Array[f64], y: Array[f64]) -> unit {
+  let av = F64x2.splat(alpha);
+  out.storeF64x2Unchecked(0, av * x.loadF64x2Unchecked(0) + y.loadF64x2Unchecked(0));
+  out.storeF64x2Unchecked(2, av * x.loadF64x2Unchecked(2) + y.loadF64x2Unchecked(2));
+  out.storeF64x2Unchecked(4, av * x.loadF64x2Unchecked(4) + y.loadF64x2Unchecked(4));
+  out.storeF64x2Unchecked(6, av * x.loadF64x2Unchecked(6) + y.loadF64x2Unchecked(6));
+}
+
+// The baseline arm of the small-array pair: one multiply then one add per
+// cell, spelled out.
+#[cfg(not(simd))]
+fn axpyTiny8(mut out: Array[f64], alpha: f64, x: Array[f64], y: Array[f64]) -> unit {
+  out[0] = alpha * x[0] + y[0];
+  out[1] = alpha * x[1] + y[1];
+  out[2] = alpha * x[2] + y[2];
+  out[3] = alpha * x[3] + y[3];
+  out[4] = alpha * x[4] + y[4];
+  out[5] = alpha * x[5] + y[5];
+  out[6] = alpha * x[6] + y[6];
+  out[7] = alpha * x[7] + y[7];
 }
 
 // The two arms behind `axpyInto` (the core-arm comment above): the fused
@@ -715,8 +782,50 @@ pub fn addInto(mut out: Array[f64], a: Array[f64], b: Array[f64]) -> Result[unit
   if out.len() < n {
     return Err(KerErr.BufferTooSmall(n, out.len()));
   }
-  addCore(out, a, b);
+  if n == 8 {
+    // The small-array selection: the eight cells answer through the tiny
+    // arm below — four direct lane adds, no loop machinery. The checks
+    // above proved the eight cells exist in all three arrays, so every
+    // unchecked window is provably in bounds; the per-cell chain is the
+    // same one IEEE add per cell in the order the generic walk runs, so
+    // the bits are the generic arm's exactly. The shape is the measured
+    // cheapest of the ladder (lab/smallarray-decompose.mjs): the tiny
+    // arm's body stays inside the inline pass's entry budget, so the
+    // selection folds into the caller as two moved-argument chains —
+    // fewer folded layers price lower (the 4-region spellings read ~17ns
+    // per pass, the single-real-call ~12, this ~10); the windows stay
+    // out of the wrapper's own body, whose folded-into-the-caller shape
+    // would add a third chain.
+    addTiny8(out, a, b);
+  } else {
+    addCore(out, a, b);
+  }
   Ok(())
+}
+
+// The small-array arm behind `addInto`'s size selection (the selection's
+// comment above spells the shape law).
+#[cfg(simd)]
+fn addTiny8(mut out: Array[f64], a: Array[f64], b: Array[f64]) -> unit {
+  out.storeF64x2Unchecked(0, a.loadF64x2Unchecked(0) + b.loadF64x2Unchecked(0));
+  out.storeF64x2Unchecked(2, a.loadF64x2Unchecked(2) + b.loadF64x2Unchecked(2));
+  out.storeF64x2Unchecked(4, a.loadF64x2Unchecked(4) + b.loadF64x2Unchecked(4));
+  out.storeF64x2Unchecked(6, a.loadF64x2Unchecked(6) + b.loadF64x2Unchecked(6));
+}
+
+// The baseline arm of the small-array pair (see the core-arm comment):
+// under a build whose features list omits `simd` the tiny selection
+// answers with the same eight direct scalar adds.
+#[cfg(not(simd))]
+fn addTiny8(mut out: Array[f64], a: Array[f64], b: Array[f64]) -> unit {
+  out[0] = a[0] + b[0];
+  out[1] = a[1] + b[1];
+  out[2] = a[2] + b[2];
+  out[3] = a[3] + b[3];
+  out[4] = a[4] + b[4];
+  out[5] = a[5] + b[5];
+  out[6] = a[6] + b[6];
+  out[7] = a[7] + b[7];
 }
 
 // The two arms behind `addInto` (the core-arm comment above): the window
