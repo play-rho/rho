@@ -1431,3 +1431,154 @@ describe("inline enums: the guarded group array's disposal law", () => {
     assert.equal(valueStruct.ok, true, JSON.stringify(valueStruct.diagnostics));
   });
 });
+
+// ---------------------------------------------------------------------------
+// DIAGNOSTIC (temporary, CI triage only): the same five guarded faces with
+// per-arm return codes, so a hosted-x64 one-short answer names its arm.
+// ---------------------------------------------------------------------------
+
+describe("inline enums: DIAGNOSTIC per-arm codes", () => {
+  async function expectZero(source: string): Promise<void> {
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    const value = (instance.exports["main"] as () => number | bigint)();
+    const live = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(
+      value,
+      0,
+      `arm ${value}: ${{
+        11: "f64 +1.5 bits", 12: "f64 -1.5 bits", 13: "f64 +0.0 bits", 14: "f64 -0.0 bits",
+        15: "f64 +inf bits", 16: "f64 -inf bits", 17: "f64 NaN bits", 18: "f64 string",
+        21: "f64 arr +1.5", 22: "f64 arr -0.0", 23: "f64 arr NaN", 24: "f64 arr string",
+        31: "f32 +1.5", 32: "f32 -2.25 value", 33: "f32 +0.0", 34: "f32 -0.0", 35: "f32 +inf",
+        36: "f32 -inf", 37: "f32 NaN", 38: "f32 subnormal+1e-45", 39: "f32 -subnormal",
+        40: "f32 string",
+        41: "f32o +1.5", 42: "f32o -2.25", 43: "f32o +0.0", 44: "f32o -0.0", 45: "f32o +inf",
+        46: "f32o -inf", 47: "f32o NaN", 48: "f32o subnormal", 49: "f32o -subnormal",
+        50: "f32o string",
+        51: "f32 arr +1.5", 52: "f32 arr -0.0", 53: "f32 arr NaN", 54: "f32 arr string",
+      }[Number(value)] ?? "unknown arm"} — live objects ${live}`,
+    );
+    assert.equal(live, 0, "program must end with zero live objects");
+  }
+
+  it("f64 scalar per-arm codes", async () => {
+    await expectZero(`
+      enum Hold { Wide(f64), Tagged(string) }
+      fn main() -> i32 {
+        let a = Hold.Wide(1.5);
+        match a { Hold.Wide(v) => { if v.toBits() != 4609434218613702656 { return 11; } }, Hold.Tagged(s) => {} }
+        let b = Hold.Wide(-1.5);
+        match b { Hold.Wide(v) => { if v.toBits() != -4613937818241073152 { return 12; } }, Hold.Tagged(s) => {} }
+        let c = Hold.Wide(0.0);
+        match c { Hold.Wide(v) => { if v.toBits() != 0 { return 13; } }, Hold.Tagged(s) => {} }
+        let d = Hold.Wide(-0.0);
+        match d { Hold.Wide(v) => { if v.toBits() != -9223372036854775808 { return 14; } }, Hold.Tagged(s) => {} }
+        let e = Hold.Wide(1.0 / 0.0);
+        match e { Hold.Wide(v) => { if v.toBits() != 9218868437227405312 { return 15; } }, Hold.Tagged(s) => {} }
+        let f = Hold.Wide(-1.0 / 0.0);
+        match f { Hold.Wide(v) => { if v.toBits() != -4503599627370496 { return 16; } }, Hold.Tagged(s) => {} }
+        let g = Hold.Wide(0.0 / 0.0);
+        match g { Hold.Wide(v) => { if v.toBits() != 9221120237041090560 { return 17; } }, Hold.Tagged(s) => {} }
+        let t = Hold.Tagged("guard");
+        match t { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s != "guard" { return 18; } } }
+        return 0;
+      }
+    `);
+  });
+
+  it("f64 array per-arm codes", async () => {
+    await expectZero(`
+      enum Hold { Wide(f64), Tagged(string) }
+      fn main() -> i32 {
+        let mut arr: Array[Hold] = Array.new();
+        arr.push(Hold.Wide(1.5));
+        arr.push(Hold.Wide(-0.0));
+        arr.push(Hold.Wide(0.0 / 0.0));
+        arr.push(Hold.Tagged("kept"));
+        match arr[0] { Hold.Wide(v) => { if v.toBits() != 4609434218613702656 { return 21; } }, Hold.Tagged(s) => {} }
+        match arr[1] { Hold.Wide(v) => { if v.toBits() != -9223372036854775808 { return 22; } }, Hold.Tagged(s) => {} }
+        match arr[2] { Hold.Wide(v) => { if v.toBits() != 9221120237041090560 { return 23; } }, Hold.Tagged(s) => {} }
+        match arr[3] { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s != "kept" { return 24; } } }
+        return 0;
+      }
+    `);
+  });
+
+  it("f32 wide-first per-arm codes", async () => {
+    await expectZero(`
+      enum Hold { Wide(f32), Tagged(string) }
+      fn main() -> i32 {
+        let a = Hold.Wide(1.5);
+        match a { Hold.Wide(v) => { if v.toBits() != 1069547520 { return 31; } }, Hold.Tagged(s) => {} }
+        let b = Hold.Wide(-2.25);
+        match b { Hold.Wide(v) => { if v != -2.25 { return 32; } }, Hold.Tagged(s) => {} }
+        let c = Hold.Wide(0.0);
+        match c { Hold.Wide(v) => { if v.toBits() != 0 { return 33; } }, Hold.Tagged(s) => {} }
+        let d = Hold.Wide(-0.0);
+        match d { Hold.Wide(v) => { if v.toBits() != -2147483648 { return 34; } }, Hold.Tagged(s) => {} }
+        let e = Hold.Wide(1.0 / 0.0);
+        match e { Hold.Wide(v) => { if v.toBits() != 2139095040 { return 35; } }, Hold.Tagged(s) => {} }
+        let f = Hold.Wide(-1.0 / 0.0);
+        match f { Hold.Wide(v) => { if v.toBits() != -8388608 { return 36; } }, Hold.Tagged(s) => {} }
+        let g = Hold.Wide(0.0 / 0.0);
+        match g { Hold.Wide(v) => { if v.toBits() != 2143289344 { return 37; } }, Hold.Tagged(s) => {} }
+        let h = Hold.Wide(1.0e-45);
+        match h { Hold.Wide(v) => { if v.toBits() != 1 { return 38; } }, Hold.Tagged(s) => {} }
+        let i = Hold.Wide(-1.0e-45);
+        match i { Hold.Wide(v) => { if v.toBits() != -2147483647 { return 39; } }, Hold.Tagged(s) => {} }
+        let t = Hold.Tagged("guard");
+        match t { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s != "guard" { return 40; } } }
+        return 0;
+      }
+    `);
+  });
+
+  it("f32 tagged-first per-arm codes", async () => {
+    await expectZero(`
+      enum Hold { Tagged(string), Wide(f32) }
+      fn main() -> i32 {
+        let a = Hold.Wide(1.5);
+        match a { Hold.Wide(v) => { if v.toBits() != 1069547520 { return 41; } }, Hold.Tagged(s) => {} }
+        let b = Hold.Wide(-2.25);
+        match b { Hold.Wide(v) => { if v != -2.25 { return 42; } }, Hold.Tagged(s) => {} }
+        let c = Hold.Wide(0.0);
+        match c { Hold.Wide(v) => { if v.toBits() != 0 { return 43; } }, Hold.Tagged(s) => {} }
+        let d = Hold.Wide(-0.0);
+        match d { Hold.Wide(v) => { if v.toBits() != -2147483648 { return 44; } }, Hold.Tagged(s) => {} }
+        let e = Hold.Wide(1.0 / 0.0);
+        match e { Hold.Wide(v) => { if v.toBits() != 2139095040 { return 45; } }, Hold.Tagged(s) => {} }
+        let f = Hold.Wide(-1.0 / 0.0);
+        match f { Hold.Wide(v) => { if v.toBits() != -8388608 { return 46; } }, Hold.Tagged(s) => {} }
+        let g = Hold.Wide(0.0 / 0.0);
+        match g { Hold.Wide(v) => { if v.toBits() != 2143289344 { return 47; } }, Hold.Tagged(s) => {} }
+        let h = Hold.Wide(1.0e-45);
+        match h { Hold.Wide(v) => { if v.toBits() != 1 { return 48; } }, Hold.Tagged(s) => {} }
+        let i = Hold.Wide(-1.0e-45);
+        match i { Hold.Wide(v) => { if v.toBits() != -2147483647 { return 49; } }, Hold.Tagged(s) => {} }
+        let t = Hold.Tagged("guard");
+        match t { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s != "guard" { return 50; } } }
+        return 0;
+      }
+    `);
+  });
+
+  it("f32 array per-arm codes", async () => {
+    await expectZero(`
+      enum Hold { Wide(f32), Tagged(string) }
+      fn main() -> i32 {
+        let mut arr: Array[Hold] = Array.new();
+        arr.push(Hold.Wide(1.5));
+        arr.push(Hold.Wide(-0.0));
+        arr.push(Hold.Wide(0.0 / 0.0));
+        arr.push(Hold.Tagged("kept"));
+        match arr[0] { Hold.Wide(v) => { if v.toBits() != 1069547520 { return 51; } }, Hold.Tagged(s) => {} }
+        match arr[1] { Hold.Wide(v) => { if v.toBits() != -2147483648 { return 52; } }, Hold.Tagged(s) => {} }
+        match arr[2] { Hold.Wide(v) => { if v.toBits() != 2143289344 { return 53; } }, Hold.Tagged(s) => {} }
+        match arr[3] { Hold.Wide(v) => {}, Hold.Tagged(s) => { if s != "kept" { return 54; } } }
+        return 0;
+      }
+    `);
+  });
+});
