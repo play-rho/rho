@@ -132,6 +132,7 @@ describe("publish gate", () => {
         "rho-libs/kernels",
         "rho-libs/ndarray",
         "rho-libs/nn",
+        "rho-libs/tensors",
         "rho-libs/web",
         "rho-libs/xml",
         "runtime",

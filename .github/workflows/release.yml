@@ -37,6 +37,7 @@
 #         packages/rho-libs/web/package.json, packages/rho-libs/nn/package.json,
 #         packages/rho-libs/kernels/package.json,
 #         packages/rho-libs/ndarray/package.json,
+#         packages/rho-libs/tensors/package.json,
 #         packages/vscode/package.json, packages/site/package.json,
 #         packages/realhw/package.json — the
 #         same set tools/versions.test.mjs pins
@@ -87,16 +88,17 @@
 #     and no credentials — the install smoke then verifies the packed
 #     tarballs instead of the registry, and no GitHub Release is created.
 #
-#  The twenty-five public packages (@play-rho/compiler, @play-rho/runtime,
+#  The twenty-six public packages (@play-rho/compiler, @play-rho/runtime,
 #  @play-rho/resolver, @play-rho/cli,
 #  @play-rho/std, @rho-libs/collections, @rho-libs/binary,
 #  @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini,
 #  @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web,
-#  @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray, @play-rho/lsp,
+#  @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray,
+#  @rho-libs/tensors, @play-rho/lsp,
 #  @play-rho/playground,
 #  @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin,
 #  @play-rho/webpack-plugin, @play-rho/prettier-plugin-rho — the same
-#  twenty-five tools/publish.test.mjs packs and audits; the lists are
+#  twenty-six tools/publish.test.mjs packs and audits; the lists are
 #  pinned to tools/public-packages.mjs by tools/release-workflow.test.mjs)
 #  all publish through tools/publish-packages.mjs, which reads the one
 #  catalog — this workflow carries no copy of the list.
@@ -357,7 +359,7 @@ jobs:
             import { readFileSync } from "node:fs";
             const tag = process.env.EXPECTED;
             const problems = [];
-            for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "rho-libs/collections", "rho-libs/binary", "rho-libs/crypto", "rho-libs/decimal", "rho-libs/csv", "rho-libs/ini", "rho-libs/xml", "rho-libs/graphics", "rho-libs/audio", "rho-libs/web", "rho-libs/nn", "rho-libs/kernels", "rho-libs/ndarray", "vscode", "site", "realhw"]) {
+            for (const pkg of ["compiler", "runtime", "resolver", "core", "cli", "lsp", "playground", "prettier-plugin-rho", "vite-plugin", "register", "esbuild-plugin", "webpack-plugin", "std", "rho-libs/collections", "rho-libs/binary", "rho-libs/crypto", "rho-libs/decimal", "rho-libs/csv", "rho-libs/ini", "rho-libs/xml", "rho-libs/graphics", "rho-libs/audio", "rho-libs/web", "rho-libs/nn", "rho-libs/kernels", "rho-libs/ndarray", "rho-libs/tensors", "vscode", "site", "realhw"]) {
               const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
               if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
             }
@@ -484,4 +486,4 @@ jobs:
         run: |
           gh release create "$TAG" release-artifacts/* \
             --title "rho $TAG" \
-            --notes "Published to npm: @play-rho/compiler, @play-rho/runtime, @play-rho/resolver, @play-rho/cli, @play-rho/std, @rho-libs/collections, @rho-libs/binary, @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini, @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web, @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray, @play-rho/lsp, @play-rho/playground, @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin, @play-rho/webpack-plugin and @play-rho/prettier-plugin-rho. The editor extension is the .vsix; see the README for installing it."
+            --notes "Published to npm: @play-rho/compiler, @play-rho/runtime, @play-rho/resolver, @play-rho/cli, @play-rho/std, @rho-libs/collections, @rho-libs/binary, @rho-libs/crypto, @rho-libs/decimal, @rho-libs/csv, @rho-libs/ini, @rho-libs/xml, @rho-libs/graphics, @rho-libs/audio, @rho-libs/web, @rho-libs/nn, @rho-libs/kernels, @rho-libs/ndarray, @rho-libs/tensors, @play-rho/lsp, @play-rho/playground, @play-rho/vite-plugin, @play-rho/register, @play-rho/esbuild-plugin, @play-rho/webpack-plugin and @play-rho/prettier-plugin-rho. The editor extension is the .vsix; see the README for installing it."
