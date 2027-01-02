@@ -23,6 +23,8 @@
  *    sides.
  * 7. The source map: off is the plain shape, the default emits the
  *    `<module>.wasm.map` side file the module's own section names.
+ * 8. A trapping module's release glue names the .rho frames through the
+ *    emitted map's offset table.
  */
 
 import { describe, it } from "node:test";
@@ -522,6 +524,94 @@ describe("@play-rho/webpack-plugin", () => {
         Array.isArray(map.sources) && map.sources.some((s) => String(s).includes("ok.rho")),
         `the map names its .rho source: ${JSON.stringify(map.sources)}`,
       );
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("a trapping module's release glue names the .rho frames through the emitted map's offset table", async () => {
+    // The release shape is where the offset table is the trap path's only
+    // renderer (webpack "none" keys release — no debug carry rides the
+    // glue): the compile embeds the table into the generated module, the
+    // module's sourceMappingURL section names the side file, and the
+    // plugin's processAssets pass emits that file into the bundle's output.
+    const out = outDir("trap");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "trap.rho"),
+        [
+          "fn boom(xs: Array[i32], n: i32) -> i32 {",
+          "  if n == 0 {",
+          "    return xs[3];",
+          "  }",
+          "  let v = boom(xs, n - 1);",
+          "  return v + 1;",
+          "}",
+          "",
+          "pub fn go() -> i32 {",
+          "  let xs = Array.new[i32]();",
+          "  boom(xs, 2)",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "app.mjs"),
+        [
+          'import { go } from "./trap.rho";',
+          "try {",
+          "  go();",
+          '  console.log("no-trap");',
+          "} catch (err) {",
+          '  console.log("name=" + err.name);',
+          '  console.log("message=" + err.message);',
+          '  for (const line of String(err.stack ?? "").split("\\n")) {',
+          '    if (line.includes("trap.rho")) console.log("frame " + line.trim());',
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const outfile = join(out, "app.mjs");
+      const json = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.deepEqual(json.errors, [], `the build failed:\n${json.errors.map((e) => e.message).join("\n")}`);
+
+      // The module itself carries the section; the emitted asset is the
+      // exact file it names.
+      const bundle = readFileSync(outfile, "utf8");
+      const base64 = bundle.match(/__fromBase64\("([A-Za-z0-9+/=]+)"\)/);
+      assert.ok(base64, "the glue embeds the compiled module as base64");
+      const wasmBytes = Buffer.from(base64[1], "base64");
+      assert.equal(wasmBytes.readUInt32LE(0), 0x6d736100, "the embedded bytes are the wasm module");
+      assert.equal(sourceMappingURLSection(wasmBytes), "trap.wasm.map", "the section names the emitted map");
+      const mapPath = join(out, "trap.wasm.map");
+      assert.ok(existsSync(mapPath), "the plugin emitted the map asset the section names");
+
+      // The emitted map reads through the runtime's independent decoder:
+      // the frame table is sorted and every row's source index is in range.
+      const { parseWasmSourceMap } = await import("../../runtime/dist/index.js");
+      const table = parseWasmSourceMap(readFileSync(mapPath, "utf8"));
+      assert.ok(table.frames.length > 0, `the map decodes to a frame table (${table.frames.length} rows)`);
+      let prevOffset = -1;
+      for (const row of table.frames) {
+        const offset = Array.isArray(row) ? row[0] : row.offset;
+        const source = Array.isArray(row) ? row[1] : row.source;
+        assert.ok(offset > prevOffset, "the rows are in offset order");
+        assert.ok(source >= 0 && source < table.sources.length, "every source index is in range");
+        prevOffset = offset;
+      }
+
+      // The release glue's trap path: the embedded table translates the
+      // engine's offsets into the .rho frames the stack names — the same
+      // rendering the vite browser leg reads out of a real DevTools pause.
+      const run = runBundle(outfile);
+      assert.equal(run.status, 0, `the bundle failed:\n${run.stderr || run.stdout}`);
+      assert.match(run.stdout, /name=RhoError/, "the release glue rethrows the source map's error class");
+      assert.match(run.stdout, /message=index 3 out of bounds \(length 0\)/, "the trap record's kind words");
+      assert.match(run.stdout, /frame at boom .*trap\.rho:3:12/, "the trapping frame names the .rho line:col");
+      assert.match(run.stdout, /frame at go .*trap\.rho:11:3/, "the entry frame names the call's line:col");
     } finally {
       rmSync(out, { recursive: true, force: true, maxRetries: 5 });
     }
