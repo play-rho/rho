@@ -148,19 +148,15 @@ fn readEscape(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] {
   }
   let c = pat[pos + 1];
   let v = c as i32;
-  if v >= 0x30 && v <= 0x39 {
-    if v == 0x30 {
-      return Ok((EscOut.Ch('\0'), pos + 2));
-    }
-    return Err(
+  match v {
+    0x30 => Ok((EscOut.Ch('\0'), pos + 2)),
+    0x31..=0x39 => Err(
       failErr(
         "backreferences are not supported: the engine is a linear-time NFA (no backtracking)",
         pos,
       ),
-    );
-  }
-  if v >= 0x41 && v <= 0x5A || v >= 0x61 && v <= 0x7A {
-    match c {
+    ),
+    0x41..=0x5A | 0x61..=0x7A => match c {
       'd' => Ok((EscOut.Ranges(DIGIT_RANGES), pos + 2)),
       'D' => Ok((EscOut.Ranges(DIGIT_COMPLEMENT), pos + 2)),
       'w' => Ok((EscOut.Ranges(WORD_RANGES), pos + 2)),
@@ -181,15 +177,13 @@ fn readEscape(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] {
         let msg = "unknown escape '${c}'";
         Err(failErr(msg, pos))
       },
-    }
-  } else {
+    },
     // ASCII punctuation escapes to its literal; anything else (a
     // non-ASCII character after the backslash) is refused too.
-    if v >= 0x21 && v <= 0x7E {
-      Ok((EscOut.Ch(c), pos + 2))
-    } else {
+    0x21..=0x7E => Ok((EscOut.Ch(c), pos + 2)),
+    _ => {
       let msg = "unknown escape '${c}'";
       Err(failErr(msg, pos))
-    }
+    },
   }
 }
