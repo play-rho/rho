@@ -36,7 +36,9 @@ registerHooks({
  * `main`. Dispose answers only the spare slot — a run still in flight
  * settles normally and its worker re-parks — and `kill` is idempotent on an
  * already-stopped worker: the second call finds it stopped, changes
- * nothing, throws nothing.
+ * nothing, throws nothing. The interop boundary call rides the same pool
+ * under the same law, with its own four faces: the clean recycle, the call
+ * ceiling, a spawn that cannot start, and a script that fails to load.
  */
 
 /** The fake Worker: records the post, answers through test-driven events. */
@@ -536,6 +538,63 @@ describe("the interop boundary call through the pool", () => {
       } finally {
         clock.restore();
       }
+    });
+  });
+
+  it("a spawn that cannot start the boundary worker refuses by its own name, and the pool stays alive", async () => {
+    const { callInWorker } = await import("../src/assets/interop.ts");
+    await withFakeWorker(async () => {
+      // The worker global present but every spawn throwing (a hostile
+      // embedder, a policy block): the pool's acquire answers undefined and
+      // the call refuses by name — the page shows the words, the program
+      // never runs in place.
+      const real = globalThis.Worker;
+      globalThis.Worker = class {
+        constructor() {
+          throw new Error("spawn refused");
+        }
+      };
+      let result;
+      try {
+        const call = { name: "add", params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }], args: [6, 7] };
+        result = await callInWorker(WASM, call, "pub fn add(a: i32, b: i32) -> i32 { a + b }");
+      } finally {
+        globalThis.Worker = real;
+      }
+      assert.deepEqual(
+        result,
+        { ok: false, runtimeError: "the boundary worker did not start" },
+        "the refusal spells its own face, resolved never rejected",
+      );
+
+      // A refused spawn touched no pool state: the next call spawns fresh
+      // and answers end to end.
+      const next = callInWorker(WASM, { name: "one", params: [], args: [] }, "pub fn one() -> i32 { 1 }");
+      assert.equal(FakeWorker.constructed, 1, "the pool rebuilt the spare lazily after the refused spawn");
+      FakeWorker.last.onmessage?.({ data: { id: 0, result: { ok: true, value: 1 } } });
+      assert.deepEqual(await next, { ok: true, value: 1 });
+    });
+  });
+
+  it("a boundary worker whose script fails refuses by its own name and is never recycled", async () => {
+    const { callInWorker } = await import("../src/assets/interop.ts");
+    await withFakeWorker(async () => {
+      const call = { name: "add", params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }], args: [6, 7] };
+      const run = callInWorker(WASM, call, "pub fn add(a: i32, b: i32) -> i32 { a + b }");
+      const deadWorker = FakeWorker.last;
+      deadWorker.failScript();
+      assert.deepEqual(
+        await run,
+        { ok: false, runtimeError: "the boundary worker failed to load" },
+        "the refusal spells its own face",
+      );
+      assert.equal(deadWorker.terminated, true, "the failed worker is stopped at the error");
+
+      const next = callInWorker(WASM, call, "pub fn add(a: i32, b: i32) -> i32 { a + b }");
+      assert.equal(FakeWorker.constructed, 2, "the pool spawned fresh — the failed worker is not handed out");
+      assert.notEqual(FakeWorker.last, deadWorker, "no later call inherits the worker that failed to load");
+      FakeWorker.last.onmessage?.({ data: { id: 0, result: { ok: true, value: 13 } } });
+      assert.deepEqual(await next, { ok: true, value: 13 });
     });
   });
 });
