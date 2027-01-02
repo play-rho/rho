@@ -1,0 +1,621 @@
+{
+ "schema": "rho-numerics-ab/1",
+ "record": "mixedgemm-ladder",
+ "date": "2027-01-02",
+ "what": "the mixed-precision GEMM's cure ladder — the float broadcast-decode walk (f16 spelled; bf16/f8 inherit the shape) and the integer shuffle-pack + full-quad dot walk (i8 spelled; i16 rides the same masks) against the shipped library calls, the f32 baseline in the same process",
+ "machine": {
+  "node": "v26.15.0",
+  "platform": "darwin arm64",
+  "cpus": 12,
+  "cpu": "Apple M4 Pro"
+ },
+ "loadAverageAtStart": "1.59 6.21 9.15",
+ "laws": {
+  "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading per round; a round whose calibration ratio passes the burst bar is named poisoned while its samples still ride the min",
+  "exactness": "every arm prints one checksum line and every arm of a shape must agree byte-identically — and equal the census row's own checksum at this shape — before any timing; live objects read 0 after every V8 run"
+ },
+ "wasmtime": "wasmtime 52.0.1 (f2806c6e8 2026-12-22)",
+ "runner": "python3 tools/memwatch.py run --process-mib 2048 --tree-mib 4096 --timeout 2400 -- node lab/mixedgemm-ladder.mjs",
+ "shapes": {
+  "f16": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=84934656",
+    "minMs": {
+     "seat": 1.2861249999998563,
+     "bcast": 1.3553330000002006,
+     "bcastJ2": 1.2286249999999654,
+     "bcastK2": 1.3420419999999922
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.917,
+      "poisoned": false,
+      "ms": {
+       "bcast": 1.3929169999998976,
+       "bcastJ2": 1.321374999999989,
+       "bcastK2": 1.4258749999999054,
+       "seat": 1.3375410000001011
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.892,
+      "poisoned": false,
+      "ms": {
+       "bcastJ2": 1.2286249999999654,
+       "bcastK2": 1.3420419999999922,
+       "seat": 1.2861249999998563,
+       "bcast": 1.3762910000000375
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.906,
+      "poisoned": false,
+      "ms": {
+       "bcastK2": 1.3566670000000158,
+       "seat": 1.2867499999999836,
+       "bcast": 1.3553330000002006,
+       "bcastJ2": 1.2888749999999618
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "84934656",
+    "minMs": {
+     "seat": 6.057667,
+     "bcast": 6.494417,
+     "bcastJ2": 5.911292,
+     "bcastK2": 6.887
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "seat": 6.166917,
+       "bcast": 6.529209,
+       "bcastJ2": 5.945709,
+       "bcastK2": 6.960792
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "bcast": 6.494417,
+       "bcastJ2": 5.911292,
+       "bcastK2": 6.954542,
+       "seat": 6.138792
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "bcastJ2": 5.981583,
+       "bcastK2": 6.887,
+       "seat": 6.057667,
+       "bcast": 6.541459
+      }
+     }
+    ],
+    "reps": 200
+   }
+  },
+  "f16mul": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=84934656",
+    "minMs": {
+     "mulFromB": 0.9558329999999842
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.977,
+      "poisoned": false,
+      "ms": {
+       "mulFromB": 0.9794590000001335
+      }
+     },
+     {
+      "round": 2,
+      "cal": 1.008,
+      "poisoned": false,
+      "ms": {
+       "mulFromB": 0.9558329999999842
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.953,
+      "poisoned": false,
+      "ms": {
+       "mulFromB": 0.9627500000001419
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "84934656",
+    "minMs": {
+     "mulFromB": 3.2395
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "mulFromB": 3.262125
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "mulFromB": 3.2395
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "mulFromB": 3.288666
+      }
+     }
+    ],
+    "reps": 200
+   }
+  },
+  "f16dec": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=21818433863680",
+    "minMs": {
+     "decOnly": 0.32891700000027413
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.998,
+      "poisoned": false,
+      "ms": {
+       "decOnly": 0.36762499999986176
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.94,
+      "poisoned": false,
+      "ms": {
+       "decOnly": 0.32891700000027413
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.954,
+      "poisoned": false,
+      "ms": {
+       "decOnly": 0.3671249999997599
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "21818433863680",
+    "minMs": {
+     "decOnly": 1.787791
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "decOnly": 1.813292
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "decOnly": 1.787791
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "decOnly": 1.791792
+      }
+     }
+    ],
+    "reps": 200
+   }
+  },
+  "i8": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=262144",
+    "minMs": {
+     "seat": 0.9839590000001408,
+     "ipack": 0.904500000000553,
+     "ipackFull": 0.6480830000000424,
+     "ipackFull4": 0.6230419999992591,
+     "ipackFull8": 0.5667499999999563,
+     "ipackG4": 0.6231669999997393,
+     "ipackFullQ4": 0.5264999999999418,
+     "ipackFullD8": 0.7014169999993101
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.938,
+      "poisoned": false,
+      "ms": {
+       "ipack": 0.9725420000004306,
+       "ipackFull": 0.7142080000003261,
+       "ipackFull4": 0.6863749999993161,
+       "ipackFull8": 0.6258330000000569,
+       "ipackG4": 0.6844170000003942,
+       "ipackFullQ4": 0.578708000000006,
+       "ipackFullD8": 0.7516660000001139,
+       "seat": 0.9909580000003189
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.942,
+      "poisoned": false,
+      "ms": {
+       "ipackFull": 0.6480830000000424,
+       "ipackFull4": 0.6373340000000098,
+       "ipackFull8": 0.5831250000001091,
+       "ipackG4": 0.6256249999996726,
+       "ipackFullQ4": 0.5342920000002778,
+       "ipackFullD8": 0.7014169999993101,
+       "seat": 0.9981670000006488,
+       "ipack": 0.9064159999998083
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.941,
+      "poisoned": false,
+      "ms": {
+       "ipackFull4": 0.6230419999992591,
+       "ipackFull8": 0.5667499999999563,
+       "ipackG4": 0.6231669999997393,
+       "ipackFullQ4": 0.5264999999999418,
+       "ipackFullD8": 0.7043340000000171,
+       "seat": 0.9839590000001408,
+       "ipack": 0.904500000000553,
+       "ipackFull": 0.6545829999995476
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "262144",
+    "minMs": {
+     "seat": 6.103917,
+     "ipack": 5.320333,
+     "ipackFull": 3.818042,
+     "ipackFull4": 3.537292,
+     "ipackFull8": 2.920709,
+     "ipackG4": 3.299875,
+     "ipackFullQ4": 2.689209,
+     "ipackFullD8": 3.585208
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "seat": 6.126208,
+       "ipack": 5.401042,
+       "ipackFull": 3.89275,
+       "ipackFull4": 3.560209,
+       "ipackFull8": 2.988542,
+       "ipackG4": 3.299875,
+       "ipackFullQ4": 2.691208,
+       "ipackFullD8": 3.585208
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "ipack": 5.320333,
+       "ipackFull": 3.955417,
+       "ipackFull4": 3.587625,
+       "ipackFull8": 2.920709,
+       "ipackG4": 3.424125,
+       "ipackFullQ4": 2.689209,
+       "ipackFullD8": 3.743375,
+       "seat": 6.108
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "ipackFull": 3.818042,
+       "ipackFull4": 3.537292,
+       "ipackFull8": 2.97975,
+       "ipackG4": 3.3885,
+       "ipackFullQ4": 2.808541,
+       "ipackFullD8": 3.744,
+       "seat": 6.103917,
+       "ipack": 5.404166
+      }
+     }
+    ],
+    "reps": 200
+   }
+  },
+  "i8mul": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=262144",
+    "minMs": {
+     "mulFromI": 0.5771249999997963
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.984,
+      "poisoned": false,
+      "ms": {
+       "mulFromI": 0.5853330000009009
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.978,
+      "poisoned": false,
+      "ms": {
+       "mulFromI": 0.5909170000013546
+      }
+     },
+     {
+      "round": 3,
+      "cal": 1.012,
+      "poisoned": false,
+      "ms": {
+       "mulFromI": 0.5771249999997963
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "262144",
+    "minMs": {
+     "mulFromI": 2.905167
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "mulFromI": 2.905167
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "mulFromI": 2.989583
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "mulFromI": 3.006917
+      }
+     }
+    ],
+    "reps": 200
+   }
+  },
+  "i8dec": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=4096",
+    "minMs": {
+     "packOnly": 0.06387499999982538
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.975,
+      "poisoned": false,
+      "ms": {
+       "packOnly": 0.15175000000090222
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.991,
+      "poisoned": false,
+      "ms": {
+       "packOnly": 0.06387499999982538
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.93,
+      "poisoned": false,
+      "ms": {
+       "packOnly": 0.06795899999997346
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "4096",
+    "minMs": {
+     "packOnly": 0.074083
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "packOnly": 0.075958
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "packOnly": 0.074083
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "packOnly": 0.074583
+      }
+     }
+    ],
+    "reps": 200
+   }
+  },
+  "i16": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=798720",
+    "minMs": {
+     "seat": 1.0279580000005808,
+     "packFull4": 0.683999999999287
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.995,
+      "poisoned": false,
+      "ms": {
+       "packFull4": 0.7077079999999114,
+       "seat": 1.0460829999992711
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.996,
+      "poisoned": false,
+      "ms": {
+       "seat": 1.0279580000005808,
+       "packFull4": 0.683999999999287
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.973,
+      "poisoned": false,
+      "ms": {
+       "packFull4": 0.7118330000012065,
+       "seat": 1.04741599999943
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "798720",
+    "minMs": {
+     "seat": 6.031834,
+     "packFull4": 3.546916
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "seat": 6.16225,
+       "packFull4": 3.576417
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "packFull4": 3.546916,
+       "seat": 6.076667
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "seat": 6.031834,
+       "packFull4": 3.596833
+      }
+     }
+    ],
+    "reps": 200
+   }
+  },
+  "f32ref": {
+   "reps": 40,
+   "v8": {
+    "group": "ck=4544075399168",
+    "minMs": {
+     "seat": 0.7085839999999735
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "cal": 0.902,
+      "poisoned": false,
+      "ms": {
+       "seat": 0.7168330000004062
+      }
+     },
+     {
+      "round": 2,
+      "cal": 0.947,
+      "poisoned": false,
+      "ms": {
+       "seat": 0.7269579999992857
+      }
+     },
+     {
+      "round": 3,
+      "cal": 0.939,
+      "poisoned": false,
+      "ms": {
+       "seat": 0.7085839999999735
+      }
+     }
+    ],
+    "healthyRounds": 3,
+    "attempts": 3
+   },
+   "wasmtime": {
+    "group": "4544075399168",
+    "minMs": {
+     "seat": 3.305709
+    },
+    "rounds": [
+     {
+      "round": 1,
+      "ms": {
+       "seat": 3.319375
+      }
+     },
+     {
+      "round": 2,
+      "ms": {
+       "seat": 3.320625
+      }
+     },
+     {
+      "round": 3,
+      "ms": {
+       "seat": 3.305709
+      }
+     }
+    ],
+    "reps": 200
+   }
+  }
+ }
+}
