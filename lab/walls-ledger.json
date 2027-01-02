@@ -3884,12 +3884,67 @@
         ]
       },
       "note": "the FIR strict-chain walk's next legal step after the bounds cure: the outputs are independent chains and the strict checksum law pins only each output's own tap order — four outputs ride one F32x4 accumulator (lane j IS output idx+j's serial chain: one f32 multiply and one f32 add per tap, ascending tap index, bit-identical — the per-lane op sequence the scalar walk spells), the four taps any step reads are contiguous so the step rides one window load where the serial walk reads two scalar gets, and the tail outputs keep the serial walk verbatim; the golden lines are the serial walk's own bits at both sizes (4483884111405158 default, 140155835816922 small, the shape tools/lab.test.mjs pins); the record's quiet-window A/B carries the before/cured walls with the calibration and the load named; the scalar four-stream spelling was refused first (2.43x WORSE in the same window — the fat body starves the unroll the cured walk rides, the traps stayed dead at 2 module-wide) and lab/kernels/fir-simd.rho already carried this walk outside the registry for the website's live bench"
+    },
+    {
+      "record": "mixedgemm-decomp-2027-01-02.json",
+      "kind": "absolute",
+      "harness": "lab/mixedgemm-decomp.mjs",
+      "engines": "the mixed-precision decomposition probe: the shipped walk's own phases (alloc, decode, multiply-and-store) at its own compact layout across the four float dtypes on V8 and wasmtime, census checksums enforced, beside the same-shape f32 kernel reference",
+      "retake": {
+        "command": [
+          "node",
+          "lab/mixedgemm-decomp.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/mixedgemm-decomp-2027-01-02.json",
+        "inputs": [
+          "lab/mixedgemm-decomp.mjs",
+          "packages/rho-libs/kernels/src/"
+        ],
+        "headlines": [
+          "shapes.f16.v8.seat.minMs",
+          "shapes.bf16.v8.seat.minMs",
+          "shapes.f8e4m3.v8.seat.minMs",
+          "shapes.f8e5m2.v8.seat.minMs",
+          "shapes.f32ref.v8.seat.minMs"
+        ]
+      },
+      "note": "the attribution record beside the judged mixedgemm-ab.json rows: the sum law holds on wasmtime (residuals <= 0.5 us/pass) and the MAC arithmetic sits AT the f32 face, so the float fraction rows' honest wall is the decode plus the wide-store shape, not arithmetic; the fusion lever is REFUSED here by measurement (fusedB reads 1.8-3.1x worse on both engines -- fusion re-decodes every B cell m/4 times per pass) and the integer rows' interleaved-pack trick is numerically illegal for the f32 chains (reassociation)"
+    },
+    {
+      "record": "smallarray-decomp-2027-01-02.json",
+      "kind": "absolute",
+      "harness": "lab/smallarray-decompose.mjs",
+      "engines": "the smallArray boundary decomposition: the timing ladder over the identical semantics spelled fully inline, unit-return boundary and Result-returning boundary (discard and bind faces), with the IR and wasm probes (lab/smallarray-boundary-ir.mjs, lab/smallarray-boundary-wasm.mjs) naming the runtime-call profile each boundary carries",
+      "retake": {
+        "command": [
+          "node",
+          "lab/smallarray-decompose.mjs",
+          "--out",
+          "{out}"
+        ],
+        "cwd": "repo",
+        "out": "results/walls-retake/smallarray-decomp-2027-01-02.json",
+        "inputs": [
+          "lab/smallarray-decompose.mjs",
+          "lab/smallarray-boundary-ir.mjs",
+          "lab/smallarray-boundary-wasm.mjs"
+        ],
+        "headlines": [
+          "sets.vectorf32.addInto-f32.nsPerCall",
+          "sets.vector.addInto-f64.nsPerCall",
+          "sets.bytes.copyInto-byte.nsPerCall"
+        ]
+      },
+      "note": "the corrected attribution beside smallarray-ab.json's walls block: the per-call premium is the boxed Result VALUE (~5-9 ns/call -- rho_alloc x3 plus a 31-call RC teardown per iteration on the Result boundary against the unit boundary's zero runtime calls), not the move chain (~0.6-1 ns) the committed block priced 5-8x off; the breaking-change proposal (flat rich-result returns via wasm multi-value, or additive borrowing siblings) rides the record's decision block as an owner-scale ABI call, not landed"
     }
   ],
   "currency": {
     "law": "the re-take trigger machine-checked (lab/notes/wall-measurement-recipe.md): a retake row whose named inputs' bytes differ from its capture anchor's reads STALE until re-taken; the lawful cure is the quiet re-take plus a fresh capture block, never a stamp edit; a legitimate change moves this block in the same commit",
     "recordedAt": "2027-01-02",
-    "tree": "86edccdc018114f33d731bc8ec56662122a10436",
+    "tree": "3517585c1e7caac66f08c82cc1bc6cda9f2c3a40",
     "stale": [
       "access-hoist.json",
       "arrayops-gelu-ab.json",
@@ -3925,6 +3980,7 @@
       "lsp-documents.json",
       "memdiet-pool-ab.json",
       "method-scan.json",
+      "mixedgemm-decomp-2027-01-02.json",
       "mlaudit-softmax-ab.json",
       "perf-floors-2027-01-01.json",
       "perffollow-gemmi8-boundstax-ab.json",
