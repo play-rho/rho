@@ -172,14 +172,33 @@ swings 4.9-13.6 s under the identical load).
    names. Pinned in `packages/compiler/test/escape.test.ts`;
    `lab/results/widenings.json` carries the wall (`escape-fieldrecv`,
    x0.421).
-3. **Whole-value moves between promoted locals** (`let q = p`) — LANDED.
-   The move target joins as a candidate and the copy site spells per-slot
+3. **Whole-value moves between promoted locals** (`let q = p`) — LANDED,
+   then FACT-GATED by the share law (2027-01-02, lane-unboxfix). The move
+   target joins as a candidate and the copy site spells per-slot
    plain loads (`loadLocal` is rc-insert's copy discipline: it dups a
    surviving slot, moves a last-use one — a `declareLocal`-init or
    `storeLocal` spelling is an unconditional move and broke the balance
    when a source survived its first copy). Struct candidates only; the
    endpoints' refusals cascade to a fixpoint. Pinned;
    `lab/results/widenings.json` (`escape-wholemove`, x0.029).
+   The fact gate: a plain struct is a mutable reference type, so the
+   re-bind is a SHARE, and the widening's unconditional dissolution (a
+   value copy at the re-bind) broke the reference law whenever a field
+   write touched either endpoint — `let b = Box { v: 1 }; let mut c =
+   b; c.v = 99;` printed `b.v: 1` at `--opt size/speed` against 99 at
+   `--opt none` (the divergence the differential wave covwave6 caught;
+   a call birth kept 99 everywhere, so the literal-constructor path was
+   the culprit). The cure is the field-write census: a function-wide
+   storeField-through-base walk whose dirtiness propagates backwards
+   through every loadLocal naming chain; a move dissolves only while
+   NEITHER endpoint is dirty (copy and share are then indistinguishable
+   through every read — the wholemove kernel and every escape-stack
+   kernel re-measured byte-identical, the prize shape x0.986 of base,
+   and the fast suite's by-value-call pins stayed green), and a dirty
+   endpoint refuses the move into the heap path, whose handle dup IS
+   the share. The loop-carrier hand-off chain keeps its unconditional
+   registration: its source dies at the head, so no two live names ever
+   alias across it. The four law pins red-proof on the pre-cure pass.
 4. **Branch-select merges** — LANDED. The carrier's bare declare homes the
    slots (and seeds an enum carrier's heap words null); the arms'
    allocations expand as slot stores; the post-if binding deletes. Pinned;

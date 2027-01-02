@@ -460,7 +460,9 @@ add.** Three widenings to the vectorizer's recognition:
 **Escape promotion's five shapes** — the boxed enum (tag slot plus
 per-(offset, heapness, width)-word payload slots, the partial-variant
 null seed), the mut receiver through a borrowed field read, the
-whole-value move into a qualifying target, the branch-select merge
+whole-value re-bind dissolved under its share law's field-write fact
+(a write through either endpoint refuses into the heap path, whose
+handle dup is the share), the branch-select merge
 (slot stores out of the arms' allocations, the slots homed at the
 carrier's bare declare) and the dying-container move — carry their own
 section in the memory model (`spec/internals/memory.md`, escape

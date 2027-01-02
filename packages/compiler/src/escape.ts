@@ -125,11 +125,24 @@
  *   whose value feeds one `borrowRecv` call — mirrors to a read of the
  *   field slot; rc-insert's ordinary local discipline carries the call's
  *   borrow. The callee mutates the very object the slot names.
- * - **The whole-value move** (`let q = p`): when the move target itself
- *   qualifies (its own writes are pairings or moves; its mentions are
- *   field accesses), the copy site rewrites to per-field slot copies and
- *   rc-insert's local-copy discipline dups or moves each heap field
- *   exactly as the object's field would have moved.
+ * - **The whole-value re-bind** (`let q = p` / `q = p`, an inlined call's
+ *   parameter binding spelled the same way): a plain struct is a mutable
+ *   reference type (spec/reference/types.md — `let y = p; y.f = v` mutates
+ *   p's object), so the re-bind is a reference SHARE, not a move. Two
+ *   frame-slot homes cannot share — the slot shape has one home per
+ *   candidate and no handle to hand the second name — so the dissolution
+ *   rides the share law's field-write fact: when neither endpoint ever
+ *   writes a field, copy and share answer every read identically and the
+ *   move dissolves exactly as before (the by-value call argument's
+ *   field-wise transfer included); the moment either endpoint writes a
+ *   field anywhere in the function, that write's visibility through the
+ *   other name is the law itself, the move refuses, and the heap handle —
+ *   rc-insert's own dup-or-last-use-move copy — carries the share. (The
+ *   widening this fact replaces dissolved both endpoints unconditionally —
+ *   a value copy at the re-bind — so a write through one name stopped
+ *   being visible through the other: the literal-vs-call divergence the
+ *   differential wave caught. The cure is the fact, not a wider ban on
+ *   unboxing.)
  * - **The branch-select merge** (`let p = if … { A } else { B }`): the
  *   lowerer writes one bare-declared carrier per arm (each arm's
  *   allocation targets the carrier) and binds the candidate from it after
@@ -153,7 +166,11 @@
  *   qualifies and the chain's one binding lands in a qualifying struct
  *   target, the chain registers as a move (per-slot copies at the binding,
  *   the head store deleted, the temp untracked). Struct targets only;
- *   everything else refuses into the heap path unchanged.
+ *   everything else refuses into the heap path unchanged. This chain is
+ *   not the re-bind above: the carrier is the loop's block-argument view
+ *   of ONE user binding (its entry value), the source dies at the head —
+ *   only the carrier's home lives on — so no two live names ever alias
+ *   across it, and the churn shape's promotion rides it unchanged.
  *
  * Position: after the loop rewrites (unroll/unswitch clone whole bodies and
  * every clone is re-qualified here on its own merits) and the inliner (whose
@@ -812,8 +829,9 @@ function promoteFunc(fn: IrFunc): void {
   const readsByHome = new Map<number, Set<number>>();
   const borrowsByHome = new Map<number, Set<number>>();
   const tempWriteCount = new Map<number, number>();
-  // The move bindings (the whole-value move): a read temp whose one
-  // mention is the binding of another local — collected here, judged in 3b.
+  // The moves (the whole-value re-bind under the share law's field-write
+  // fact, and the carrier hand-off chains): a read temp whose one mention
+  // is the binding of another local — collected here, judged in 3b.
   const moves: { temp: number; home: number; binding: IrInstr; target: number }[] = [];
   const moveTempsSeen = new Set<number>();
   // The carrier hand-off chains. The OIR window's legalize writes a loop
@@ -845,6 +863,71 @@ function promoteFunc(fn: IrFunc): void {
       }
     }
   }
+  // The re-bind share law's fact (the field-write census): the whole-value
+  // re-bind between user locals (`let q = p` / `q = p`, an inlined call's
+  // parameter binding included — the inliner spells both the same way) is
+  // a reference SHARE, and two slot homes cannot share. The dissolution is
+  // still exact when NEITHER endpoint ever takes a field write — copy and
+  // share are then indistinguishable through every read, and the escapes
+  // refuse on their own — so the move may dissolve exactly then; the moment
+  // either endpoint writes a field anywhere in the function, the write's
+  // visibility through the other name is the reference law itself and the
+  // endpoints refuse into the heap path (the handle is what shares). The
+  // census: every storeField's base local names the object written through,
+  // and every loadLocal (plain or borrow) names what its source named — the
+  // worklist walks that chain backwards, so a write through any temp of a
+  // local dirties the local. Position-free by design: a write BEFORE the
+  // re-bind is the source building its own value (harmless), but refusing
+  // it costs only the heap path, never correctness, and the position-aware
+  // version would buy nothing the corpus's writes-after-shares don't
+  // already spend.
+  const writeThroughNames = new Set<number>();
+  const loadSrcsByDst = new Map<number, Set<number>>();
+  for (const list of lists) {
+    for (const instr of list) {
+      if (instr.k === "storeField") {
+        writeThroughNames.add(instr.local);
+      } else if (instr.k === "loadLocal") {
+        const srcs = loadSrcsByDst.get(instr.dst);
+        if (srcs === undefined) loadSrcsByDst.set(instr.dst, new Set([instr.src]));
+        else srcs.add(instr.src);
+      }
+    }
+  }
+  const dirtyNames = new Set<number>();
+  {
+    const worklist = [...writeThroughNames];
+    while (worklist.length > 0) {
+      const node = worklist.pop()!;
+      if (dirtyNames.has(node)) continue;
+      dirtyNames.add(node);
+      const srcs = loadSrcsByDst.get(node);
+      if (srcs !== undefined) for (const s of srcs) worklist.push(s);
+    }
+  }
+  // Every plain read temp per local (the lowerer's field-access bases), so
+  // an endpoint's dirtiness reads without depending on the mention walk's
+  // candidate-only sets — a move-driven target has no judged temps yet.
+  const plainTempsBySrc = new Map<number, Set<number>>();
+  for (const list of lists) {
+    for (const instr of list) {
+      if (instr.k === "loadLocal" && instr.borrow !== true) {
+        const temps = plainTempsBySrc.get(instr.src);
+        if (temps === undefined) plainTempsBySrc.set(instr.src, new Set([instr.dst]));
+        else temps.add(instr.dst);
+      }
+    }
+  }
+  const moveEndpointDirty = (home: number): boolean => {
+    if (dirtyNames.has(home)) return true;
+    const temps = plainTempsBySrc.get(home);
+    if (temps !== undefined) {
+      for (const t of temps) {
+        if (dirtyNames.has(t)) return true;
+      }
+    }
+    return false;
+  };
   const chainHeadStores = new Set<IrInstr>();
   const chainMoveTemps = new Set<number>();
   // The head stores whose source is a promoted candidate, per source: the
@@ -1092,10 +1175,23 @@ function promoteFunc(fn: IrFunc): void {
               continue;
             }
           }
-          // The move: a write-once read temp whose only other mention binds
-          // another local (`let q = p` / `q = p`) — struct candidates only
-          // (an enum's move would copy the inactive variants' unwritten
-          // slots, which the slot shape cannot express).
+          // The whole-value re-bind (`let q = p` / `q = p`; the inlined
+          // call's parameter binding spelled the same way): a write-once
+          // read temp whose only other mention binds another local. A plain
+          // struct is a mutable reference type, so this is a SHARE, not a
+          // move — the slot shape has one home per candidate and no handle
+          // for the second name, so the dissolution rides the field-write
+          // census: when neither endpoint ever writes a field, copy and
+          // share are indistinguishable through every read and the move
+          // dissolves exactly as before; when either endpoint writes a
+          // field anywhere, that write's visibility through the other name
+          // is the law itself, the move refuses, and the heap handle —
+          // rc-insert's dup-or-last-use-move copy — carries the share (the
+          // literal-vs-call divergence the differential wave caught was
+          // exactly this shape with the write present). An enum's re-bind
+          // refuses either way (the inactive variants' unwritten slots are
+          // not the share's question): the claimant kinds gate below keeps
+          // it that way.
           if (
             writeCount === 1 &&
             claimantKinds.length > 0 && claimantKinds.every((k) => k === "struct") &&
@@ -1106,40 +1202,48 @@ function promoteFunc(fn: IrFunc): void {
               const target = instr.k === "declareLocal" ? instr.local : instr.dst;
               const source = [...claimants][0]!;
               const sourcePromoted = promotedByHome.get(source)!;
-              moves.push({ temp: local, home: source, binding: instr, target });
-              // The target must not have stray writes of its own: either it
-              // already qualified (its writes are pairings) or it becomes a
-              // move-only candidate judged on its own mentions below.
-              if (!promotedByHome.has(target)) {
-                const t = fn.locals[target];
-                const s = fn.locals[source];
-                if (
-                  t !== undefined && t.heap === true && !t.isParam && t.type.kind === "struct" &&
-                  s !== undefined && s.type.kind === "struct" &&
-                  (s.type as StructType).def.typeId === (t.type as StructType).def.typeId
-                ) {
-                  const movePromoted: Promoted = {
-                    home: target,
-                    kind: "struct",
-                    layouts: sourcePromoted.layouts,
-                    enumLayout: undefined,
-                    slots: undefined,
-                    writes: new Set([instr]),
-                    allocs: new Set(),
-                    kinds: new Map(),
-                    bareDeclares: new Set(),
-      nullSeeds: new Set(),
-                    readTemps: new Set(),
-                    merge: undefined,
-                  };
-                  promoted.push(movePromoted);
-                  promotedByHome.set(target, movePromoted);
-                  ok.add(target);
-                  registered += 1;
-                } else {
-                  // The target cannot dissolve: the source's value would
-                  // have to become a real reference again. Refuse.
-                  for (const home of claimants) { ok.delete(home); }
+              if (moveEndpointDirty(source) || (!promotedByHome.has(target) && moveEndpointDirty(target))) {
+                // The share must stay a share: either endpoint writes a
+                // field somewhere, so independent slot homes would hide a
+                // write through one name from the other. Refuse the
+                // claimants — the source keeps its heap handle.
+                for (const home of claimants) { ok.delete(home); }
+              } else {
+                moves.push({ temp: local, home: source, binding: instr, target });
+                // The target must not have stray writes of its own: either it
+                // already qualified (its writes are pairings) or it becomes a
+                // move-only candidate judged on its own mentions below.
+                if (!promotedByHome.has(target)) {
+                  const t = fn.locals[target];
+                  const s = fn.locals[source];
+                  if (
+                    t !== undefined && t.heap === true && !t.isParam && t.type.kind === "struct" &&
+                    s !== undefined && s.type.kind === "struct" &&
+                    (s.type as StructType).def.typeId === (t.type as StructType).def.typeId
+                  ) {
+                    const movePromoted: Promoted = {
+                      home: target,
+                      kind: "struct",
+                      layouts: sourcePromoted.layouts,
+                      enumLayout: undefined,
+                      slots: undefined,
+                      writes: new Set([instr]),
+                      allocs: new Set(),
+                      kinds: new Map(),
+                      bareDeclares: new Set(),
+                      nullSeeds: new Set(),
+                      readTemps: new Set(),
+                      merge: undefined,
+                    };
+                    promoted.push(movePromoted);
+                    promotedByHome.set(target, movePromoted);
+                    ok.add(target);
+                    registered += 1;
+                  } else {
+                    // The target cannot dissolve: the source's value would
+                    // have to become a real reference again. Refuse.
+                    for (const home of claimants) { ok.delete(home); }
+                  }
                 }
               }
             }
