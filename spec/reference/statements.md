@@ -510,7 +510,11 @@ spellings of one law:
   name set with the same types, and the body runs once against the alternative that
   matched). An arm may carry a guard, `pat if cond => body`: `cond` is a bool
   expression over the arm's bindings, evaluated only after the pattern matches; when
-  it is false the arm falls through to the next one.
+  it is false the arm falls through to the next one. The guard resolves names like
+  any other expression of the enclosing module — the module's own top-level items
+  answer their plain names inside a guard exactly as they do in an `if` condition or
+  an arm body (modules.md's scope law), while the arm's own bindings shadow a
+  same-named module item for the guard just as they do for the body.
 - At-bindings: `pat @ sub` binds the whole matched value to `pat` while `sub` tests
   it — `Opt.Some(v @ 1..=9)` binds `v` only when the payload sits inside `1..=9`
   (outside it the arm falls through exactly as if the range were the whole pattern),
