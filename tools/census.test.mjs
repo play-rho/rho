@@ -77,21 +77,6 @@ const SKIP_FILES = new Set([
   // The style guide's citation rule names the banned shapes' examples
   // ("item 137", "### 146") because it is the law defining them.
   join(REPO, "spec", "style.md"),
-  // The internal decision records — records whose subject is the working
-  // list itself, so they cite its vocabulary as evidence: the
-  // release-readiness ledger (the owner's checklist, the todo.md
-  // register's release-side twin: its rows are keyed by the items they
-  // track and their evidence cells are dated run records — recipes and
-  // re-run outputs naming the branch and the commands the run used).
-  // Revoicing the vocabulary out of an evidence cell would falsify the
-  // run it cites, so the exemption holds through the cut. The records
-  // that once rode this entry left it either with their
-  // last cures (the did-you-mean survey, the typed-vectors note, the
-  // comment dispositions, the test-gap audit — revoiced at their sites)
-  // or with the records themselves retired (the acceptance ledger, the
-  // examples audit, the dead-file sweep) — the exemption belongs to the
-  // vocabulary a record still carries, never to its name.
-  join(REPO, "docs", "RELEASE-READINESS.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
