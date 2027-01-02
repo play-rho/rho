@@ -12,6 +12,12 @@
  *                  family representatives; `all` widens to every row)
  *     [--skip-wasmtime] [--skip-rust] [--skip-boundary]
  *     [--only substr]                         (re-take a subset by name)
+ *     [--rows needle,needle]                  (the merge form: re-take the named
+ *                  rows and merge them into the census record already at the
+ *                  output path — the census record alone; every other row and
+ *                  the consumer section stay the base record's, the header
+ *                  re-stamps from this take, the contract regenerates over
+ *                  the whole record)
  *     [--force]                               (rebuild the Rust reference)
  *
  * The census record: every row of the operation table (the whole public
@@ -45,7 +51,7 @@
  *     --timeout <seconds> -- node lab/numerics/numerics-run.mjs
  */
 
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -61,7 +67,7 @@ import {
   ratioOf,
   copyRefKeyFor,
   treeCommit,
-  FLOORS,
+  floorBarFor,
 } from "./schema.mjs";
 import {
   armSources,
@@ -112,6 +118,22 @@ const args = parseArgs({
     // bug — its record names the leg that carried it).
     "wasmtime-note": { type: "string", default: "" },
     only: { type: "string", default: "" },
+    // The quiet re-take's merge form: re-take ONLY the rows the needles
+    // name (the same rowId/module substring match --only reads) and
+    // merge them into the census record already at the output path —
+    // the named rows' blocks update in place, every other row, the copy
+    // references the named rows' joins re-measure, and the consumer
+    // section stay the base record's, the header re-stamps from THIS
+    // take (the date, the tree slot the freshness law reads, the load
+    // average, the machine block, the baselines), and the contract
+    // regenerates over the WHOLE merged record through the same
+    // derivation the full take runs (the gate's drift and coverage laws
+    // re-derive exactly). The exit laws are the full take's: broken
+    // readings and unfiled misses fail the take with the merged record
+    // on disk as the finding's evidence. The record never loses a
+    // measured size to the filter: a merge whose take would drop a
+    // stored sweep size fails before writing.
+    rows: { type: "string", default: "" },
     force: { type: "boolean", default: false },
     "compiler-version": { type: "string", default: "" },
   },
@@ -123,6 +145,21 @@ const SWEEP = args.values.sweep;
 const ONLY = args.values.only
   ? args.values.only.split(",").map((s) => s.trim()).filter(Boolean)
   : [];
+const ROWS_NEEDLES = args.values.rows
+  ? args.values.rows.split(",").map((s) => s.trim()).filter(Boolean)
+  : [];
+const MERGE = ROWS_NEEDLES.length > 0;
+if (MERGE && ONLY.length) {
+  throw new Error("numerics-run: --rows and --only are exclusive — --rows merges into the census record at the output path, --only takes a standalone subset record");
+}
+if (MERGE) {
+  const extra = args.values.records.split(",").map((s) => s.trim()).filter((w) => w && w !== "census");
+  if (extra.length) {
+    throw new Error(
+      `numerics-run: --rows merges the census record alone — the requested records (${extra.join(", ")}) have no merge form; drop them from --records`,
+    );
+  }
+}
 const SKIP_WASMTIME = args.values["skip-wasmtime"];
 const SCOPES = [{ dir: join(REPO, "tools"), dependencies: repoDependencyTable() }];
 const RESOLVE = diskResolver();
@@ -140,9 +177,10 @@ if (!reference.present) {
   console.warn(`numerics-run: the Rust reference is absent — ${reference.reason}`);
 }
 
-function filtered(rows) {
-  if (!ONLY.length) return rows;
-  return rows.filter((r) => ONLY.some((s) => rowId(r).includes(s) || r.module.includes(s)));
+function filtered(rows, needles) {
+  const list = needles ?? ONLY;
+  if (!list.length) return rows;
+  return rows.filter((r) => list.some((s) => rowId(r).includes(s) || r.module.includes(s)));
 }
 
 /** The size key a config carries (the shape's own entries, stable order). */
@@ -273,7 +311,7 @@ function clockedArms(row, shape, cfgWt, plant) {
 // The census record
 // =====================================================================
 
-async function takeCensus(rows) {
+async function takeCensus(rows, merge) {
   const record = makeRecord("census", {
     supersedes: [
       "lab/results/numerics-census.json (the 2026-12-29 landing take — its --sweep none named the small/medium sweep's absence; this take carries the full sweep and the rows the committed record predates: the reduction family and the threads-path rows)",
@@ -289,7 +327,10 @@ async function takeCensus(rows) {
     methodNote:
       "the copy multiple's baseline is the copyInto/copy row's own kernels arm at the same size and engine (the same bytes moved; a memory-bound row whose one pass moves a declared multiple of the size's bytes each way — the RGB plane pair's copyAt: 3, n pixels read and 3n bytes written — joins the copy measured at that width, the same take and protocols, so the baseline moves what the row moves); the contract below is GENERATED from the rows' readings — every miss on a promise floor carries the gaps the arm deltas and the vectorizer's own refusal remarks name, filed from the gap catalog by the one classifier (lab/numerics/gapfile.mjs), and a promise miss with no gap filed is the finding the take fails on (its exit status; the gate reds on it too). Taken on tree " +
       treeCommit() +
-      " (the structured-SSA final pipeline — the record header's tree slot names the same commit mechanically and the release gate's freshness law reads it; the harness's own header strings are the only edits beside it, none of them pipeline source)",
+      " (the structured-SSA final pipeline — the record header's tree slot names the same commit mechanically and the release gate's freshness law reads it; the harness's own header strings are the only edits beside it, none of them pipeline source)" +
+      (merge
+        ? `; the --rows merge form re-took the rows ${ROWS_NEEDLES.join(", ")} in one window and merged them into this record in place — every other row, the copy references their joins read and the consumer section stay the base record's own, the header (date, tree, load average, machine, baselines) re-stamps from the merge take, and the contract regenerated over the whole record through the same derivation the full take runs`
+        : ""),
   });
   stampBaselines(record, {
     compilerVersion,
@@ -309,9 +350,16 @@ async function takeCensus(rows) {
       ? { toolchain: reference.toolchain, targets: reference.targets, flags: reference.flags, crate: reference.crate }
       : { present: false, reason: reference.reason },
   });
-
-  const rowsOut = {};
-  const copyRefs = {};
+  // The merge form: the header above re-stamped from THIS take; the
+  // untouched surfaces ride the base record — every row the needles do
+  // not name, the copy references (the named copy rows overwrite their
+  // own keys as the loop measures them, every other key stays), and the
+  // consumer section (the merge re-measures rows, never consumers).
+  const rowsOut = merge ? merge.rows : {};
+  const copyRefs = merge ? { ...(merge.copyReferences ?? {}) } : {};
+  if (merge && merge.consumers !== undefined) {
+    record.consumers = merge.consumers;
+  }
   const threadsEntries = new Map();
   let index = 0;
 
@@ -486,6 +534,21 @@ async function takeCensus(rows) {
         }
       }
       console.log(`[${index}/${rows.length}] ${id}@${sizeKey}: ${JSON.stringify(v8.minMs)}`);
+    }
+    // The merge form's shape law: the fresh take must measure every size
+    // the stored row carries — a merge that would silently drop a stored
+    // sweep size is a narrower take than the record's own, and the
+    // operator widens --sweep instead. The record never loses a measured
+    // reading to a filter; the take fails here, before anything writes.
+    if (merge) {
+      const storedKeys = Object.keys(merge.rows?.[id]?.sizes ?? {});
+      const freshKeys = new Set(Object.keys(sizes));
+      const dropped = storedKeys.filter((k) => !freshKeys.has(k));
+      if (dropped.length) {
+        throw new Error(
+          `${id}: the merge take measures ${Object.keys(sizes).join(", ") || "no sizes"} but the stored row carries ${dropped.join(", ")} — widen --sweep to the stored shape set; the record never loses a measured size to a filter`,
+        );
+      }
     }
     rowsOut[id] = {
       family: row.family,
@@ -701,8 +764,14 @@ function finalizeContract(record, readings, vecRemarks) {
   // take FAILS on it (the exit law below): an unclassifiable miss is a
   // finding, never a silent pass.
   for (const r of readings) {
-    const floorLaw = FLOORS[r.floor];
-    const holds = r.higherIsBetter ? r.ratio >= floorLaw.value : r.ratio <= floorLaw.value;
+    // The holds face reads the row-resolved bar (`floorBarFor` — the
+    // family's small-array multiple, the dtype's mixed fraction, the
+    // row-declared conversion bar), exactly what `buildContract`'s
+    // verdict and the gate's drift law resolve: a floor judged against
+    // the global value here files nothing on a miss whose bar is the
+    // row's own, and the drift guard reds the unfiled cell.
+    const bar = floorBarFor(r.floor, record.rows[r.row]);
+    const holds = r.higherIsBetter ? r.ratio >= bar : r.ratio <= bar;
     if (holds) continue;
     r.gaps = classifyGaps(record, r);
   }
@@ -894,10 +963,46 @@ function writeRecord(name, record) {
 }
 
 if (wanted.includes("census")) {
-  const rows = filtered(ROWS);
-  const vecRemarks = collectVecRemarks(rows);
-  const record = await takeCensus(rows);
-  if (!args.values["skip-consumers"]) {
+  // The merge form's base: the census record already at the output path.
+  // The file on disk is the thing the merge updates — a scratch take
+  // copies the committed record into its --out-dir first, so the tree
+  // stays clean until the take's own verdict is in hand.
+  let merge = null;
+  if (MERGE) {
+    const outPath = join(outDir, "numerics-census.json");
+    let base = null;
+    try {
+      base = JSON.parse(readFileSync(outPath, "utf8"));
+    } catch (e) {
+      throw new Error(
+        `numerics-run: --rows merges into the census record at ${outPath}, which cannot be read (${e.message}) — copy the committed record into the output dir first (a scratch merge updates the copy, never the tree)`,
+      );
+    }
+    if (base.record !== "census" || !base.rows || !base.contract) {
+      throw new Error(`numerics-run: the merge base at ${outPath} is not a census record with rows and a contract`);
+    }
+    merge = base;
+  }
+  const rows = filtered(ROWS, MERGE ? ROWS_NEEDLES : undefined);
+  // The vectorizer's remarks: the filtered rows' plain drivers report
+  // fresh; the merge keeps the base record's stored remarks for every
+  // untouched row and drops the re-taken rows' keys (the fresh
+  // collection refills them — an arm that now vectorizes files no
+  // remark, and a stale one must not survive the merge).
+  let vecRemarks = collectVecRemarks(rows);
+  if (merge) {
+    const kept = new Map(Object.entries(merge.vecRemarks ?? {}));
+    for (const row of rows) {
+      const prefix = `${rowId(row)}@`;
+      for (const k of [...kept.keys()]) {
+        if (k.startsWith(prefix)) kept.delete(k);
+      }
+    }
+    for (const [k, v] of vecRemarks) kept.set(k, v);
+    vecRemarks = kept;
+  }
+  const record = await takeCensus(rows, merge);
+  if (!args.values["skip-consumers"] && !merge) {
     await takeConsumers(record);
   }
   deriveContract(record, vecRemarks);

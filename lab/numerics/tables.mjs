@@ -33,6 +33,18 @@
  * and the engine-absence note renders only when the record's floors
  * actually carry no wasmtime readings.
  *
+ * The section-20 range-parallel rows carry no ratio floor, and the
+ * record measures their serial / copy-free / copying-pool triple: when
+ * the triple's readings ride the record (a sizes entry whose minMs
+ * carries the three arms), the row renders as its own table beside the
+ * arms' names — copy-free vs serial, copying vs serial, copy-free vs
+ * copying, the wired threshold beside the shape, the bit-for-bit
+ * equality answer, the no-promise marking in the verdict cell, and the
+ * V8-only ceiling named from the record's own engine note (absolute
+ * walls stay in the record, per the preamble's own law — the ratios are
+ * the table's claims). A row with neither floor readings nor a measured
+ * triple renders as the pending line, never as an empty table.
+ *
  *   node lab/numerics/tables.mjs              # regenerate into the READMEs
  *   node lab/numerics/tables.mjs --check      # the drift guard: exit 1 on drift
  *   node lab/numerics/tables.mjs --record <path>
@@ -85,10 +97,14 @@ export const PACKAGES = [
     readme: "packages/rho-libs/ndarray/README.md",
     insertBefore: "## Tests",
     areas: [
-      { name: "the dense-array paths", match: (row) => row.module === "ndarray/array" || row.module === "ndarray/numeric" },
+      // A threads-family row of an ndarray module owns the threads area,
+      // never the dense-array area — the range-parallel arms are the
+      // threads path's content, and ownership must stay unique (the
+      // drift guard reds on a row two areas claim).
+      { name: "the dense-array paths", match: (row) => (row.module === "ndarray/array" || row.module === "ndarray/numeric") && row.family !== "threads" },
       { name: "the dense linear algebra", match: (row) => row.module === "ndarray/linalggeneric" || row.module === "ndarray/linrow" },
       { name: "the FFT rows", match: (row) => row.module === "ndarray/fft" },
-      { name: "the threads path", match: (row) => row.module.startsWith("ndarray/threads") || row.module.startsWith("ndarray/shared") },
+      { name: "the threads path", match: (row) => row.module.startsWith("ndarray/threads") || row.module.startsWith("ndarray/shared") || (row.family === "threads" && row.module.startsWith("ndarray/")) },
     ],
   },
   {
@@ -187,11 +203,9 @@ function verdictCell(row, size) {
   return "promise rows met";
 }
 
-function moduleTable(module, rows) {
+function moduleTable(rows) {
   const lines = [];
-  lines.push(`#### \`${module}\``);
-  lines.push("");
-  lines.push("| row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |");
+  lines.push(`| row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |`);
   lines.push("| --- | --- | --- | --- | --- | --- |");
   for (const [id, row] of rows) {
     // One line per measured size: a row measured at more than one bulk
@@ -217,12 +231,89 @@ function moduleTable(module, rows) {
       );
     }
   }
-  lines.push("");
+  return lines;
+}
+
+/** The measured threads triple a contract row carries, read from the
+ * record's own row entry — null for a row the census measured no triple
+ * for (a floor row, or a no-promise row whose arms have not landed).
+ * The triple's presence is the record's own fact: a sizes entry whose
+ * minMs carries the three arms (serial / shared copy-free / copying
+ * pool) with a ratios block beside them. The verdict stamp is
+ * deliberately not read: the /2 stamping names these rows "no-promise",
+ * an /1-era record stamps the same readings "unmeasured" — the
+ * readings, not the stamp, say what the row is. Exported for the drift
+ * guard's per-triple pin. */
+export function threadsTripleOf(id, row, record) {
+  if (Object.keys(row.floors ?? {}).length > 0) return null;
+  const sizes = record?.rows?.[id]?.sizes ?? {};
+  const triples = [];
+  for (const [sizeKey, entry] of Object.entries(sizes)) {
+    const m = entry.minMs ?? {};
+    const r = entry.ratios ?? {};
+    if (
+      Number.isFinite(m.serial) &&
+      Number.isFinite(m.shared) &&
+      Number.isFinite(m.copying) &&
+      Number.isFinite(r.sharedVsSerial) &&
+      Number.isFinite(r.copyingVsSerial)
+    ) {
+      triples.push({ sizeKey, entry });
+    }
+  }
+  return triples.length > 0 ? triples : null;
+}
+
+/** The equality cell from the record's own equality block — the
+ * bit-for-bit law's recorded answer, spelled as the record carries it
+ * (the copying fold's per-worker order is its own stated checksum for
+ * the reduction rows, the shared arms' one checksum everywhere else). */
+function equalityText(equality) {
+  const parts = [];
+  if (equality.serialPooled === true) parts.push("serial = pooled bit for bit");
+  if (equality.copying === "same" || equality.copying === true) {
+    parts.push("copying: the shared arms' one checksum");
+  } else if (typeof equality.copying === "string") {
+    parts.push(`copying: its own stated checksum (${equality.copying})`);
+  }
+  if (equality.refillAtReps === true) parts.push("refill re-proven at the config's rep count");
+  return parts.length > 0 ? parts.join("; ") : "stated in the record";
+}
+
+/** The threads rows' own table: one line per row per measured size, the
+ * three arms' ratios (never the absolute walls — the preamble's law
+ * keeps those in the record), the wired threshold beside the shape, the
+ * equality answer, and the no-promise marking in the verdict cell. The
+ * record's engine note renders once under the table, verbatim — the
+ * wasmtime ceiling named where the record names it. */
+function threadsTable(entries) {
+  const lines = [];
+  lines.push(
+    "| row | bulk size (threshold cells) | copy-free pooled vs serial (v8; no bar — lower is better) | copying pool vs serial (v8; no bar — lower is better) | copy-free vs copying pool (v8) | equality (bit-for-bit) | verdict |",
+  );
+  lines.push("| --- | --- | --- | --- | --- | --- | --- |");
+  const engineNotes = new Set();
+  for (const { id, triple } of entries) {
+    for (const { sizeKey, entry } of triple) {
+      const threshold = entry.thresholdCells !== undefined ? ` (threshold ${entry.thresholdCells} cells)` : "";
+      const r = entry.ratios ?? {};
+      if (entry.engineNote) engineNotes.add(entry.engineNote);
+      lines.push(
+        `| ${id} | ${sizeKey}${threshold} | ${ratioText({ ratio: r.sharedVsSerial })} | ${ratioText({ ratio: r.copyingVsSerial })} | ${ratioText({ ratio: r.sharedVsCopying })} | ${equalityText(entry.equality ?? {})} | no promise floor (section 20 holds the wired thresholds and the bit-for-bit equality check instead) |`,
+      );
+    }
+  }
+  for (const note of engineNotes) {
+    lines.push("");
+    lines.push(note);
+  }
   return lines;
 }
 
 /** The generated block for one package: the owned heading, the
- * provenance preamble, one sub-table per measured module per area, and a
+ * provenance preamble, one sub-table per measured module per area (a
+ * module's heading renders once per block, so a family split across two
+ * areas of its own package reads under its first heading), and a
  * stated absence for every area the record measures no rows for. */
 export function renderPackage(contract, record, spec) {
   const lines = [];
@@ -245,6 +336,7 @@ export function renderPackage(contract, record, spec) {
     lines.push(`The wasmtime leg is absent from this record (${reason}); every column here is the V8 leg's — an engine leg absent from the record is stated, never borrowed.`);
   }
   lines.push("");
+  const seenModules = new Set(); // a module's heading renders once per package block
   for (const area of spec.areas) {
     const mods = new Map();
     for (const [id, row] of Object.entries(contract.table)) {
@@ -262,25 +354,67 @@ export function renderPackage(contract, record, spec) {
       continue;
     }
     for (const [module, rows] of mods) {
-      // The rows with no floor readings render as named lines, never as
-      // empty tables: an "unmeasured" row states its pending arms, a
-      // "no-promise" row (the section-20 range-parallel rows) states
-      // that it holds no ratio floor and where its readings ride.
-      const measured = rows.filter(([, r]) => r.verdict !== "unmeasured" && r.verdict !== "no-promise");
-      const pending = rows.filter(([, r]) => r.verdict === "unmeasured" || r.verdict === "no-promise");
-      if (measured.length > 0) {
-        lines.push(...moduleTable(module, measured));
+      // The rows partition three ways: the floor rows table through
+      // moduleTable; the measured range-parallel rows — the record
+      // carries their serial / copy-free / copying triple — table through
+      // threadsTable, beside the arms' names; only a row with neither
+      // floor readings nor a measured triple renders as the pending
+      // line (its arms have not landed), never as an empty table.
+      const measured = [];
+      const threadsRows = [];
+      const pending = [];
+      for (const [id, row] of rows) {
+        const triple = threadsTripleOf(id, row, record);
+        if (triple) threadsRows.push({ id, triple });
+        else if (row.verdict !== "unmeasured" && row.verdict !== "no-promise") measured.push([id, row]);
+        else pending.push([id, row]);
       }
-      for (const [id] of pending) {
+      const emitted = [];
+      if (!seenModules.has(module)) {
+        emitted.push(`#### \`${module}\``);
+        emitted.push("");
+        seenModules.add(module);
+      }
+      if (measured.length > 0) {
+        emitted.push(...moduleTable(measured));
+      }
+      if (measured.length > 0 && threadsRows.length > 0) {
+        emitted.push(""); // two tables do not share one Markdown table
+      }
+      if (threadsRows.length > 0) {
+        emitted.push(...threadsTable(threadsRows));
+      }
+      for (const [id, row] of pending) {
         const src = record.rows?.[id] ?? {};
         const measuredSizes = Object.keys(src.sizes ?? {}).length > 0;
-        const why = src.pendingArms
-          ?? (measuredSizes
-            ? "the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality requirement instead) — the serial / copy-free / copying readings ride the row's sizes block"
-            : "the row's arms have not landed");
-        lines.push(`- \`${id}\` — ${measuredSizes ? "no promise floor" : "pending"}: ${why}`);
+        // Each no-reading class states its own truth: a pendingArms row
+        // names the pending arms, a measured threads row points its
+        // serial / copy-free / copying readings at the sizes block under
+        // section 20's law, any other measured no-floor row (the phase
+        // rows' measured refusal class) states the absence without
+        // borrowing the threads law, and a row with no readings at all
+        // is pending. Nothing renders as an empty table.
+        if (src.pendingArms) {
+          emitted.push(`- \`${id}\` — pending: ${src.pendingArms}`);
+        } else if (measuredSizes && row.family === "threads") {
+          emitted.push(
+            `- \`${id}\` — no promise floor: the range-parallel arms carry no design-record ratio floor (section 20 holds the thresholds and the bit-for-bit equality requirement instead) — the serial / copy-free / copying readings ride the row's sizes block`,
+          );
+        } else if (measuredSizes) {
+          emitted.push(
+            `- \`${id}\` — no promise floor: the operation declares no design-record ratio floor — its readings ride the row's sizes block`,
+          );
+        } else {
+          emitted.push(`- \`${id}\` — pending: the row's arms have not landed`);
+        }
       }
-      if (measured.length === 0 && pending.length > 0) {
+      if (emitted.length > 0) {
+        if (!seenModules.has(module)) {
+          lines.push(`#### \`${module}\``);
+          lines.push("");
+          seenModules.add(module);
+        }
+        lines.push(...emitted);
         lines.push("");
       }
     }

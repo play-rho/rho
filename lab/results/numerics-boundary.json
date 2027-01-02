@@ -1,20 +1,21 @@
 {
-  "schema": "rho-numerics/1",
+  "schema": "rho-numerics/2",
   "record": "boundary",
   "supersedes": [],
-  "date": "2026-12-27",
+  "date": "2027-01-01",
+  "tree": "c3263746072f61b342136380aadcc84bafc56935",
   "machine": {
     "node": "v26.15.0",
     "platform": "darwin arm64",
     "cpus": 12,
     "cpu": "Apple M4 Pro"
   },
-  "loadAverageAtStart": "9.78 54.19 50.22",
+  "loadAverageAtStart": "2.05 1.77 1.76",
   "method": "lab/numerics/boundary.mjs — the host boundary: a large array in and out of the module by copy and by zero-copy view, over the module's own ABI surface (rho_abi_alloc/rho_abi_free and the 24-byte array object, the length at +12 and the INDIRECT data pointer at +20 — every view is built from the pointer the header carries, fresh per allocation). The ownership law the arms obey: a rich parameter is the callee's from the call on, so every pass into the module hands over a fresh array and no arm re-passes a pointer it already gave the module. The arms: in-copy (the bulk set through the header's data view beside the module call; the alloc door outside timing), in-view (the producer's fill outside timing; the timed crossing is the call alone), view-write (the whole producer pass: the alloc door and the write through the view, plus the call), out-copy (the module answers; the host copies out and releases), out-view (a Float32Array view over the answer's data pointer, reads through it, releases). The exactness law: every arm's scalar reading agrees with the arithmetic expectation (len cells of 1.25, exact in f32 at both sizes); live objects read 0 after the arms. V8 only — the boundary is a host-language shape; a wasmtime host would measure its own ABI, a different record",
   "laws": {
     "timing": "calibrated interleaved min-of-rounds: warm-ups, then healthy rounds with the order rotated per round and one calibration reading between rounds; a round whose calibration ratio passes the 1.8 burst bar is named poisoned in the record while its samples still ride the min (a burst only ever inflates a side's wall). The wasmtime leg runs the same round structure over clocked in-module runs (the module reads the WASI preview1 monotonic clock around its rep loop and prints ms= ahead of the checksum), one spawned process per round",
     "ratioForm": "a floor is judged by the ratio of the arms measured in the same process and the same rounds (V8) or the same clocked-spawn protocol (wasmtime), never by an absolute wall: a uniformly slowed machine moves both sides alike. Only within-record ratios are claims; every absolute wall is provisional under its load and the record carries the load average and the per-round calibration ratios beside the numbers",
-    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run"
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
   },
   "floors": {
     "parity": {
@@ -27,7 +28,7 @@
       "higherIsBetter": true
     },
     "memoryBound": {
-      "value": 2,
+      "value": 1.5,
       "promise": true
     },
     "rustBand": {
@@ -35,7 +36,15 @@
       "promise": false
     },
     "smallArray": {
-      "value": 15,
+      "value": 3,
+      "promise": false
+    },
+    "mixedFraction": {
+      "value": 0.75,
+      "promise": false
+    },
+    "storageConversion": {
+      "value": 2,
       "promise": false
     }
   },
@@ -60,6 +69,10 @@
       "law": "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
       "applies": "Accelerated rows whose simd/scalar reading sits at parity"
     },
+    "widened-below-bar": {
+      "law": "the walk widened and the row's parity holds, yet the speedup reads below the acceleration bar — the measured speedup is the honest one and the bar's remainder is named by the arm deltas, not by a compiler refusal: either the f64 surface's two lanes are the width the hand SIMD face spells (the FFT's butterfly pair widening ~1.8x against a 2.5x bar), or the SIMD-off twin's own door/spelling cure moved its parity inside the bar and shrank the very ratio the floor reads (the twin's before/after readings name that delta; the accelerated arm still reads at or below its plain-loop twin)",
+      "applies": "acceleration misses with no refusal (the SIMD arm reads at or below its plain twin, the speedup between 1.2x and the bar) whose same-size V8 parity reading holds"
+    },
     "host-boundary-copy": {
       "law": "arrays cross the host boundary by copy today; a consumer that feeds a kernel from host-owned TypedArray bytes pays the crossing the view path would not",
       "applies": "the boundary record's copy-vs-view rows and any row measured across the boundary"
@@ -80,19 +93,19 @@
       "present": false,
       "reason": "the boundary is a JS-host measurement; no Rust arm exists for it"
     },
-    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so",
-    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run"
+    "sizes": "per row: the bulk set on both engines (elementwise 4096 and the 2050 tail; matmul 64^3 and 128^3; convolution 64^2 and 128^2; the FFT 4096 and 65536), the small/medium sweep (8, 16, 64, 128, 1000) and the 4095 tail on the V8 leg for the family representatives; the sub-4096 wasmtime rows are skipped as spawn-dominated and say so; the threads-path rows ride their section 20 shapes on the V8 leg alone (a plain wasmtime refuses a shared memory at instantiate — the engine matrix's threads row)",
+    "exactness": "every arm prints one checksum line: the 64-bit wrapping sum of the raw element bit patterns of the LAST pass's output (arrays sum every cell in the flat order; a scalar output contributes its own pattern; multi-output kernels sum their outputs in a fixed order). The line must be byte-identical across every arm of a config and across both builds — a divergence is a bug, not a rounding story — and the JS arm's integer must equal the rho line's exactly. Live objects must read 0 after every V8 run. The cross-engine comparison reads like with like: a pass whose state evolves cumulatively (an accumulate or an in-place decay) makes the last pass's output a function of the rep count, so such rows carry repsLocked and their legs run the SAME rep count on both engines — a rep-count mismatch between the legs is a protocol artifact, never an engine divergence"
   },
   "boundary": {
     "sizes": {
       "boundary-1048576": {
         "size": 1048576,
         "arms": {
-          "in-copy": 0.6761,
-          "in-view": 0.6205,
-          "view-write": 0.9504,
-          "out-copy": 0.5591,
-          "out-view": 0.4295
+          "in-copy": 0.5886,
+          "in-view": 0.5395,
+          "view-write": 0.8891,
+          "out-copy": 0.4901,
+          "out-view": 0.303
         },
         "rounds": 3,
         "checksum": 1310720
@@ -100,11 +113,11 @@
       "boundary-4096": {
         "size": 4096,
         "arms": {
-          "in-copy": 0.0047,
-          "in-view": 0.0043,
-          "view-write": 0.0098,
-          "out-copy": 0.0041,
-          "out-view": 0.0109
+          "in-copy": 0.0052,
+          "in-view": 0.0047,
+          "view-write": 0.0072,
+          "out-copy": 0.0042,
+          "out-view": 0.0119
         },
         "rounds": 3,
         "checksum": 5120
