@@ -467,9 +467,9 @@ function rewriteFunc(fn: IrFunc, analyses?: AnalysisCache): void {
     // counter equals the array's current length. A step BEFORE the push
     // makes the copy read the post-step value while the push still lands at
     // the pre-step index: every store one element late, element 0 never
-    // written, the last store past the capacity (measured on the
-    // step-first fill: fill(5) read 60 against the push semantics' 150).
-    // The order refuses the rewrite and the pushes stay.
+    // written, the last store past the capacity — the off-by-one fill the
+    // step-before-push pin (packages/compiler/test/presize.test.ts) holds
+    // the rewrite to. The order refuses the rewrite and the pushes stay.
     if (stepPos < pushPos) return;
     const pushBase = STRIDE_OF_PUSH.get(baseName(push.func));
     if (pushBase === undefined || pushBase !== stride) return;
