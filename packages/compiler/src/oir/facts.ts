@@ -820,6 +820,14 @@ export interface OirFacts {
    */
   lenRecvOf(v: OirValue): OirValue | undefined;
   /**
+   * The block where a length value's fact establishes: a build-law bound
+   * (the build-loop exact length) establishes at its build loop's exit —
+   * everything before it is the build itself, whose pushes a stability
+   * stretch must not sweep; a read-style length value has no separate
+   * establishment and answers undefined (the caller reads its own def).
+   */
+  lenEstablishedAt(v: OirValue): OirBlock | undefined;
+  /**
    * Whether a dominating condition proves `v < len(recv)` (or the
    * inclusive spelling against len - 1): the idom chain's conditions walk.
    */
@@ -1772,6 +1780,227 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     return fNumeric(iv.lo) !== undefined && iv.lo.const === iv.hi.const ? iv.lo.const : undefined;
   };
 
+  // -- the build-loop exact length ------------------------------------------
+  //
+  // A heap array whose ONLY mutation is the single push of one counting
+  // loop — `let mut i = 0; while i < n { ...pure arithmetic...;
+  // xs.push(v); i += 1 }` — holds exactly `n` elements once the loop
+  // exits: every iteration re-checks `i < n` and pushes exactly once, so
+  // the length afterwards equals the bound. The bound value then DENOTES
+  // the receiver's length — the same role a `rho_array_len` read plays —
+  // and `lenRecvOf` answers it, the contract the elision proofs already
+  // consume (their own dominance and stability walks stay in charge of
+  // where the answer may fire). The strictness is the soundness: no call
+  // anywhere in the body frame or the condition chain means no access
+  // site can exist inside the build to read the fact mid-build, the
+  // receiver-escape refusal means nothing else can move the length, and
+  // the exit-dominates-every-return law means no path observes the
+  // receiver without having run the build. The shape is the legacy
+  // bounds pass's build law, re-derived on the substrate.
+
+  const buildLengthsCache = new WeakMap<FnSubstrate, Map<OirValue, { recv: OirValue; exit: OirBlock }>>();
+
+  /** Chase scalar plumbing to the value's root — the same chase the
+   * elision pass's rootValue spells, so the record's keys and the
+   * queries meet at the same object. */
+  const rootOf = (v: OirValue): OirValue => {
+    let cur = v;
+    for (let d = 0; d < 8; d++) {
+      if (cur.kind !== "instr" || cur.instr === undefined) return cur;
+      const raw = cur.instr.raw;
+      if ((raw.k === "loadLocal" || raw.k === "dup" || raw.k === "declareLocal") && cur.instr.operands[0] !== undefined) {
+        cur = cur.instr.operands[0]!;
+        continue;
+      }
+      return cur;
+    }
+    return cur;
+  };
+
+  /** The call name under the runtime's borrowed-twin suffixes (`_b`,
+   * `_borrow`) — the same normalization lenOfValue spells. */
+  const callBaseName = (name: string): string => {
+    if (name.endsWith("_borrow")) return name.slice(0, -"_borrow".length);
+    if (name.endsWith("_b")) return name.slice(0, -"_b".length);
+    return name;
+  };
+
+  const isCreationName = (func: string): boolean =>
+    func.startsWith("rho_array_new") ||
+    func.startsWith("rho_bytes_new") ||
+    func.startsWith("rho_array_fill_val") ||
+    func.startsWith("__rho_array_fill_new") ||
+    func.startsWith("__rho_bytes_fill_new");
+
+  /** The length-preserving calls a build-tracked receiver may appear in
+   * outside its own build: element reads/writes and length reads. */
+  const isLenPreservingName = (name: string): boolean =>
+    name === "rho_array_get" ||
+    name === "rho_array_set" ||
+    name === "rho_array_len" ||
+    name === "rho_bytes_get" ||
+    name === "rho_bytes_set" ||
+    name === "rho_bytes_len";
+
+  const buildLengthsOf = (sub: FnSubstrate): Map<OirValue, { recv: OirValue; exit: OirBlock }> => {
+    const hit = buildLengthsCache.get(sub);
+    if (hit !== undefined) return hit;
+    const map = new Map<OirValue, { recv: OirValue; exit: OirBlock }>();
+    buildLengthsCache.set(sub, map);
+    const form = sub.form;
+
+    const dominates = (a: OirBlock, b: OirBlock): boolean => {
+      let cur: OirBlock | undefined = b;
+      for (let d = 0; d <= form.blocks.length; d++) {
+        if (cur === undefined) return false;
+        if (cur === a) return true;
+        if (cur === form.entry) return false;
+        cur = form.idom.get(cur.id);
+      }
+      return false;
+    };
+
+    // The creation-call receivers and every call that mentions them: the
+    // push calls land on the receiver list, a length-preserving call in
+    // the receiver position is harmless, and anything else (a push into
+    // another array, a user call, a capture, a re-wrap) is an escape
+    // that drops the law for that receiver.
+    const recvs = new Map<OirValue, { pushes: OirInstr[]; escapes: number }>();
+    for (const b of form.blocks) {
+      if (!b.reachable) continue;
+      for (const s of b.instrs) {
+        if (s.dead) continue;
+        const raw = s.raw;
+        if (raw.k !== "call") continue;
+        const name = callBaseName(raw.func);
+        for (let i = 0; i < s.operands.length; i++) {
+          const o = s.operands[i];
+          if (o === undefined) continue;
+          const r = rootOf(o);
+          if (r.kind !== "instr" || r.instr === undefined) continue;
+          const defRaw = r.instr.raw;
+          if (!(defRaw.k === "call" && isCreationName(defRaw.func))) continue;
+          const scan = recvs.get(r) ?? { pushes: [], escapes: 0 };
+          if (i === 0 && (name === "rho_array_push" || name === "rho_bytes_push")) scan.pushes.push(s);
+          else if (!(i === 0 && isLenPreservingName(name))) scan.escapes++;
+          recvs.set(r, scan);
+        }
+      }
+    }
+
+    const blockById = new Map<number, OirBlock>();
+    for (const b of form.blocks) blockById.set(b.id, b);
+
+    for (const [recv, scan] of recvs) {
+      if (scan.escapes !== 0 || scan.pushes.length !== 1) continue;
+      const push = scan.pushes[0]!;
+      // The push's own loop: the smallest body frame that contains the
+      // push's block (the frame sets' ascending size order makes the
+      // first hit the innermost loop).
+      const frame = sub.tree.bodyFrameSets.find(([, ids]) => ids.has(push.block.id));
+      if (frame === undefined) {
+        continue;
+      }
+      const loop = frame[0];
+      // The build shape: the condition's own counting induction, strict
+      // ascending step +1 offset 0, no break, natural latches, the seed
+      // exactly the constant zero (the length then equals the bound).
+      let rec: FactsInduction | undefined;
+      for (const p of loop.header.params) {
+        const candidate = inductionRecordOf(sub, p, 0);
+        if (candidate !== undefined) {
+          rec = candidate;
+          break;
+        }
+      }
+      if (rec === undefined) continue;
+      if (!rec.ascending || !rec.strict || rec.step !== 1 || rec.offset !== 0) continue;
+      if (loop.brkEdges.length > 0) continue;
+      if (loop.latchEdges.some((e) => e.flow !== "latch")) continue;
+      const enterArg = loop.enterEdge.args[rec.index];
+      if (enterArg === undefined) continue;
+      const seedRoot = rootOf(enterArg);
+      const seedDef = seedRoot.kind === "instr" ? seedRoot.instr : undefined;
+      if (seedDef === undefined || seedDef.raw.k !== "const") continue;
+      if (Number(seedDef.raw.value) !== 0) continue;
+      const boundRoot = rootOf(rec.bound);
+      if (map.has(boundRoot)) continue; // two builds on one bound: ambiguous, refuse
+      // The answer must be the DECLARATION value — the value the body's
+      // receiver operands chase to (the elision pass's rootValue chase
+      // stops at the declareLocal, so the record's identity comparisons
+      // meet the queries only when the record names this exact object).
+      // Zero or several declarations refuse: the spelling is not the
+      // one-value binding the law reads.
+      let declValue: OirValue | undefined;
+      let declDup = false;
+      for (const b of form.blocks) {
+        if (!b.reachable || declDup) continue;
+        for (const s of b.instrs) {
+          if (s.dead || declDup) continue;
+          if (s.raw.k !== "declareLocal") continue;
+          const o = s.operands[0];
+          if (o === undefined) continue;
+          if (rootOf(o) === recv) {
+            if (declValue !== undefined) {
+              declDup = true;
+              break;
+            }
+            declValue = s.dst ?? undefined;
+          }
+        }
+      }
+      if (declDup || declValue === undefined) continue;
+      // The push's block must sit in the loop's direct body frame (it
+      // does — the frame lookup found it), and the frame must carry no
+      // other call and no nested control flow — no site can exist
+      // inside the build to read the fact mid-build.
+      let clean = true;
+      for (const id of frame[1]) {
+        if (id === loop.exit.id) continue; // the exit runs after the build
+        const fb = blockById.get(id);
+        if (fb === undefined) {
+          clean = false;
+          break;
+        }
+        if (fb.term !== null && fb.term.k !== "jump") {
+          clean = false;
+          break;
+        }
+        for (const fi of fb.instrs) {
+          if (fi.dead) continue;
+          if (fi.raw.k === "call" && fi !== push) {
+            clean = false;
+            break;
+          }
+        }
+        if (!clean) break;
+      }
+      // The condition chain: no calls either (the pure compare only).
+      for (const cb of loop.condChain) {
+        for (const ci of cb.instrs) {
+          if (ci.dead) continue;
+          if (ci.raw.k === "call") {
+            clean = false;
+            break;
+          }
+        }
+        if (!clean) break;
+      }
+      // Every path from entry to any observation passes the build: the
+      // loop's exit must dominate every reachable return block.
+      for (const rb of form.blocks) {
+        if (!rb.reachable || rb.term === null || rb.term.k !== "return") continue;
+        if (!dominates(loop.exit, rb)) {
+          clean = false;
+          break;
+        }
+      }
+      if (!clean) continue;
+      map.set(boundRoot, { recv: declValue, exit: loop.exit });
+    }
+    return map;
+  };
+
   // -- boundedByLen: the dominating-condition length relations. ------------
 
   const lenOfValue = (sub: FnSubstrate, v: OirValue): OirValue | undefined => {
@@ -1782,10 +2011,14 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     if (v.kind !== "instr") return undefined;
     const def = v.instr;
     if (def === undefined) return undefined;
+    // The build-loop exact length: a bound value that denotes the
+    // receiver's length by the build law answers as the len read — any
+    // shape of defining instruction carries it (the bound side of a
+    // consumer loop's condition is usually arithmetic, not a call).
+    const built = buildLengthsOf(sub).get(rootOf(v));
+    if (built !== undefined) return built.recv;
     if (def.raw.k === "call") {
-      let name = def.raw.func;
-      if (name.endsWith("_borrow")) name = name.slice(0, -"_borrow".length);
-      if (name.endsWith("_b")) name = name.slice(0, -"_b".length);
+      const name = callBaseName(def.raw.func);
       if (name !== "rho_array_len" && name !== "rho_bytes_len") return undefined;
       return def.operands[0];
     }
@@ -1873,8 +2106,16 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       case "enumInit":
       case "groupInit":
         return def; // a unique birth: the allocation itself
+      case "call":
+        // A creation call is a unique birth the same way: the runtime
+        // constructor allocates a fresh object and hands it to exactly
+        // this value (the same freshness law the bounds pass's build
+        // law and safe-call tables state for `rho_array_new` & co).
+        if (isCreationName(def.raw.func)) return def;
+        return undefined;
       case "loadLocal":
-      case "dup": {
+      case "dup":
+      case "declareLocal": {
         // Plumbing: chase the source value.
         const src = def.operands[0];
         return src !== undefined ? birthOf(sub, src, depth + 1) : undefined;
@@ -2081,6 +2322,11 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
       const sub = blocks.get(v.block);
       if (sub === undefined) return undefined;
       return lenOfValue(sub, v);
+    },
+    lenEstablishedAt(v) {
+      const sub = blocks.get(v.block);
+      if (sub === undefined) return undefined;
+      return buildLengthsOf(sub).get(rootOf(v))?.exit;
     },
     boundedByLen(v, recv) {
       const planted = corruption.boundedByLen?.();

@@ -875,7 +875,7 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
-  `lab/results/oir-baseline-2027-01-02-final.json`, re-taken on the
+  `lab/results/oir-baseline-2027-01-02-firwall.json`, re-taken on the
   merged wave's tree after the landing wave moved the recorded
   face since the 2027-01-01 re-record — the bounds pass's
   invariant-seed prelude moved 402 of the rows' module
@@ -972,18 +972,25 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   the substrate's own proofs now, and the suites hold them green: the
   named classes are lawful refusals the pins state as such — the
   rename gate refuses the compound `&&`/`||` condition spines and the
-  affine-offset spellings and the sites keep their checks
-  (`bounds.test.ts`'s compound-spine and affine-offset describes), the
-  snapshotted-length bound keeps its check with the register riding
-  the checked get, and the scan loops' conditions refuse the reducer's
-  condition law (`strength.test.ts`). The named classes: the
-  snapshotted-length `while` bound (`let n = a.len(); while i < n`),
-  `Bytes` write renames, compound conditions (`&&`/`||` spines over
-  reads), the build-law voiding edges (a foreign call, an alias parked
-  in a multi-write local, a second build loop), affine-offset details;
-  the downstream strength/unroll pins ride these (the register claims
-  sites the bounds pass did not elide, pinned as the kept checks they
-  are). The two measured size pins hold the substrate's own spelling:
+  sites keep their checks (`bounds.test.ts`'s compound-spine
+  describe), the snapshotted-length bound keeps its check with the
+  register riding the checked get, and the scan loops' conditions
+  refuse the reducer's condition law (`strength.test.ts`). The named
+  classes: the snapshotted-length `while` bound (`let n = a.len();
+  while i < n`), `Bytes` write renames, compound conditions
+  (`&&`/`||` spines over reads), the build-law voiding edges (a
+  foreign call, an alias parked in a multi-write local, a second build
+  loop, a push outside the build loop), the affine-offset spellings
+  over an untied bound; the downstream strength/unroll pins ride these
+  (the register claims sites the bounds pass did not elide, pinned as
+  the kept checks they are). The affine-offset refusal carries one
+  exception the build-law length fact prices: a site whose receiver's
+  length ties the loop bound — the fact layer's build-loop exact
+  length answers as the length read, the tie composes the constant
+  offset, and the spelling elides (the fir kernel's tap walk is the
+  measured face: lab/results/firwall-ab.json records the wall's
+  2.5x-class cure; `bounds.test.ts`'s affine-offset describe holds the
+  tied and untied faces side by side). The two measured size pins hold the substrate's own spelling:
   `const-use.test.ts` pins 6143 for the luma-fill push probe and 5928
   for the set-fill probe, every move named in the file's ledger
   comments (6155 -> 6191 under the grow-to-class cap fill, then 6161

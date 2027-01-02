@@ -766,8 +766,12 @@ function analyzeAndRewrite(
             const arg = s.operands[p]!;
             if (!arg.heap) continue;
             if (trackedMayAlias(arg, trackedValues)) {
-              if (callee === undefined) return false; // an unknown callee counts as a write
-              if (facts.paramWrites(callee, p) !== "never") return false;
+              if (callee === undefined) {
+                return false; // an unknown callee counts as a write
+              }
+              if (facts.paramWrites(callee, p) !== "never") {
+                return false;
+              }
             }
           }
           continue;
@@ -782,7 +786,9 @@ function analyzeAndRewrite(
           // A tracked row's REBIND refuses (the view's words would change
           // under the window); the row's own defining write — the binding's
           // declaration — is the value's birth, not a mutation of it.
-          if (rowSlots.has(s.dst!.slot) && !trackedValues.includes(s.dst!)) return false;
+          if (rowSlots.has(s.dst!.slot) && !trackedValues.includes(s.dst!)) {
+            return false;
+          }
         }
       }
     }
@@ -1957,6 +1963,15 @@ function analyzeAndRewrite(
       loop: OirLoop;
       rec: FactsInduction;
       coef: number;
+      /** The numeric-bound face: a strict ascending +1 loop whose
+       * condition compares against a numeric constant with a numeric
+       * seed — the carrier's interval [seed, bound-1] is exact
+       * arithmetic, no length tie and no stability question. Only the
+       * NEGATIVE coefficient face composes (the interval's top caps the
+       * index's LOW end, where no length is involved); a positive
+       * coefficient caps the high end and would still need the length
+       * atom, so it keeps the tie and refusal paths. */
+      numeric?: { seed: number; bound: number };
     }
     const contributors: Contributor[] = [];
     const rest: { lo: Form; hi: Form }[] = [];
@@ -1968,7 +1983,37 @@ function analyzeAndRewrite(
       if (rec === undefined) return undefined;
       const param = innermost.header.params[rec.index]!;
       if (param !== atom) return undefined;
-      contributors.push({ loop: innermost, rec, coef });
+      const entry: Contributor = { loop: innermost, rec, coef };
+      // The numeric-bound face (collection time, so the walk sees it
+      // regardless of the atoms' order): a strict ascending +1 loop
+      // whose condition compares against a numeric constant with a
+      // numeric nonnegative seed — the carrier's interval [seed,
+      // bound-1] is exact arithmetic, no length tie and no stability
+      // question. Only the NEGATIVE coefficient composes (the
+      // interval's top caps the index's LOW end, where no length is
+      // involved); a positive coefficient caps the high end and would
+      // still need the length atom, so it keeps the tie and refusal
+      // paths.
+      if (coef < 0 && rec.strict && rec.offset === 0 && rec.ascending && rec.step === 1) {
+        const numericBoundRoot = rootValue(rec.bound);
+        const numericBoundRange = rangeForm(numericBoundRoot);
+        const numericBound = numericBoundRange !== undefined ? formNumeric(numericBoundRange.lo) : undefined;
+        const numericEnterArg = innermost.enterEdge.args[rec.index];
+        const numericSeedRange = numericEnterArg !== undefined ? rangeForm(numericEnterArg) : undefined;
+        const numericSeed = numericSeedRange !== undefined ? formNumeric(numericSeedRange.lo) : undefined;
+        if (
+          numericBound !== undefined &&
+          numericSeed !== undefined &&
+          numericSeed >= 0 &&
+          numericBound > numericSeed &&
+          numericBound <= 1 << 30 &&
+          formNumeric(numericBoundRange!.hi) === numericBound &&
+          formNumeric(numericSeedRange!.hi) === numericSeed
+        ) {
+          entry.numeric = { seed: numericSeed, bound: numericBound };
+        }
+      }
+      contributors.push(entry);
     }
     for (const [atom, coef] of idxForm.atoms) {
       if (contributors.some((c) => c.loop.header.params[c.rec.index] === atom)) continue;
@@ -2067,6 +2112,9 @@ function analyzeAndRewrite(
       // condition caps the carrier one below the bound, and +1 from there
       // is still inside the i32 range.
       if (c.rec.step !== 1) return undefined;
+      // The numeric-bound contributors marked at collection time carry
+      // their exact interval — no tie, no prelude, no stability walk.
+      if (c.numeric !== undefined) continue;
       const len = facts.lenRecvOf(boundRoot);
       if (len !== undefined) {
         if (lenValue === undefined) lenValue = len;
@@ -2155,8 +2203,13 @@ function analyzeAndRewrite(
           ? [...descSeedForms[0]!.atoms.keys()].find((a) => facts.lenRecvOf(a) !== undefined)
           : undefined;
       const capAtom = capSpecs[0]?.atom ?? seedLenAtom ?? rootValue(contributors[0]!.rec.bound);
-      const boundBlock = defBlockOf(capAtom);
-      const capInstr = capAtom.kind === "instr" ? capAtom.instr : undefined;
+      // The length's establishment point: a build-law fact establishes at
+      // its build loop's exit (everything before it is the build itself —
+      // the pushes the stretch must not sweep); a read-style fact at its
+      // own def.
+      const established = facts.lenEstablishedAt(capAtom);
+      const boundBlock = established ?? defBlockOf(capAtom);
+      const capInstr = established === undefined && capAtom.kind === "instr" ? capAtom.instr : undefined;
       const sink = contributors[contributors.length - 1]!.loop.header;
       const rowSlots = new Set<number>([recvRoot.slot]);
       if (!lengthStable(contributors.map((c) => c.loop), [recvRoot], rowSlots, boundBlock, capInstr, sink)) {
@@ -2176,6 +2229,14 @@ function analyzeAndRewrite(
     for (let i = 0; i < contributors.length; i++) {
       const c = contributors[i]!;
       if (c.rec.ascending) {
+        if (c.numeric !== undefined) {
+          // The numeric interval's top caps the LOW end (the negative
+          // coefficient carried it here): every body value sits at or
+          // below bound-1, so the index's share of this carrier bottoms
+          // at (bound-1)*coef.
+          lo += (c.numeric.bound - 1) * c.coef;
+          continue;
+        }
         const enterArg = c.loop.enterEdge.args[c.rec.index];
         if (enterArg === undefined) return undefined;
         const seed = rangeForm(enterArg);
@@ -2208,6 +2269,15 @@ function analyzeAndRewrite(
       for (let i = 0; i < contributors.length; i++) {
         const c = contributors[i]!;
         if (c.rec.ascending) {
+          if (c.numeric !== undefined) {
+            // The numeric interval's bottom rides the HIGH end (the
+            // negative coefficient carried it here): the carrier's
+            // share of the index tops at seed*coef.
+            const scaled = formScale(formConst(c.numeric.seed), c.coef);
+            if (scaled === undefined) return undefined;
+            hi = formAdd(hi, scaled);
+            continue;
+          }
           const spec = capSpecs[capIdx++]!;
           // The pre-step cap, over the bound's own length value: ascending
           // strict `v <= bound - offset - 1`, inclusive `v <= bound - offset`.
@@ -2243,7 +2313,9 @@ function analyzeAndRewrite(
     if (factsLo !== undefined && factsLo > lo) return undefined;
     if (raw.func.includes("_unchecked")) return undefined;
     const renamed = renameUnchecked(raw.func);
-    if (userFns.has(renamed)) return undefined;
+    if (userFns.has(renamed)) {
+      return undefined;
+    }
     raw.func = renamed;
     raw.elided = true;
     result.renamed++;

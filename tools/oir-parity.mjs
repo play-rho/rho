@@ -5,16 +5,20 @@
  * and its module runs in-process (the `rho run` engine path: the CLI's
  * byte-exact WASI shim, the built-in clock, main() called directly),
  * judged against the RECORDED oracle face
- * (lab/results/oir-baseline-2027-01-01-final.json — the
- * 2027-01-01 re-record on the settled tree, taken after the pre-take
- * landing wave moved the recorded face since the floatsigned face —
- * the kernels convert/mixed/matmul cures and the ndarray strided-iter
- * cure moved the library programs' bytes, the dogfood modernizations
- * moved std's, the checker's const-recovery cure touched the generic
- * faces, and five coverage lanes grew the corpus to 1167 programs;
- * the sweep read 2334 rows with zero failures and every behavioral
- * digest held green against the tree's own runs; the predecessor
- * faces carry the supersededBy headers): the observable outputs
+ * (lab/results/oir-baseline-2027-01-02-firwall.json — the
+ * 2027-01-02 re-record on the FIR bounds cure's tree, taken after the
+ * recorded face drifted since the 01-02-final take on two faces:
+ * master's own post-face landings (the rc-insert member-fill cure, the
+ * const-generics cures) moved the import-carrying programs' none-level
+ * bytes, and the bounds cure itself (oir/facts.ts's build-loop exact
+ * length, oir/bounds.ts route A's numeric negative-coefficient
+ * contributor, the birth chase's creation-call births) moved the
+ * optimizer-level hashes of the push-built-array programs — the fir
+ * kernel's tap walk the measured face, its wall's cure recorded in
+ * lab/results/firwall-ab.json; the sweep read 2346 rows with zero
+ * behavioral divergences and every stdout/stderr digest held green
+ * against the tree's own runs; the predecessor faces carry the
+ * supersededBy headers): the observable outputs
  * the flip-era green sweep recorded, re-taken as the tree moved — after
  * the counting cures legitimately moved the none-level RC spelling,
  * after the day's backend cures and the facts-precision change
