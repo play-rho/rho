@@ -2272,6 +2272,32 @@ class RcInserter {
             }
             break;
           }
+          if (instr.k === "groupSet" && this.isGuardedGroupSlot(instr.dst)) {
+            // The GUARDED ENUM temp's member fill (the struct literal's
+            // splice of a guarded enum field read out of a heap row, the
+            // dead zero's member writes): ONE init for the whole fill
+            // sequence, at the FIRST member (the tag word — a fill always
+            // starts there), never between the fills: a mid-sequence
+            // release would guard-test the NEW tag word over a LATER
+            // fill's live payload word (the span-row read's fill law, the
+            // write-side twin). The reused temp's old words release under
+            // their own — still valid — tag before the first fill
+            // overwrites it (initSlot's defensive whole-row drop, which
+            // fires only when the row holds a count of its own: owned or
+            // maybe; a borrowed row's counts live in the allocation that
+            // consumed it, so its re-fill needs no release). The
+            // per-member sources are the fill's read pieces — untracked
+            // scalars whose counts the dup spellings carry — so the
+            // consume is the scalar no-op; the row lands owned and its
+            // release is the frame-end law's.
+            this.consumeSlot(instr.src, state);
+            const firstFill = instr.member === undefined || instr.member === 0;
+            if (firstFill) {
+              this.initSlot(instr.dst, out, state, "owned");
+            }
+            out.push(instr);
+            break;
+          }
           if (instr.k === "groupSet" && this.isGuardedSpanSlot(instr.dst)) {
             // The SPAN ROW member overwrite: the span's old embedded words
             // release under their own tag BEFORE the first fill overwrites
@@ -3704,6 +3730,27 @@ export class RcVerifier {
               // owned state that write established.
               const firstFill = instr.dstMember === undefined || instr.dstMember === 0;
               if (firstFill) this.writeSlot(instr.dst);
+            }
+            break;
+          }
+          if (instr.k === "groupSet" && this.isGuardedGroupSlot(instr.dst)) {
+            // The guarded enum temp's member fill (the inserter's fill-law
+            // twin): the FIRST member (the tag word) initializes the row —
+            // the reused row's pre-release walked ahead of it as the
+            // whole-form dropGuarded the fill init inserted — and the
+            // later members ride the owned state that fill established.
+            // An owned row meeting the first fill is a missing pre-release
+            // (the init's defensive drop failed to walk).
+            if (instr.src !== undefined) this.consumeSlot(instr.src);
+            const firstFill = instr.member === undefined || instr.member === 0;
+            if (firstFill) {
+              const g = this.state.get(instr.dst) ?? "uninit";
+              if (g === "owned") {
+                this.error(
+                  `slot '${this.slotName(instr.dst)}' is overwritten while still owned (missing drop)`,
+                );
+              }
+              this.state.set(instr.dst, "owned");
             }
             break;
           }
