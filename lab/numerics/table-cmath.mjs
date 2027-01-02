@@ -192,7 +192,7 @@ function rhoHypot(a, b) {
  * and the wasmtime leg ride different rep counts by design, and an
  * unre-filled accumulate answers a different integer per rep count).
  */
-function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, pendingTake = false, argFill, libCall, plainBody, jsStep, note, floors, bound, cls }) {
+function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = false, refill = false, repsLocked = false, argFill, libCall, plainBody, jsStep, note, floors, bound, cls }) {
   // The classification the measurements state: the elementwise walks are
   // memory-bound elementwise (two to four scalars of traffic per cell
   // against a handful of lane ops), so their floors ride the copy
@@ -244,8 +244,6 @@ function cmathRow({ op, width, into, withB = false, realOut = false, zeroInit = 
     // A locked row rides the same rep count on both engines; the
     // record's per-entry reps fields state what rode.
     ...(repsLocked ? { repsLocked: true } : {}),
-    // pendingTake is retired surface kept only while the committed census predates the row — the final take lands it and the same commit removes the field (the guard pin names the cleanup).
-    ...(pendingTake ? { pendingTake: true } : {}),
     ...(note !== undefined ? { note } : {}),
     driver: {
       imports: ['import "kernels/cmath";', 'import "std/complex";', 'import "std/math";'],
@@ -334,7 +332,6 @@ for (const width of [F64, F32]) {
     op: `copyInto${s}`,
     width,
     into: true,
-    pendingTake: true,
     libCall: `copyInto${s}(zw, aw)`,
     plainBody: (w2, at) => [
       "let mut i = 0;",
@@ -356,7 +353,6 @@ for (const width of [F64, F32]) {
     op: `copy${s}`,
     width,
     into: false,
-    pendingTake: true,
     libCall: `copy${s}(aw)`,
     plainBody: (w2, at) => [
       "let mut i = 0;",

@@ -250,23 +250,14 @@ named — a new export that escapes both the table and the catalog is a
 red pin, never a silent hole. A wave that lands rows for an entry
 shrinks it; a wave that lands every row deletes it.
 
-Two markers keep the surface guard honest between takes, both
-machine-checked and both inert once the record carries the rows:
+One marker keeps the surface guard honest between takes,
+machine-checked and inert once the record carries the rows:
 
 - `pendingArms` — a row whose arms have not landed: the census run
   records it as verdict "unmeasured" (an empty floors block is never a
   promise verdict), the gate's verdict mode names it, and the renderer
   prints it as a pending line, never as an empty table. No row carries
   it today — the threads arms landed and their rows are measured-ready.
-- `pendingTake` (the 2026-12-30 audit lane's reduction family rows and
-  the cmath copy rows) — measured-ready rows the committed record
-  predates; the final matrix take carries them, and the surface guard
-  names the gap until then instead of reading staleness. The marker is
-  retired surface everywhere else: the threads rows' spelling, the
-  harness's copy-through and the renderer's read are gone (the record
-  carries the threads rows), and a marker on a row the record carries
-  reds the guard — the take landed it, so the same commit removes the
-  field, the drift guard's disjunct, and this paragraph's remainder.
 
 ## The threads-path rows' shape
 
