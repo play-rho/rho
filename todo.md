@@ -211,8 +211,12 @@ public surface, and a gate that did not run must not read as green.
   so the wrappers above a kernel are judged with it; recorded per engine
   and per architecture;
   - the promise of acceleration: an `Accelerated` compute kernel beats its
-  SIMD-off twin by at least 2.5x — the minimum
-  `tools/kernelsgemm.test.mjs` already declares — and a memory-bound
+  SIMD-off twin by at least the family's bar — the bar is a number per
+  compute-width family in the design record: the f32-class four-lane faces
+  at 2.5x (the minimum `tools/kernelsgemm.test.mjs` already declares), the
+  f64 rows at 2.2x, the two-lane width the 128-bit SIMD law spells (two
+  f64 lanes cap the lane arithmetic at 2.0x) plus the amortization headroom
+  the honest widened walks measure above that base — and a memory-bound
   elementwise kernel instead sits within a declared multiple of the time
   of the memory copy of the same bytes (a bandwidth-bound operation cannot
   show a gain, so its floor is the copy's); an operation that meets

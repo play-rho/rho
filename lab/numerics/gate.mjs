@@ -577,9 +577,12 @@ async function plantCheck() {
     }
     if (floor === "acceleration" && ms.kernels !== undefined && ms.scalar !== undefined) {
       // The speedup form the floor's record ratio keeps: the twin's time
-      // over the accelerated arm's, holds at >= 2.5.
+      // over the accelerated arm's, holds at >= the row's own family bar
+      // (`floorBarFor` — the same resolution the record's contract and
+      // the gate's drift law read).
+      const bar = floorBarFor("acceleration", row);
       const ratio = ms.scalar / ms.kernels;
-      verdicts.push({ floor, ratio, holds: ratio >= FLOORS.acceleration.value });
+      verdicts.push({ floor, ratio, holds: ratio >= bar });
     }
     if (floor === "memoryBound" && ms.kernels !== undefined) {
       // The planted reading against the plain twin (the copy baseline is

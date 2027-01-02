@@ -170,7 +170,23 @@ export function classifyGaps(record, reading) {
     gaps.push("wrapper-chain");
   }
   if (floor === "memoryBound") {
-    if (ms.kernels !== undefined && ms.scalar !== undefined && ms.kernels / ms.scalar < 1.2) {
+    // The refusal predicate reads the walk's own widening evidence — the
+    // SPEEDUP (the scalar twin's time over the accelerated arm's, the
+    // same form and the same 1.2 bar the acceleration floor's predicate
+    // reads), never a time-form ratio. A time-form `kernels/scalar`
+    // threshold admits every widening above 0.83x as a "refusal" (a
+    // 3.47x-widened walk reads 0.29 in time form and fires the class),
+    // so the old shape filed genuinely widened walks as refusals — a
+    // mechanical error the reviewed classifier change cures: a widened
+    // walk is not a refusal. The walk is a refusal when it sits at its
+    // scalar twin (the speedup under 1.2x, the vectorizer-refusal
+    // applies-clause's own parity signature).
+    if (
+      ms.kernels !== undefined &&
+      ms.scalar !== undefined &&
+      ms.kernels > 0 &&
+      ms.scalar / ms.kernels < 1.2
+    ) {
       gaps.push("vectorizer-refusal");
     }
     if (plainOf.plain !== undefined && ms.kernels / plainOf.plain > FLOORS.memoryBound.value) {
