@@ -875,15 +875,22 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   is re-taken whenever legitimate optimizer changes move the
   recorded face (the writer's `--baseline-out` mode refuses a red
   run and records the normalized hashes; the current record is
-  `lab/results/oir-baseline-2027-01-01-final.json`, re-taken on the
-  settled tree after the pre-take landing wave moved the recorded
-  face since the floatsigned re-record — the kernels convert/mixed/
-  matmul cures and the ndarray strided-iter cure moved the library
-  programs' bytes, the dogfood modernizations moved std's, the
-  checker's const-recovery cure touched the generic faces, and five
-  coverage lanes grew the corpus to 1167 programs — while every
-  behavioral row held green (the sweep read 2334 rows, zero
-  failures); the predecessor record
+  `lab/results/oir-baseline-2027-01-02-final.json`, re-taken on the
+  merged wave's tree after the landing wave moved the recorded
+  face since the 2027-01-01 re-record — the bounds pass's
+  invariant-seed prelude moved 402 of the rows' module
+  hashes (the looped programs the seed chain now prices), and the
+  const-generics additions grew the corpus to 1173 programs — while
+  every behavioral row held green (the sweep read 2346 rows, zero
+  failures); the predecessor records
+  `lab/results/oir-baseline-2027-01-01-final.json` — itself taken
+  on the settled tree after the pre-take landing wave moved the
+  recorded face since the floatsigned re-record (the kernels
+  convert/mixed/matmul cures and the ndarray strided-iter cure
+  moved the library programs' bytes, the dogfood modernizations
+  moved std's, the checker's const-recovery cure touched the
+  generic faces, and five coverage lanes grew the corpus to 1167
+  programs) — and
   `lab/results/oir-baseline-2027-01-01-guardedface.json` — itself taken
   after the lowering-level cures that landed since the earlier
   re-record — the f32 guarded-slot width cure's i64-class word, the
@@ -892,7 +899,7 @@ whole, and the substrate is the pipeline — and 2026-12-31 by Decision 7
   rows while every behavioral row held green on the stale face
   (`lab/results/oir-parity-2027-01-01-staleface.json`: 2262
   comparisons, 0 behavioral divergences, 45 none-level hash moves x
-  both SIMD axes) — carries the supersededBy
+  both SIMD axes) — carry the supersededBy
   header, and a face whose hash column
   predates the normalized law migrates once through
   `tools/oir-parity-hashmigrate.mjs`). The census

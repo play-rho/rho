@@ -2,15 +2,15 @@
  * The fast leg of the differential gate: a representative subset of the
  * corpus compiled by the one pipeline and held to the RECORDED
  * oracle face — the baseline rows of
- * lab/results/oir-baseline-2027-01-01-final.json (recorded off
- * the green sweep of 2027-01-01 on the settled tree, taken after the
- * pre-take landing wave moved the recorded face since its predecessor —
- * the kernels convert/mixed/matmul cures and the ndarray strided-iter
- * cure moved the library programs' bytes, the dogfood modernizations
- * moved std's, the checker's const-recovery cure touched the generic
- * faces, and five coverage lanes grew the corpus to 1167 programs; the
- * sweep read 2334 rows with zero failures, every behavioral digest
+ * lab/results/oir-baseline-2027-01-02-final.json (recorded off
+ * the green sweep of 2027-01-02 on the merged wave's tree, taken after
+ * the landing wave moved the recorded face since its predecessor —
+ * the bounds pass's invariant-seed prelude moved 402 of the rows'
+ * module hashes (the looped programs the seed chain now prices), and
+ * the const-generics additions grew the corpus to 1173 programs; the
+ * sweep read 2346 rows with zero failures, every behavioral digest
  * held green against the tree's own runs; the predecessor files
+ * oir-baseline-2027-01-01-final.json,
  * oir-baseline-2027-01-01-floatsigned.json and
  * oir-baseline-2027-01-01-covstd.json carry the supersededBy headers;
  * the file's `what` block names the recording run), judged on stdout
@@ -22,7 +22,7 @@
  * concat pin, and the dedicated parity pins — each at every opt level)
  * over both SIMD axes, with the wasmtime leg and
  * the compile-time margin, is the explicit script:
- * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-01-final.json`
+ * `node tools/oir-parity.mjs --vs-baseline lab/results/oir-baseline-2027-01-02-final.json`
  * (see that file's header for the oracle, the axes and the corpus
  * definition).
  *
@@ -59,7 +59,7 @@ import { differentialCorpus, baselineEntry, normalizedModuleHash, parityPins } f
 // bytes, never time, but a dead runner is a dead run).
 const loadSkip = loadGateSkip();
 
-const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2027-01-01-final.json", import.meta.url));
+const BASELINE_PATH = fileURLToPath(new URL("../lab/results/oir-baseline-2027-01-02-final.json", import.meta.url));
 const baseline = (() => {
   try {
     return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
@@ -69,7 +69,7 @@ const baseline = (() => {
 })();
 const baselineSkip =
   baseline === undefined
-    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2027-01-01-final.json) — land the differential gate's baseline record"
+    ? "the recorded oracle's baseline is absent (lab/results/oir-baseline-2027-01-02-final.json) — land the differential gate's baseline record"
     : false;
 
 const corpus = loadSkip === false && baselineSkip === false ? differentialCorpus() : [];
