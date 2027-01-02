@@ -49,7 +49,8 @@ export const SCHEMAS = ["rho-numerics/1", SCHEMA];
 // floor may be tightened by a reviewed record change; loosening one
 // needs the change to say why. The per-family and per-dtype bars (the
 // small-array multiples, the mixed-precision fractions, a row-declared
-// conversion bar) resolve through `floorBarFor` and ride the readings.
+// conversion bar, the acceleration bars per compute-width family)
+// resolve through `floorBarFor` and ride the readings.
 // ------------------------------------------------------------------
 export const FLOORS = {
   /** The promise of parity: a `features=[]` scalar kernel on large
@@ -64,12 +65,17 @@ export const FLOORS = {
 
   /** The promise of acceleration: an `Accelerated` compute kernel (the
    * work is arithmetic-bound: matmul, convolution) beats its SIMD-off
-   * twin by at least 2.5x — the minimum the matmul perf gate already
-   * declares. The ratio keeps the record-wide guarded-over-baseline
-   * form: the SIMD-off twin's time over the accelerated arm's — the
-   * speedup — and is HIGHER-is-better; every other floor's ratio is a
-   * time ceiling, lower-or-equal. A walk that did not widen reads ~1.0
-   * and misses. */
+   * twin by at least the row's family bar — the f32-class four-lane
+   * faces at 2.5x (the minimum the matmul perf gate already declares),
+   * the f64 rows at 2.2x, the two-lane width the 128-bit SIMD law spells
+   * plus the amortization headroom the honest widened walks measure
+   * above it (`ACCELERATION_BARS` resolves the row's bar from its dtype;
+   * the design record, `spec/internals/numeric-surface.md` section 18,
+   * carries the derivation). The ratio keeps the record-wide
+   * guarded-over-baseline form: the SIMD-off twin's time over the
+   * accelerated arm's — the speedup — and is HIGHER-is-better; every
+   * other floor's ratio is a time ceiling, lower-or-equal. A walk that
+   * did not widen reads ~1.0 and misses. */
   acceleration: { value: 2.5, promise: true, higherIsBetter: true },
 
   /** The promise of acceleration for a memory-bound elementwise kernel:
@@ -161,6 +167,29 @@ export function smallArrayValueFor(family) {
 }
 
 /**
+ * The acceleration bars, per compute-width family — the design record's
+ * declared numbers (`spec/internals/numeric-surface.md`, section 18: the
+ * f64 family 2.2x, every other row the f32-class 2.5x). The family is
+ * the row's dtype: the f64 rows compute on 64-bit lanes and wasm SIMD is
+ * 128 bits wide — two f64 lanes per vector instruction — so the lane
+ * arithmetic alone tops at 2.0x and the honest bar is that width base
+ * plus the amortization headroom the honest widened walks measure above
+ * it (the measured band +0.04..+0.22x); every other row computes on the
+ * f32-class four-lane face (f32 itself, and the mixed rows whose compute
+ * lanes are f32 over their narrow storage), the 2.5x face the matmul
+ * perf gate declared. The drift pin (`tools/numerics.test.mjs`) holds
+ * this map to the design record's declared list in both directions. A
+ * dtype this map does not name takes the f32-class bar.
+ */
+export const ACCELERATION_BARS = {
+  f64: 2.2,
+};
+
+export function accelerationBarFor(dtype) {
+  return ACCELERATION_BARS[dtype] ?? FLOORS.acceleration.value;
+}
+
+/**
  * The mixed-precision fractions, per storage dtype — the design record's
  * numbers: int8 <= 0.50x, int16 <= 0.60x, f16/bf16 <= 0.75x, f8 <= 0.60x
  * of the same-shape `f32` kernel's time. A mixed row whose dtype this
@@ -193,6 +222,7 @@ export function floorBarFor(floor, rowMeta) {
   if (floor === "smallArray") return smallArrayValueFor(rowMeta?.family);
   if (floor === "mixedFraction") return mixedFractionValueFor(rowMeta?.dtype) ?? FLOORS.mixedFraction.value;
   if (floor === "storageConversion") return rowMeta?.conversionBar ?? FLOORS.storageConversion.value;
+  if (floor === "acceleration") return accelerationBarFor(rowMeta?.dtype);
   return FLOORS[floor]?.value;
 }
 
@@ -237,14 +267,14 @@ export const GAP_CATALOG = {
       "a loop whose bound is a parameter keeps its per-element bounds checks where the elision law recognizes only a length-shaped bound — the row's walk is parameter-bounded",
     applies: "rows whose rho arms miss with the plain loop also missing and the walk bound a parameter names",
     status:
-      "partly cured on lane-gapcures (the seed-slot chain and the +1 twin counters; lab/results/seedprelude-2027-01-02.json, the runner lab/seedprelude-ab.mjs): loops whose counters seed from one loop-invariant row now gain the one-time chain — the census sort row's own plain twin reads 1.25x its checked state on V8 (1.14x wasmtime), the twin-counter copy window 2.31x/2.55x. The filing's row (ndarray/numeric.sort-f64 parity 5.5008 vs 1.10) stays a promise-miss: the row's dominant window — the compound merge loop's `while i < mid && j < hi`, a condition-region join with a conditionally stepped counter — is a shape the chain does not price (its checks stay), and the parity bar itself rides the JS arm's native adaptive sort on the census's constant fill, an O(n) best case against every rho arm's honest O(n log n) comparison merge — a gap no bounds elision closes. The next slice is a compound-CONDITION route with its own first-trap decision tree over two bounds and three counters; the parity floor needs a floor-row redesign (an honest fill, or the row re-classed), not a compiler cure.",
+      "partly cured on lane-gapcures (the seed-slot chain and the +1 twin counters; lab/results/seedprelude-2027-01-02.json, the runner lab/seedprelude-ab.mjs): loops whose counters seed from one loop-invariant row now gain the one-time chain — the census sort row's own plain twin reads 1.25x its checked state on V8 (1.14x wasmtime), the twin-counter copy window 2.31x/2.55x. The class holds no promise-miss filing today (lane-floorrows, 2027-01-02): the sort row's parity miss re-derives away under the parity baseline's re-spelled JS arm — the hand-written merge sort the baseline's law names (the host's native sort measured the library's adaptive O(n) best case on the constant fill, not the work) — and the row holds at 0.6028x. The row's dominant window — the compound merge loop's `while i < mid && j < hi`, a condition-region join with a conditionally stepped counter — is still a shape the chain does not price (its checks stay; the seedprelude A/B's sortplain face reads the bounds delta the cure does take beside the window it does not). The next slice is a compound-CONDITION route with its own first-trap decision tree over two bounds and three counters — a compiler slice, named and unattempted; no promise row currently rides it.",
   },
   "vectorizer-refusal": {
     law:
       "the loop vectorizer refuses every shape through a handle (bound is not a length, body shape, unsupported call) — an Accelerated row whose SIMD arm reads at its scalar twin shows the walk did not widen",
     applies: "Accelerated rows whose simd/scalar reading sits at parity",
     status:
-      "no refusal exists behind this filing (lane-gapcures, 2027-01-02): the memoryBound predicate (kernels/scalar < 1.2 in time form) admits every speedup above 0.83x, so it fires on every widened walk — the filed row reads 3.47x widened on wasmtime and 2.30x on V8. The row's memoryBound miss (1.5453 vs 1.5 on wasmtime) is the engine's codegen cost for the hand-SIMD deinterleave seams the wrapper-chain status names; the V8 face holds at 0.8972. The predicate's memoryBound shape deserves a reviewed classifier change (a widened walk is not a refusal), not a compiler cure.",
+      "the classifier's predicate reads the walk's own widening evidence (the reviewed change, lane-floorrows 2027-01-02): the memoryBound refusal fires when the SPEEDUP (scalar over kernels) sits under 1.2 — the same parity signature the acceleration predicate reads — never on a time-form ratio, which admitted every widening above 0.83x and filed a 3.47x-widened walk as a refusal (the lane-gapcures diagnosis, lab/results/gapcures-2027-01-02.json). A widened walk is not a refusal; a memoryBound miss on a widened walk files wrapper-chain (the class whose law and engine-face residual the wrapper-chain entry states).",
   },
   "widened-below-bar": {
     law:

@@ -2868,7 +2868,7 @@
       "kind": "dated-copy",
       "harness": "node lab/numerics/numerics-run.mjs",
       "reason": "the unified numerical performance system's census record: the whole 170-row operation table (the kernel families, the cmath pair, the bytes/intvector rows, gemm, convolution, the FFT compute row, the storage conversions, the mixed-precision gemm band, the ndarray dense faces and the sort family) measured as the library call under the default build, its features=[] twin, the in-driver plain twin, the JS TypedArray twin on the same rounds and the Rust reference where a like-for-like one exists; the bulk shapes on BOTH engines (the clocked-spawn protocol on wasmtime 40.0.0), the consumer section riding under its ONE definition \u2014 re-taken by the harness's own run command through the memory-bounded runner (8192/12288 named budgets, peak 1088.7 MiB process, wall 13.3 minutes)",
-      "note": "the 2026-12-29 landing capture, re-taken whole on the 2027-01-01 final tree (rho-numerics/2), and since refreshed by the quiet --rows merge take of 2027-01-02 on tree 0dfa63130d5ad4292dc6242f0c9b6c828d8b3de4 (load average at start 1.95, wall 11.0 s, peak 754.9 MiB process / 1052.7 MiB tree; the rows kernels/cmath.macIntoC64-f32, kernels/cmath.magnitudeC64-f32 and kernels/cmath.copyC64-f32 re-measured solo in one calm window, all nine V8 rounds' calibrations healthy at 0.90-1.03x against the committed take's poisoned 20x window): the merged record reads 5 promise-miss rows among 190 (each miss gap-filed under the catalog's predicates, 0 unfiled findings) \u2014 kernels/cmath.magnitudeC64-f32 flipped to holds (wasmtime acceleration 2.521x against the 2.5 bar), kernels/cmath.macIntoC64-f32's copy-multiple miss stands at 1.547x with its filing; the contract, the four README comparison blocks and the gate verdict all regenerate from this one record"
+      "note": "the 2026-12-29 landing capture, re-taken whole on the 2027-01-01 final tree (rho-numerics/2), refreshed by the quiet --rows merge take of 2027-01-02 on tree 0dfa63130d5ad4292dc6242f0c9b6c828d8b3de4 (the calm window that re-measured kernels/cmath.macIntoC64-f32 with its copy baseline and kernels/cmath.magnitudeC64-f32 and kernels/cmath.copyC64-f32 solo, load average at start 1.95), and then reconciled by the lane-floorrows merge (2027-01-02, tree e661f89605031276433054adf6e38ff208abb58f) which transplanted the four re-judged rows kernels/conv.convolveF64-f64, kernels/cmath.magnitudeC128-f64, lab/kernels.fft-f64 and ndarray/numeric.sort-f64 from the lane-floorrows --rows merge take on tree 9524c860bf2b902895543d01499d271043dfb121 (load average at start 3.31) and re-derived the whole contract through the same derivation the full take runs, under the floor laws\u2019 reviewed record change (the acceleration bar is a number per compute-width family: f64 2.2x, the two-lane SIMD width plus the measured amortization band; f32-class 2.5x unchanged) and the classifier\u2019s reviewed predicate (a widened walk is not a refusal). The reconciled record reads 190 rows \u2014 178 promise-holds, 3 promise-miss each gap-filed (0 unfiled findings), 9 no-promise: kernels/cmath.magnitudeC128-f64 flipped to holds (V8 acceleration 2.3362x against the 2.2 family bar), ndarray/numeric.sort-f64 flipped to holds under the parity baseline\u2019s re-spelled JS arm (the hand-written merge sort the baseline law names; the native library sort is not a loop of the same work and its adaptive best case on the constant fill measured the library, not the work), kernels/cmath.macIntoC64-f32\u2019s copy-multiple miss stands at the calm-window coherent face 1.5471x with its filing re-derived under the wrapper-chain class (the lane-floorrows take\u2019s own face, 1.5707x against the prior take\u2019s copy wall, does not land \u2014 the coherent arms-plus-baseline pair decides), and kernels/conv.convolveF64-f64 (2.0724x/2.1338x) and lab/kernels.fft-f64 (1.9057x/1.6855x V8, 2.1948x wasmtime) keep their honest misses stated beside the 2.2x bar. The contract, the four README comparison blocks and the gate verdict all regenerate from this one record"
     },
     {
       "record": "form-env-penv.json",
@@ -3779,7 +3779,7 @@
   "currency": {
     "law": "the re-take trigger machine-checked (lab/notes/wall-measurement-recipe.md): a retake row whose named inputs' bytes differ from its capture anchor's reads STALE until re-taken; the lawful cure is the quiet re-take plus a fresh capture block, never a stamp edit; a legitimate change moves this block in the same commit",
     "recordedAt": "2027-01-02",
-    "tree": "79650f9b835ea84431f5279cfe3ebe345c7beec0",
+    "tree": "78f67690c5de4c9d5fdd195df496bab556d150ec",
     "stale": [
       "access-hoist.json",
       "arrayops-gelu-ab.json",
@@ -3828,6 +3828,7 @@
       "registry-intern-scale.json",
       "relaxsimd.json",
       "rtperf-runpath.json",
+      "seedprelude-2027-01-02.json",
       "selfhost-remeasure.json",
       "strength-reduction.json",
       "strhash.json",

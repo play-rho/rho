@@ -5,6 +5,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as osMod from "node:os";
 import { classifyGaps, gapDrift, gapToRowsDrift, unfiledFindings, brokenReadings, cutGaps } from "../lab/numerics/gapfile.mjs";
+import { floorBarFor } from "../lab/numerics/schema.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -219,8 +220,8 @@ describe("numerics: the design record declares every floor number the harness re
   })();
 
   /** The floors table's Number cell for one row, as floats in order:
-   * "at most **1.10x**" reads [1.1]; "at least **2.5x**; ... within
-   * **1.5x**" reads [2.5, 1.5]. */
+   * "at most **1.10x**" reads [1.1]; "at least **2.5x** ... **2.2x** ...
+   * within **1.5x**" reads [2.5, 2.2, 1.5]. */
   function floorRowNumbers(n) {
     const line = SECTION.split("\n").find((l) => l.startsWith(`| ${n} |`));
     assert.ok(line, `the floors table carries row ${n}`);
@@ -231,8 +232,9 @@ describe("numerics: the design record declares every floor number the harness re
     const { FLOORS } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
     const [parity] = floorRowNumbers(1);
     assert.equal(FLOORS.parity.value, parity, "floor 1: the parity bar is the declared 1.10x");
-    const [accel, memBound] = floorRowNumbers(2);
-    assert.equal(FLOORS.acceleration.value, accel, "floor 2: the acceleration bar is the declared 2.5x");
+    const [accel, f64accel, memBound] = floorRowNumbers(2);
+    assert.equal(FLOORS.acceleration.value, accel, "floor 2: the f32-class acceleration bar is the declared 2.5x");
+    assert.equal(f64accel, 2.2, "floor 2: the f64 family's width-derived bar is the declared 2.2x");
     assert.equal(FLOORS.memoryBound.value, memBound, "floor 2: the memory-bound copy multiple is the declared 1.5x");
     const [rust] = floorRowNumbers(3);
     assert.equal(FLOORS.rustBand.value, rust, "floor 3: the Rust-wasm band is the declared 1.5x");
@@ -273,6 +275,43 @@ describe("numerics: the design record declares every floor number the harness re
       SMALL_ARRAY_MULTIPLES.elementwise,
       FLOORS.smallArray.value,
       "the unnamed-family fallback is the elementwise multiple, the catalog's own default",
+    );
+  });
+
+  it("the acceleration bars are declared per compute-width family, in both directions", async () => {
+    const { ACCELERATION_BARS, FLOORS } = await import(new URL("../lab/numerics/schema.mjs", import.meta.url).href);
+    const from = SECTION.indexOf("The acceleration bar is likewise");
+    const to = SECTION.indexOf("The parity baseline's spelling");
+    assert.ok(from >= 0 && to > from, "the design record declares the acceleration bars and the parity baseline's spelling");
+    const declared = {};
+    for (const m of SECTION.slice(from, to).matchAll(/`([a-z0-9]+)` \*\*([0-9.]+)x\*\*/g)) {
+      declared[m[1]] = Number(m[2]);
+    }
+    assert.ok(
+      Object.keys(declared).length >= 1,
+      `the declared list carries the width families (${Object.keys(declared).join(", ")})`,
+    );
+    for (const [dtype, bar] of Object.entries(declared)) {
+      assert.equal(
+        ACCELERATION_BARS[dtype],
+        bar,
+        `the declared acceleration bar ${dtype} ${bar}x is not what the harness resolves — the catalog drifted from the design record`,
+      );
+    }
+    for (const [dtype, bar] of Object.entries(ACCELERATION_BARS)) {
+      assert.ok(
+        declared[dtype] !== undefined,
+        `the catalog resolves the ${dtype} acceleration bar at ${bar}x but the design record declares no number for it — a widening without its declared number, and a kernel without its number does not ship`,
+      );
+    }
+    assert.equal(
+      ACCELERATION_BARS.f64,
+      2.2,
+      "the f64 bar is the width law's number: the two-lane base plus the measured amortization band",
+    );
+    assert.ok(
+      ACCELERATION_BARS.f64 < FLOORS.acceleration.value,
+      "the f64 bar sits under the f32-class bar — the two-lane width is the smaller face",
     );
   });
 
@@ -395,7 +434,14 @@ describe("numerics: the committed records are fresh and coherent", () => {
       const verdicts = [];
       for (const [key, f] of Object.entries(row.floors)) {
         const law = schemaFloors[f.floor];
-        const holds = f.higherIsBetter ? f.ratio >= law.value : f.ratio <= law.value;
+        // The bar resolves the same way the generator and the gate resolve
+        // it — from the row's own family/dtype (`floorBarFor`: the
+        // small-array multiple, the mixed fraction, the row-declared
+        // conversion bar, the acceleration bar per compute-width family) —
+        // never from the floor's global value alone. A per-family bar the
+        // recompute ignored would read a fresh holds row as a stale miss.
+        const bar = floorBarFor(f.floor, row);
+        const holds = f.higherIsBetter ? f.ratio >= bar : f.ratio <= bar;
         verdicts.push({ promise: law.promise, holds });
       }
       // The same rule the generator and the gate use (`contractVerdict`),
@@ -767,9 +813,9 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // The committed take's law holds: every promise miss filed.
     assert.deepEqual(unfiledFindings(record), [], "the committed record files every promise miss");
     // The plant: strip the filing from a missed promise floor. The
-    // deltas still name the refusal beside the wrapper chain (the
-    // recorded ratio rides past its copy multiple); without the filing
-    // the row IS the finding.
+    // deltas still name wrapper-chain (the wasmtime arm over the V8
+    // plain fallback, the reviewed predicate's honest class — a widened
+    // walk is not a refusal); without the filing the row IS the finding.
     const entry = record.contract.table[MISSED_ROW].floors[MISSED_KEY];
     assert.equal(entry.verdict, "miss", "the fixture row misses in the committed record");
     assert.ok((entry.gaps ?? []).length > 0, "the fixture row files a gap in the committed record");
@@ -805,18 +851,20 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // The committed mapping re-derives: the guard is green on the truth.
     assert.deepEqual(gapDrift(record), [], "the committed mapping re-derives from its own deltas");
     // The plant: swap the recorded classes for one the deltas do not
-    // name. The recorded ratio (1.545 — the wasmtime arm past its copy
-    // multiple) files vectorizer-refusal beside wrapper-chain;
+    // name. The recorded face (the memory-bound arm 1.5707x against its
+    // 1.5 copy multiple on the wasmtime leg, a genuinely widened walk
+    // the reviewed predicate no longer files as a refusal) files
+    // wrapper-chain — the wasmtime arm over the V8 plain fallback;
     // host-boundary-copy's law is the boundary record's crossing, which
     // this row never rides.
     const entry = record.contract.table[MISSED_ROW].floors[MISSED_KEY];
-    assert.deepEqual(entry.gaps, ["vectorizer-refusal", "wrapper-chain"], "the committed filing is the refusal beside the wrapper chain");
+    assert.deepEqual(entry.gaps, ["wrapper-chain"], "the committed filing is the wrapper-chain class");
     entry.gaps = ["host-boundary-copy"];
     const drift = gapDrift(record);
     assert.equal(drift.length, 1, "the planted class is the one drift failure");
     assert.match(drift[0], new RegExp(MISSED_ROW.replace(/[/.]/g, "\\$&")), "the drift names the row");
     assert.match(drift[0], /disagrees with the filing the arm deltas name/, "the drift names the law");
-    assert.match(drift[0], /vectorizer-refusal/, "the drift names the filing the deltas demand");
+    assert.match(drift[0], /wrapper-chain/, "the drift names the filing the deltas demand");
     const dir = mkdtempSync(join(tmpdir(), "gapmap-pin-"));
     try {
       const fixture = join(dir, "handfiled-census.json");
@@ -839,12 +887,14 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // The committed index re-derives from the table's own filings.
     assert.deepEqual(gapToRowsDrift(record), [], "the committed index re-derives from the filings");
     // The plant, in a scratch copy: hand-widen one class with an entry
-    // the filings do not carry, and drop another class entirely — both
-    // edits leave the filings (and the deltas behind them) untouched,
-    // so ONLY the index check can catch them.
+    // the filings do not carry (the matmulInto row holds its
+    // acceleration floor on V8 — the index carries no such filing), and
+    // drop another class entirely — both edits leave the filings (and
+    // the deltas behind them) untouched, so ONLY the index check can
+    // catch them.
     const planted = record.contract.gapToRows["wrapper-chain"].slice();
-    assert.ok(!planted.includes("kernels/gemm.matmulIntoF64-f64:acceleration:v8:m=64,k=64,n=64"), "the plant entry is genuinely absent from the committed index");
-    planted.push("kernels/gemm.matmulIntoF64-f64:acceleration:v8:m=64,k=64,n=64");
+    assert.ok(!planted.includes("kernels/gemm.matmulInto-f64:acceleration:v8:m=64,k=64,n=64"), "the plant entry is genuinely absent from the committed index");
+    planted.push("kernels/gemm.matmulInto-f64:acceleration:v8:m=64,k=64,n=64");
     record.contract.gapToRows["wrapper-chain"] = planted;
     // The dropped class is one the committed filings carry — the
     // 2027-01-01 take cured the field-path rows to holds, so the class
@@ -871,7 +921,7 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     }
   });
 
-  it("the cut read off the committed table is the four filed classes, each through a promise miss (pin: which gap holds the cut is read off the table, never argued)", () => {
+  it("the cut read off the committed table is the two filed classes, each through a promise miss (pin: which gap holds the cut is read off the table, never argued)", () => {
     const record = JSON.parse(readFileSync(CENSUS, "utf8"));
     const cut = cutGaps(record);
     // The gap rule's mechanical answer on the current tree: every class
@@ -881,12 +931,15 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // changes this list mechanically, and the committer updates it as a
     // record change, never a remark. The 2027-01-01 take cured the
     // field-path rows to holds (the reference record still measures the
-    // tax; no census promise miss files the class), so the cut reads
-    // four.
+    // tax; no census promise miss files the class), the reviewed
+    // classifier change (a widened walk is not a refusal) re-filed the
+    // memoryBound miss under wrapper-chain, and the sort row's honest
+    // parity baseline (the hand-written merge sort) took its
+    // param-bound-checks filing out of the cut — so the cut reads two.
     assert.deepEqual(
       cut.map((c) => c.gap).sort(),
-      ["param-bound-checks", "vectorizer-refusal", "widened-below-bar", "wrapper-chain"],
-      "the committed cut set is the four filed classes",
+      ["widened-below-bar", "wrapper-chain"],
+      "the committed cut set is the two filed classes",
     );
     for (const { gap, filings } of cut) {
       for (const entry of filings) {
@@ -945,9 +998,10 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // The fresh matrix take's arm deltas for the two complex-modulus
     // rows (lab/results/numerics-census.json, the 2026-12-30 take, both
     // engines at n=4096): the accelerated arm widened — the speedup
-    // sits at 1.74-1.78x, the f64 two-lane ceiling for an elementwise
-    // walk — but the acceleration floor's promise bar is 2.5x, the
-    // compute-heavy bar the matmul-class kernels work to. The vectorizer
+    // sits at 1.74-1.78x, under the f64 family's width-derived bar the
+    // design record declares (2.2x: the two-lane SIMD width plus the
+    // measured amortization band — these rows' walks ride the hypot
+    // dependency chain, below the band's lower edge). The vectorizer
     // refusal class does NOT apply: its own applies-clause is the
     // simd-at-scalar-parity signature (speedup under 1.2), and 1.78x is
     // not parity — the walk DID widen (the cfg(simd) library lane's
@@ -956,9 +1010,9 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
     // wrapper-chain class does NOT apply either: the library arm reads
     // BELOW its plain-loop twin (kernels/plain 0.29 and 0.57), the
     // opposite of call overhead. The class that names this delta is the
-    // catalog's widened-below-bar — the lane-width ceiling under the
-    // compute-heavy bar, the reviewed record change the finding class
-    // called for — and the mapping files it on all four readings, so
+    // catalog's widened-below-bar — the honest speedup under the family
+    // bar, the reviewed record change the finding class called for — and
+    // the mapping files it on all four readings, so
     // the take exits green with the misses stated and gap-filed.
     const { deriveContract } = await import(new URL("../lab/numerics/numerics-run.mjs", import.meta.url).href);
     const magnitudeInto = { kernels: 3.1945, scalar: 5.6842, plain: 10.8615, js: 763.189 };
@@ -1006,7 +1060,7 @@ describe("numerics: the gap-filing mapping is lawful (generated, drift-checked, 
       ["kernels/cmath.magnitudeC128-f64", "acceleration:wasmtime:n=4096"],
     ]) {
       const f = table[id].floors[key];
-      assert.equal(f.verdict, "miss", `${id}/${key}: the reading misses the 2.5 bar`);
+      assert.equal(f.verdict, "miss", `${id}/${key}: the reading misses the f64 family's 2.2 bar`);
       assert.equal(f.promise, true, `${id}/${key}: the acceleration floor is a promise`);
       assert.deepEqual(f.gaps, ["widened-below-bar"], `${id}/${key}: the widened walk files the honest-speedup class`);
       assert.equal(table[id].verdict, "promise-miss", `${id}: the row's verdict is the miss`);

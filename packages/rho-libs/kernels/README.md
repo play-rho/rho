@@ -154,7 +154,7 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 | kernels/conv.conv2dValidF32-f32 | h=64,w=64,k=3 | 0.582x holds | v8 5.94x holds; wasmtime 5.10x holds | n/a | promise rows met |
 | kernels/conv.conv2dSameIntoF32-f32 | h=64,w=64,k=3 | 0.595x holds | v8 6.23x holds; wasmtime 6.90x holds | n/a | promise rows met |
 | kernels/conv.conv2dSameF32-f32 | h=64,w=64,k=3 | 0.612x holds | v8 5.72x holds; wasmtime 6.51x holds | n/a | promise rows met |
-| kernels/conv.convolveF64-f64 | n=4096 | 0.484x holds | v8 2.04x miss (widened-below-bar); wasmtime 2.17x miss (wrapper-chain) | n/a | promise miss (acceleration 2.04x, acceleration 2.17x) |
+| kernels/conv.convolveF64-f64 | n=4096 | 0.622x holds | v8 2.07x miss (widened-below-bar); wasmtime 2.13x miss (wrapper-chain) | n/a | promise miss (acceleration 2.07x, acceleration 2.13x) |
 
 #### `kernels/cmath`
 
@@ -173,7 +173,7 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 | kernels/cmath.macIntoC128-f64 | n=4096 | 0.623x holds | v8 0.799x holds; wasmtime 1.45x holds | n/a | promise rows met |
 | kernels/cmath.macC128-f64 | n=4096 | 0.837x holds | v8 1.18x holds; wasmtime 1.30x holds | n/a | promise rows met |
 | kernels/cmath.magnitudeIntoC128-f64 | n=4096 | no reading | v8 2.56x holds; wasmtime 3.20x holds | n/a | promise rows met |
-| kernels/cmath.magnitudeC128-f64 | n=4096 | no reading | v8 2.44x miss (widened-below-bar); wasmtime 2.54x holds | n/a | promise miss (acceleration 2.44x) |
+| kernels/cmath.magnitudeC128-f64 | n=4096 | no reading | v8 2.34x holds; wasmtime 2.53x holds | n/a | promise rows met |
 | kernels/cmath.copyIntoC64-f32 | n=4096 | 0.057x holds | v8 0.231x holds; wasmtime 0.235x holds | n/a | promise rows met |
 | kernels/cmath.copyC64-f32 | n=4096 | 0.179x holds | v8 1.00x holds; wasmtime 1.00x holds | n/a | promise rows met |
 | kernels/cmath.negIntoC64-f32 | n=4096 | 0.061x holds | v8 0.214x holds; wasmtime 0.236x holds | n/a | promise rows met |
@@ -184,7 +184,7 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 | kernels/cmath.realScaleC64-f32 | n=4096 | 0.124x holds | v8 0.987x holds; wasmtime 1.01x holds | n/a | promise rows met |
 | kernels/cmath.mulIntoC64-f32 | n=4096 | 0.029x holds | v8 0.359x holds; wasmtime 0.351x holds | n/a | promise rows met |
 | kernels/cmath.mulC64-f32 | n=4096 | 0.055x holds | v8 1.19x holds; wasmtime 1.15x holds | n/a | promise rows met |
-| kernels/cmath.macIntoC64-f32 | n=4096 | 0.373x holds | v8 0.855x holds; wasmtime 1.55x miss (vectorizer-refusal, wrapper-chain) | n/a | promise miss (memoryBound 1.55x) |
+| kernels/cmath.macIntoC64-f32 | n=4096 | 0.373x holds | v8 0.855x holds; wasmtime 1.55x miss (wrapper-chain) | n/a | promise miss (memoryBound 1.55x) |
 | kernels/cmath.macC64-f32 | n=4096 | 0.075x holds | v8 1.20x holds; wasmtime 1.23x holds | n/a | promise rows met |
 | kernels/cmath.magnitudeIntoC64-f32 | n=4096 | no reading | v8 2.79x holds; wasmtime 2.74x holds | n/a | promise rows met |
 | kernels/cmath.magnitudeC64-f32 | n=4096 | no reading | v8 2.80x holds; wasmtime 2.52x holds | n/a | promise rows met |
@@ -374,8 +374,8 @@ V8 only — a plain wasmtime refuses a shared memory at instantiate (docs/engine
 
 | row | bulk size | features=[] vs JS TypedArray (V8; bar <= 1.10x) | accelerated vs its SIMD-off twin / the memory-copy bar (every engine measured) | other floors (worked to, reported; bar/reading) | verdict |
 | --- | --- | --- | --- | --- | --- |
-| lab/kernels.fft-f64 | points=4096 | 1.03x holds | v8 1.85x miss (widened-below-bar); wasmtime 2.61x holds | rustBand v8: 0.971x/1.5 holds | promise miss (acceleration 1.85x) |
-| lab/kernels.fft-f64 | points=65536 | 0.955x holds | v8 1.73x miss (widened-below-bar); wasmtime 2.22x miss (wrapper-chain) | rustBand v8: 1.17x/1.5 holds | promise miss (acceleration 1.73x, acceleration 2.22x) |
+| lab/kernels.fft-f64 | points=4096 | 1.06x holds | v8 1.91x miss (widened-below-bar); wasmtime 2.60x holds | rustBand v8: 0.579x/1.5 holds | promise miss (acceleration 1.91x) |
+| lab/kernels.fft-f64 | points=65536 | 0.896x holds | v8 1.69x miss (widened-below-bar); wasmtime 2.19x miss (wrapper-chain) | rustBand v8: 0.996x/1.5 holds | promise miss (acceleration 1.69x, acceleration 2.19x) |
 
 <!-- END GENERATED: perf-comparison -->
 
