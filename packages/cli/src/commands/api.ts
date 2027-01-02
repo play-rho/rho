@@ -11,7 +11,7 @@
 import { resolve } from "node:path";
 import { readRhoAbi } from "@play-rho/compiler/host";
 import { diffAbi, hasBreaking, renderChange, renderTally } from "../apidiff.js";
-import { readModuleBytes } from "./wasm.js";
+import { readModuleBytes, refuseRhoSourceInput } from "./wasm.js";
 import { USAGE_EXIT, displayPath } from "./shared.js";
 import type { CommandContext } from "./context.js";
 
@@ -39,16 +39,27 @@ export async function runApi({ args }: CommandContext): Promise<void> {
     process.exit(USAGE_EXIT);
   }
   const readSide = (input: string) => {
+    // A source path is the wrong kind of input for a module reader: the
+    // build-first cure answers before the section reader can name a verdict
+    // the file kind makes meaningless.
+    refuseRhoSourceInput(input, "api diff");
     // The shared module read: a module that does not resolve is the
     // usage refusal's 2, an unreadable one the compile lane's 1 — the
     // same split `rho abi` keeps for the identical shape.
     const bytes = readModuleBytes(input);
     const wasmPath = resolve(process.cwd(), input);
     let refusal: string | undefined;
-    const abi = readRhoAbi(bytes, { refuse: (reason) => (refusal = reason) });
+    const abi = readRhoAbi(bytes, { refuse: (reason) => (refusal = refusal ?? reason) });
     if (abi === undefined) {
+      // The verdict carries the reader's reason only when it says something
+      // the head does not already say; a bare no-section refusal keeps the
+      // producer cure, exactly `rho abi`'s face for the same bytes.
+      const verdict =
+        refusal !== undefined && refusal !== "the module carries no rho_abi section"
+          ? ` (${refusal})`
+          : "";
       console.error(
-        `error: '${displayPath(wasmPath)}' carries no readable rho_abi section${refusal !== undefined ? ` (${refusal})` : ""} — both sides must be modules the rho compiler built`,
+        `error: '${displayPath(wasmPath)}' carries no readable rho_abi section${verdict} — both sides must be modules the rho compiler built ('rho build' writes the section)`,
       );
       process.exit(1);
     }

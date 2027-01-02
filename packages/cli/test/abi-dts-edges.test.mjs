@@ -3,8 +3,9 @@
  * other CLI test reaches:
  *
  * - `rho abi`'s refusals — no input file, a missing file, a source file
- *   named where a module belongs, a readable WebAssembly module that
- *   carries no rho_abi section — and the happy path over a PROGRAM module
+ *   named where a module belongs (the build-first cure, the usage
+ *   refusal's 2), a readable WebAssembly module that carries no rho_abi
+ *   section (the producer cure) — and the happy path over a PROGRAM module
  *   (the link suite pins the library shape): the self-description lines,
  *   the artifacts beside the module, and `--out` moving them;
  * - `rho dts`'s never-fails-the-build law: a tree with one file that does
@@ -73,26 +74,26 @@ describe("rho abi — the module-file refusals", () => {
       assert.equal(result.stderr, `error: '${ghost}' does not exist\n`);
     }));
 
-  it("a source file named where a module belongs refuses with the section verdict", () =>
+  it("a source file named where a module belongs refuses with the build-first cure, exit 2", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "plain.rho"), OK_MAIN);
       const result = rhoIn(dir, "abi", "plain.rho");
-      assert.equal(result.status, 1);
+      assert.equal(result.status, 2);
       assert.equal(
         result.stderr,
-        "error: 'plain.rho' carries no readable rho_abi section — the module carries no rho_abi section\n",
+        "error: 'plain.rho' is a source file, not a built module — 'rho abi' reads the rho_abi section a build writes; build first ('rho build'), then pass the module\n",
       );
       assert.equal(existsSync(join(dir, "plain.d.ts")), false, "no artifacts follow a refusal");
     }));
 
-  it("a readable module without the section refuses with the same verdict", () =>
+  it("a readable module without the section refuses with the producer cure", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "bare.wasm"), WASM_HEADER);
       const result = rhoIn(dir, "abi", "bare.wasm");
       assert.equal(result.status, 1);
       assert.equal(
         result.stderr,
-        "error: 'bare.wasm' carries no readable rho_abi section — the module carries no rho_abi section\n",
+        "error: 'bare.wasm' carries no readable rho_abi section — it is not a module the rho compiler built ('rho build' writes the section)\n",
       );
     }));
 });
