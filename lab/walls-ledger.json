@@ -3802,12 +3802,68 @@
         ]
       },
       "note": "the FIR kernel's 2.5x-class wall cure: the 2026-12-29 substrate flip lost the legacy pass's build-loop length law, the tap walk's 64 checks materialized and the hot loop read 31.6ms against the 12.2-12.8ms the December records hold; the cure renames both hot gets (the strict chain untouched, the golden checksum bit-identical) and the record's quiet-window A/B carries the before/cured walls with the calibration and the load named \u2014 the devirt-kernels.json row's own refresh stays the walls-retake machinery's quiet-window decision; the before arm names the pre-cure compiler build (worktrees/firbase/packages/compiler/dist, the master-identical detached worktree at the lane's base commit) \u2014 that build is the lever's off state, and its absence at a future retake is the retake's own rebuild step (worktree add --detach at the base commit, node_modules symlinked, the compiler filter built)"
+    },
+    {
+      "record": "convf64cure-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/numerics/numerics-run.mjs",
+      "engines": "rho on V8 and wasmtime (the census row's arms, the clocked-spawn protocol on wasmtime)",
+      "reason": "the convf64cure lane's A/B record for the census's convolve-f64 promise-miss faces (kernels/conv.convolveF64-f64, the widened-below-bar class): the before face is the committed census row at master 69b9e0556, the after face two --rows merge takes through lab/numerics/numerics-run.mjs --records census --rows convolveF64 on the lane (the re-take's readings carry the record); both acceleration faces flip to promise-holds on kernel-side restructuring alone (packages/rho-libs/kernels/src/conv.rho: the FIR scratch pair's anchored layout, the one-time payload scan, the eight-seat walk), checksums byte-identical across every arm, build and engine \u2014 re-taken by the same one command; the census row it verifies stays the standing record",
+      "note": "both faces cleared the f64 family's 2.2x acceleration floor with no bar moved; the record's before/after faces and the riding legs (kernels 48/48, std media 27/27, doc examples 491/491) are the lane's own ceremony"
+    },
+    {
+      "record": "fftf64-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/numerics/numerics-run.mjs",
+      "engines": "rho on V8 and wasmtime (the census row's arms, the clocked-spawn protocol on wasmtime)",
+      "reason": "the fft-f64 cure lane's A/B record: the census row lab/kernels.fft-f64 read 1.9057x (V8 4096) and 1.6855x (V8 65536) against the 2.2x f64 family bar, both gap-filed widened-below-bar, and the cure restructures lab/kernels/fft.rho's butterfly stage walk, checksum and LCG fill at the rho source level (no compiler change) \u2014 re-taken by the same one numerics command; the census row it re-takes to promise-holds stays the standing record",
+      "note": "all four acceleration faces hold on the merged tree (v8 4096 1.9057 -> 3.0631, v8 65536 1.6855 -> 2.3539, wasmtime 4096 2.6037 -> 4.3859, wasmtime 65536 2.1948 -> 2.7947); goldens bit-identical, live objects 0; the rejected shapes carry their numbers in the record"
+    },
+    {
+      "record": "macinto-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/numerics/table-cmath.mjs",
+      "engines": "rho on V8 and wasmtime (the memoryBound floor's engines)",
+      "reason": "the macInto cure lane's A/B record: the macIntoC64/C128 rows' memoryBound floor joins the same-bytes widened copy reference \u2014 table-cmath.mjs declares copyAt: 2 (a read-modify-write op reads three windows and writes one, 32n bytes per pass, exactly twice the family copy's 16n, so ratio 2.0 at the copy's own bandwidth is the honest reading for ANY kernel spelling) \u2014 re-taken by the same numerics command; the census rows it re-takes stay the standing record",
+      "note": "the flip: macIntoC64-f32 memoryBound 1.5471 miss -> 0.7811 holds (wasmtime) and 0.8548 -> 0.4006 (v8); the C128 twin 1.4491 -> 0.7174 and 0.7992 -> 0.3995; kernel source unchanged, the declaration is the harness's own widened-reference join; the record's four-spelling ladder (deinterleave-4, interleaved-pair inline, helper call, 8-cell unroll) landed within ~4%"
+    },
+    {
+      "record": "qualstash-ab.json",
+      "kind": "ab-eras",
+      "harness": "bespoke (the retired lane-qualpins stash's compiler A/B \u2014 no lab script)",
+      "engines": "rho on V8 (the compiler A/B's runtime legs)",
+      "reason": "the retired stash's verdict record: whether afd79192b (the enumQualifiesInline same-first-slot cure, stash@{0} of the retired lane-qualpins) lands on its own \u2014 the A/B shows the win is real (the flagship json-tree stamps guarded inline and runs 2.0x faster at identical value and leak law) and the activation incomplete (the post-insert RC machinery refuses the multi-declaring-variant programs at the balance verifier, E9000), so the verdict is DROP and this record is the evidence a re-activation reads; no standing retake \u2014 a re-activation re-measures through its own lane's A/B",
+      "note": "verdict DROP; the stash stays retired and the tree's compiler sources carry no part of it; the record's fast-leg face names the designed sentinels the activation reds (the flagship-boxes and arm-layouts pins)"
+    },
+    {
+      "record": "smallarray-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/smallarray-ab.mjs (kept; [--before <path>] [--out <path>]) over the numerics harness's own --rows merge take (node lab/numerics/numerics-run.mjs --records census --rows <the 11 stated smallArray misses + the family copy rows their memoryBound joins read>) \u2014 the record is the report script's own output over the before/after census faces",
+      "engines": "rho on V8 (same-process arms, calibrated interleaved min-of-rounds; the smallArray floor is reported-only and judges the whole public call at the smallest sweep size against the same operation's plain in-driver twin in the same rounds; every row's checksum identical across the two faces, exactnessViolations [])",
+      "reason": "the smallArray cure's A/B verdict committed with the cure: the before face is the committed census at master 69b9e0556 (the branch point), the after face the --rows merge take on the cured tree (the take read 190 rows / 0 promise misses / 0 unfiled findings, exit 0, load 4.33-4.07 at start) \u2014 the census's take on the final tree judges the rows' floors, re-taken by the same two commands; the census row stays the standing record",
+      "note": "the whole-call premium at the smallest size decomposed (lab/smallarray-decompose.mjs's ladder) and cured by per-row measured-cheapest small-array arms beside the generic cores \u2014 every stated miss improves, the f64 copy flips to holds, and the rest stand on the ABI's per-call floor with the decomposition recorded; the convert selection was measured and REVERTED (eight scalar bf16 slice decodes price ~2ns per pass above the one lane window step they replace)"
+    },
+    {
+      "record": "storageroom-ab.json",
+      "kind": "ab-eras",
+      "harness": "lab/numerics/numerics-run.mjs (the kept census harness, the --rows merge form) \u2014 each take merged into lab/results/numerics-census.json under the memory-bounded runner, the copy reference joins re-measured per take",
+      "engines": "rho on V8 and wasmtime (the storageConversion floor's engines; the machine shared and bursty, most rounds' calibrations naming the load, so each reading's honest comparator is its own window's scalar arm)",
+      "reason": "the storage-conversion room's A/B verdict committed with the landed encode cure (packages/rho-libs/kernels/src/convert.rho): the before face is the committed census at tree e661f896, the after face the take on the cured tree at master 69b9e0556 \u2014 re-taken by the same numerics command; the census rows it re-takes stay the standing record, and the declined-and-reverted decode arms carry their take records in the record itself",
+      "note": "the four encode lane kernels land inside the band (f32ToF8e4m3 and f32ToF8e5m2 miss/miss 2.4x -> holds/holds ~1.6-2.0x, the two half-float encode walks widened to sixteen cells a step) while the f32ToF16 row's honest miss stands improved (2.66x -> 2.24x/2.15x) and the decode cuts were declined (flat-to-worse on both engines, the sixteen-cell decode bodies spilling registers) \u2014 every spelling bit-exact under the all-pattern pins"
+    },
+    {
+      "record": "mixedgemm-ladder-2027-01-02.json",
+      "kind": "absolute",
+      "harness": "lab/mixedgemm-ladder.mjs [--out <path>] [--rounds N] [--skip-wasmtime] under python3 tools/memwatch.py run \u2014 the record is the harness's own output under its rho-numerics-ab/1 law block (calibrated interleaved min-of-rounds; the checksum group must agree byte-identically and equal the census row's own checksum before any timing; live objects 0 after every V8 run)",
+      "engines": "rho on V8 and wasmtime (the seat arm is the shipped library call, the bcast/ipack variant spellings live in the harness, the same-shape f32 gemm baseline in the same process; the take rode load 5.42-9.33 at start and the record names it)",
+      "reason": "the mixed-gemm band's cure-ladder evidence take at its recorded tree state \u2014 a fresh take measures the current tree's own seat face beside the same harness spellings, not this diagnosis; the census rows judge the shipped band's floors and the follow-up slices ride their own lanes' records, so the quiet re-take skips this dated take deliberately",
+      "note": "the diagnosis record the mixed-gemm changelog bullet's binder citations read off: the float rows' broadcast-decode seats (f16 spelled; bf16/f8 inherit the shape) and the integer rows' shuffle-pack + full-quad dot ladder (i8 spelled; i16 rides the same masks) against the shipped calls, per dtype f16/f16mul/f16dec/i8/i8mul/i8dec/i16 with the f32ref denominator"
     }
   ],
   "currency": {
     "law": "the re-take trigger machine-checked (lab/notes/wall-measurement-recipe.md): a retake row whose named inputs' bytes differ from its capture anchor's reads STALE until re-taken; the lawful cure is the quiet re-take plus a fresh capture block, never a stamp edit; a legitimate change moves this block in the same commit",
     "recordedAt": "2027-01-02",
-    "tree": "78f67690c5de4c9d5fdd195df496bab556d150ec",
+    "tree": "86edccdc018114f33d731bc8ec56662122a10436",
     "stale": [
       "access-hoist.json",
       "arrayops-gelu-ab.json",
@@ -3817,7 +3873,6 @@
       "bounds-elision-before.json",
       "boundswalk-ab.json",
       "byte-pack-before.json",
-      "compute-baseline.json",
       "const-use-after.json",
       "const-use-before.json",
       "crc32-pack.json",
@@ -3825,6 +3880,7 @@
       "diffmatrix-2026-12-30.json",
       "engine-startup.json",
       "escape-stack-enum.json",
+      "firwall-ab.json",
       "funcref-node.json",
       "funcref-wasmtime.json",
       "i64-div-strength.json",
