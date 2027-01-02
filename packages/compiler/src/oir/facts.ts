@@ -1022,12 +1022,54 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
     // (oir-mutation.test.ts's finding pin guards the cure). The chase is
     // flow-insensitive — a row EVER assigned from an alias stays in the
     // set — the conservative direction is always sound.
+    //
+    // Beside the plain copies, three heap-handle producer classes join the
+    // sets, because the summary's consumers must see through-writes that
+    // ride a row they mint:
+    //
+    // - **A call result.** A callee may RETURN one of its arguments' objects
+    //   (the identity return, an accessor returning a field of its
+    //   receiver), and the body then mutates through the returned alias —
+    //   `let b = identity(arr); b.push(x)` writes through `arr` while
+    //   spelling the push on a row the copy chase could not name. The
+    //   covwave9 probe proved the hole end-to-end: the hoist pinned the
+    //   array's header pair across the mutating call (the summary said
+    //   "never") and the loop stopped at the stale length — size and speed
+    //   printed 123 where none printed 1315547. A call result joins the
+    //   alias sets of the positions holding its arguments' slots; the
+    //   exempt calls are the declared cell-only extern family, whose
+    //   results are elements or fresh objects, never one of the arguments'
+    //   own objects.
+    // - **An indirect call's result.** The target is not statically known:
+    //   the result may alias anything, so it joins every position's set.
+    // - **A field, payload or member read.** A struct field or an enum
+    //   payload can hold any heap handle — `mut h: Holder` with `h.arr ===
+    //   p` at the call site is a real shape — and a Slice view's member
+    //   words walk the backing array. A write through the read row mutates
+    //   an object the parameter set names, so the read's heap-typed result
+    //   joins every non-empty position's set.
+    //
+    // None of these rows is provably fresh, so the joins over-approximate
+    // (a builder returning a fresh array poisons its caller's hand-off
+    // position): the direction is sound, and the consumers all read the
+    // summary conservatively — "maybe" loses an optimization, never a
+    // check. Scalar results never join (the heap row filter), so the
+    // `len`/`get(0)` accessor shapes the read-only callers rely on stay
+    // "never".
     const paramSlots = heapSlotsOf(fn);
     aliasSets = paramSlots.map((s) => (s !== undefined ? new Set([s]) : new Set()));
     if (aliasSets.some((s) => s.size > 0)) {
       const bodies = fn.extern === undefined ? allListsOf(fn) : [];
+      const heapRow = (row: number | undefined): row is number =>
+        row !== undefined && fn.locals[row] !== undefined && fn.locals[row]!.heap === true;
       for (;;) {
         let grew = false;
+        const join = (pos: number, dst: number): void => {
+          if (!aliasSets[pos]!.has(dst)) {
+            aliasSets[pos]!.add(dst);
+            grew = true;
+          }
+        };
         for (const list of bodies) {
           for (const instr of list) {
             let src: number | undefined;
@@ -1039,12 +1081,27 @@ export function oirFacts(module: IrModule, analyses?: AnalysisCache): OirFacts {
               src = instr.init;
               dst = instr.local;
             }
-            if (src === undefined || dst === undefined) continue;
-            for (let pos = 0; pos < aliasSets.length; pos++) {
-              if (aliasSets[pos]!.has(src) && !aliasSets[pos]!.has(dst)) {
-                aliasSets[pos]!.add(dst);
-                grew = true;
+            if (src !== undefined && dst !== undefined) {
+              for (let pos = 0; pos < aliasSets.length; pos++) {
+                if (aliasSets[pos]!.has(src)) join(pos, dst);
               }
+              continue;
+            }
+            if (instr.k === "call") {
+              if (!heapRow(instr.dst)) continue;
+              const callee = fnByName.get(instr.func);
+              if (callee !== undefined && callee.extern !== undefined && cellOnlyExtern(instr.func)) continue;
+              for (const slot of instr.args) {
+                for (let pos = 0; pos < aliasSets.length; pos++) {
+                  if (aliasSets[pos]!.has(slot)) join(pos, instr.dst!);
+                }
+              }
+            } else if (instr.k === "callIndirect") {
+              if (!heapRow(instr.dst)) continue;
+              for (let pos = 0; pos < aliasSets.length; pos++) join(pos, instr.dst!);
+            } else if (instr.k === "loadField" || instr.k === "loadPayload" || instr.k === "groupGet") {
+              if (!heapRow(instr.dst)) continue;
+              for (let pos = 0; pos < aliasSets.length; pos++) join(pos, instr.dst!);
             }
           }
         }
