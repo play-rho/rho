@@ -439,8 +439,9 @@ the judged tree itself or an ancestor of it, so green only ever reads
 from a record the judged tree's history carries — a record taken on a
 different tree reads red as stale, as does a record with no tree slot
 (the committed /1 records predate it) or a verdict with no citation.
-The lawful cure of a stale red is the re-take
-(`lab/notes/matrix-retake-runbook-2026-12-31.md`), never a stamp edit.
+The lawful cure of a stale red is the re-take (a fresh census take
+through `lab/numerics/numerics-run.mjs`, quiet-gated per
+`lab/notes/wall-measurement-recipe.md`), never a stamp edit.
 
 ## The README comparison blocks
 

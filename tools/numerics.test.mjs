@@ -684,9 +684,9 @@ describe("numerics: the shipped-surface review verdict (the release ledger's I10
   //
   // - while the verdict reads pending-lane (the repo's named-pending
   //   vocabulary), the row must cite the design record it reviews
-  //   against, the surface pins' own file, the stated-absence catalog
-  //   and the landing runbook, and the named files must exist — a row
-  //   citing absent machinery would be a verdict nobody can re-run;
+  //   against, the surface pins' own file and the stated-absence
+  //   catalog, and the named files must exist — a row citing absent
+  //   machinery would be a verdict nobody can re-run;
   // - the design record must carry the reviewed sections with their
   //   `Testable form.` markers (18's coverage law and floors, 19's
   //   reduction order, 20's threads thresholds — every section the
@@ -701,7 +701,6 @@ describe("numerics: the shipped-surface review verdict (the release ledger's I10
   //   fill is lawful only over a record the gate's own laws hold clean.
   const LEDGER = join(root, "docs", "RELEASE-READINESS.md");
   const DESIGN = join(root, "spec", "internals", "numeric-surface.md");
-  const RUNBOOK = join(root, "lab", "notes", "matrix-retake-runbook-2026-12-31.md");
 
   const i10 = () => {
     const line = readFileSync(LEDGER, "utf8")
@@ -739,12 +738,10 @@ describe("numerics: the shipped-surface review verdict (the release ledger's I10
       "spec/internals/numeric-surface.md",
       "tools/numerics.test.mjs",
       "lab/numerics/absences.mjs",
-      "matrix-retake-runbook",
       "lab/results/numerics-census.json",
     ]) {
       assert.ok(line.includes(cited), `the I10 row does not cite ${cited} — the review's surface naming drifted`);
     }
-    assert.ok(existsSync(RUNBOOK), "the landing runbook the I10 row names does not exist");
     const status = statusCell(line);
     assert.match(
       status,

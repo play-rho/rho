@@ -84,20 +84,14 @@ const SKIP_FILES = new Set([
   // track and their evidence cells are dated run records — recipes and
   // re-run outputs naming the branch and the commands the run used).
   // Revoicing the vocabulary out of an evidence cell would falsify the
-  // run it cites, so this keeps the exemption through the cut (the
-  // owner-decision ledger's verdict, lab/notes/owner-decisions-2026-12-27.md
-  // §2). The records that once rode this entry left it either with their
+  // run it cites, so the exemption holds through the cut. The records
+  // that once rode this entry left it either with their
   // last cures (the did-you-mean survey, the typed-vectors note, the
   // comment dispositions, the test-gap audit — revoiced at their sites)
   // or with the records themselves retired (the acceptance ledger, the
   // examples audit, the dead-file sweep) — the exemption belongs to the
   // vocabulary a record still carries, never to its name.
   join(REPO, "docs", "RELEASE-READINESS.md"),
-  // The owner-decision ledger is the legacy sweep's decision record: its
-  // marker census names the shouters it recommends banning, so the note
-  // must spell the patterns to state its own finding — the same reason
-  // the prose audit's self-test joins the list above.
-  join(REPO, "lab", "notes", "owner-decisions-2026-12-27.md"),
 ]);
 
 // The work-lane spellings the sweep already named lawful — every one a
