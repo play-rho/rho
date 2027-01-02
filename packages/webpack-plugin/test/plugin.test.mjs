@@ -373,5 +373,86 @@ describe("@play-rho/webpack-plugin", () => {
       rmSync(out, { recursive: true, force: true, maxRetries: 5 });
     }
   });
+
+  it("a broken rho.toml above the source is a module build failure with the manifest loader's positioned message", async () => {
+    const out = outDir("broken-manifest");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      // The manifest above the file exists but does not parse: the loader's
+      // context arm surfaces the manifest loader's own user-facing error —
+      // the positioned parse message — as the module's build failure, never
+      // a raw crash.
+      writeFileSync(join(out, "rho.toml"), '[package]\nname "x"\n');
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+      const json = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.ok(json.errors.length > 0, "the build carries the manifest refusal");
+      const text = json.errors.map((e) => e.message).join("\n");
+      assert.match(text, /RhoCompileError/, "the refusal rides the loader's own error family");
+      assert.match(
+        text,
+        /rho\.toml:2:6: expected '=' after key 'name'/,
+        "the manifest loader's positioned parse message, verbatim",
+      );
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the typed options refuse their out-of-shape values before any compile runs", () => {
+    assert.throws(
+      () => rhoWebpackPlugin({ mode: "prod" }),
+      /rhoWebpackPlugin option 'mode' must be "dev", "release" or "auto", found "prod"/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ debug: "yes" }),
+      /rhoWebpackPlugin option 'debug' must be true, false or "full", found "yes"/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ define: 3 }),
+      /rhoWebpackPlugin option 'define' must be an object of NAME: value-string pairs, found number/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ define: ["APP_ID"] }),
+      /rhoWebpackPlugin option 'define' must be an object of NAME: value-string pairs/,
+    );
+    assert.throws(
+      () => rhoWebpackPlugin({ define: { APP_ID: 7 } }),
+      /rhoWebpackPlugin option 'define' values must be strings — the raw text the compiler parses against the constant's declared type \('APP_ID' carries number\)/,
+    );
+  });
+
+  it("sourcemap: false builds clean and emits no map asset; the default emits <module>.wasm.map into the bundle's output", async () => {
+    const out = outDir("sourcemap");
+    try {
+      const dir = join(out, "src");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "app.mjs"), 'import { main } from "./ok.rho";\nmain();\n');
+      writeFileSync(join(dir, "ok.rho"), "fn main() -> i32 { 0 }\n");
+
+      // Off: the loader accepts the option (it rides the known-key law's
+      // own list) and the compilation emits no map asset — the plain shape.
+      const off = await webpackBuild(join(dir, "app.mjs"), out, { sourcemap: false });
+      assert.deepEqual(off.errors, [], `the sourcemap-off build failed:\n${off.errors.map((e) => e.message).join("\n")}`);
+      assert.ok(!existsSync(join(out, "ok.wasm.map")), "sourcemap: false emitted a map asset anyway");
+
+      // On (the default): every .rho compile carries its Source Map v3 and
+      // the plugin's processAssets pass emits the side file the modules'
+      // sourceMappingURL sections name.
+      const on = await webpackBuild(join(dir, "app.mjs"), out);
+      assert.deepEqual(on.errors, [], `the default build failed:\n${on.errors.map((e) => e.message).join("\n")}`);
+      const mapPath = join(out, "ok.wasm.map");
+      assert.ok(existsSync(mapPath), "the default build emitted no map asset");
+      const map = JSON.parse(readFileSync(mapPath, "utf8"));
+      assert.equal(map.version, 3, "the emitted asset is a Source Map v3 document");
+      assert.ok(
+        Array.isArray(map.sources) && map.sources.some((s) => String(s).includes("ok.rho")),
+        `the map names its .rho source: ${JSON.stringify(map.sources)}`,
+      );
+    } finally {
+      rmSync(out, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
 });
 
