@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds lab/results/mixedgemm-ab.json — lane-mixedgemm's A/B record —
+ * Builds lab/results/mixedgemm-ab.json — the mixed-gemm cure's A/B record —
  * from the pre-cure census (the base record at HEAD~1's census, tree
  * 69b9e0556) and the merged census the --rows take just wrote (the cure's
  * tree). Per dtype, per engine: the library arm's min wall per pass, the

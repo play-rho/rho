@@ -173,7 +173,7 @@ swings 4.9-13.6 s under the identical load).
    `lab/results/widenings.json` carries the wall (`escape-fieldrecv`,
    x0.421).
 3. **Whole-value moves between promoted locals** (`let q = p`) — LANDED,
-   then FACT-GATED by the share law (2027-01-02, lane-unboxfix). The move
+   then FACT-GATED by the share law (2027-01-02). The move
    target joins as a candidate and the copy site spells per-slot
    plain loads (`loadLocal` is rc-insert's copy discipline: it dups a
    surviving slot, moves a last-use one — a `declareLocal`-init or
