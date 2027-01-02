@@ -48,7 +48,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
  * planted parity at 0.90x against the 1.10x bar with all six windows
  * healthy at 0.99-1.23x), and a ratio read off a different machine class
  * is not an answer — RHO_WALLPINS=1 forces past; on the hosted class the
- * pin may then red, which is honest (the operator asked).
+ * pin may then red, which is honest (the operator asked). The plant's
+ * contrast (the unplanted row's acceleration floor) rides the same sweep
+ * beside its own breach: the same dev-class measurement, compressed by
+ * the same class.
  */
 
 const FLOORS = {
@@ -1802,6 +1805,22 @@ describe("numerics: the gate reds on every planted arm substitution (live)", () 
     // The contrast's speedup: the twin's time over the accelerated
     // arm's — the healthy widened walk reads well over 1.3x.
     const gain = v8.minMs.scalar / v8.minMs.kernels;
+    if (gain < 1.3) {
+      // A breach beside a take whose calibration windows all read
+      // healthy skips when their absolute kernel walls leave the
+      // dev-class band: the hosted runner class compresses this gain
+      // with every ratio guard green — the same shape that red the
+      // parity plant at 0.90x and the vec-refusal floor at 0.820 — so
+      // the acceleration floor, a dev-class measurement, skips rather
+      // than answer a ratio read off a machine class it was never
+      // measured on (RHO_WALLPINS=1 forces past; on the hosted class
+      // the pin may then red — that is honest, the operator asked).
+      const band = hostedBandSkipReason(v8.calibrationRatios, FORCE);
+      if (band !== undefined) {
+        t.skip(band);
+        return;
+      }
+    }
     assert.ok(
       gain >= 1.3,
       `the unplanted axpy walk read ${gain.toFixed(2)}x over its SIMD-off twin — the accelerated arm died or the machine is loaded; see lab/results/numerics-census.json`,
@@ -1860,6 +1879,65 @@ describe("numerics: the dev-class band guard (the parity floor is a dev-class me
   });
 
   it("the force flag reads past the band guard on the same planted readings", () => {
+    assert.equal(hostedBandSkipReason([{ ratio: 1.23 }, { ratio: 0.75 }], true), undefined);
+  });
+});
+
+describe("numerics: the contrast pin's dev-class band guard (the acceleration floor is a dev-class measurement)", () => {
+  // The unplanted row's acceleration floor carries the same hosted
+  // exposure the parity floor does: a machine class whose
+  // compute-to-memory shape compresses the SIMD gain reds the 1.3x bar
+  // with every ratio guard green (the vec-refusal floor's 0.820 against
+  // its 0.80 bar is the same shape), so the contrast's breach consults
+  // the same band sweep over its take's calibration windows — the same
+  // constants riding the same anchor, the same skip naming itself,
+  // RHO_WALLPINS=1 forcing past. These units drive the sweep the call
+  // site calls with planted readings, so the decision is red-proofed
+  // without faking a machine: recorded dev windows keep the contrast
+  // answering (its real gain assertion stays live), planted
+  // out-of-band windows skip with the reason naming themselves, and the
+  // force flag reads past on the same planted readings.
+  it("the contrast's edges ride the same anchor the floors' do (the one-line re-measure law moves them)", () => {
+    assert.equal(DEV_CLASS_BAND_LOW_MS, CALIBRATION_REFERENCE_MS * 0.8);
+    assert.equal(DEV_CLASS_BAND_HIGH_MS, CALIBRATION_REFERENCE_MS * 1.15);
+    assert.equal(CALIBRATION_REFERENCE_MS, 8);
+  });
+
+  it("every recorded dev-class window keeps the contrast answering (the real gain assertion stays live)", () => {
+    // The recorded population the floors' records carry: the sweep
+    // answers none of them, so a dev breach falls through to the assert
+    // and answers honestly — and a green gain never consults the sweep
+    // at all. On the dev class the contrast answers, never skips.
+    const devWalls = [7.9556, 8.03, 8.1687, 8.4, 8.45];
+    for (const wallMs of devWalls) {
+      assert.equal(readsOutsideDevClassBand(wallMs), false, `${wallMs}ms is a recorded dev-class wall and must not skip the contrast`);
+    }
+    assert.equal(hostedBandSkipReason(devWalls.map((m) => ({ ratio: m / CALIBRATION_REFERENCE_MS })), false), undefined);
+  });
+
+  it("the planted hosted-class compression skips the contrast's breach naming the wall and the band", () => {
+    // The hosted leg's windows rode 0.99-1.23x; its 1.23x tail (9.84ms)
+    // leaves the dev band — the compression shape that would squeeze
+    // the contrast's gain under its floor.
+    const reason = hostedBandSkipReason([{ ratio: 0.99 }, { ratio: 1.23 }], false);
+    assert.match(reason, /9\.8ms against the dev-class band 6\.4\.\.9\.2ms/);
+    assert.match(reason, /the hosted runner compresses the benefit ratios/);
+    assert.match(reason, /RHO_WALLPINS=1 forces past/);
+  });
+
+  it("a planted fast-core wall outside the low edge skips the contrast the same way", () => {
+    const reason = hostedBandSkipReason([{ ratio: 0.75 }], false);
+    assert.match(reason, /6\.0ms against the dev-class band 6\.4\.\.9\.2ms/);
+  });
+
+  it("the edges read in-band and strictly outside reads out (the house boundary, the contrast's sweep included)", () => {
+    assert.equal(readsOutsideDevClassBand(6.4), false);
+    assert.equal(readsOutsideDevClassBand(9.2), false);
+    assert.equal(readsOutsideDevClassBand(6.39), true);
+    assert.equal(readsOutsideDevClassBand(9.21), true);
+  });
+
+  it("the force flag reads past the contrast's band guard on the same planted readings", () => {
     assert.equal(hostedBandSkipReason([{ ratio: 1.23 }, { ratio: 0.75 }], true), undefined);
   });
 });
